@@ -6,9 +6,9 @@ Spec: `docs/04_M9_PIPELINE.md`. Read order at session start: `01_SPEC.md`, `02_W
 
 ## Current
 
-- Task: none in progress (M9.0.2 done and committed; see the Completed list).
-- Files touched in M9.0.2: `src/buyerintel/timeutil.py` (new), `src/buyerintel/crm/recency.py` (new), `src/buyerintel/sched/tasks.py`, `src/buyerintel/ui/app.py`, `src/buyerintel/cli.py`, `src/buyerintel/exhibitors/auto.py`, `tests/test_timeutil.py` (new), `tests/test_recency.py` (new), `tests/test_sched.py`, plus this file and `docs/DECISIONS.md`.
-- Next exact step: start M9.0.3 (read B1 in 2.7; add the missing `load_settings` import in `llm_test` and `llm_sync_catalog`; add `tests/test_cli_smoke.py` with `typer.testing.CliRunner --help` for every command and an `llm-test` run with the router monkeypatched).
+- Task: none in progress (M9.0.3 done and committed; see the Completed list).
+- Files touched in M9.0.3: `src/buyerintel/cli.py` (two missing imports), `tests/test_cli_smoke.py` (new), plus this file.
+- Next exact step: start M9.0.4 (read 4.2, B4 and B5; add alembic with a DECISIONS row, revision `0001_baseline`, change `init_db`, `busy_timeout=30000`, `db-upgrade` and `db-status` commands, `tests/test_migrations.py`).
 
 ## Completed (task, date, proof)
 
@@ -78,7 +78,38 @@ Each line: the task, what it delivered, then the acceptance command and its real
   # per-file HEAD-versus-now: sched/tasks.py 5=5, ui/app.py 5 -> 3,
   # cli.py 36=36, exhibitors/auto.py 33 -> 32, tests/test_sched.py 4=4
   ```
-- [ ] **M9.0.3** `load_settings` import in `llm_test` and `llm_sync_catalog`, `tests/test_cli_smoke.py`. Fixes B1. Proof: `uv run pytest tests/test_cli_smoke.py -q`; `uv run ruff check src --select F821` zero.
+- [x] **M9.0.3** (2026-11-23) Missing `load_settings` import added to `llm_test` and `llm_sync_catalog`; `tests/test_cli_smoke.py` (41 commands x `--help`, plus llm-test and llm-sync-catalog with network stubs). Fixes B1. Acceptance: `uv run pytest tests/test_cli_smoke.py -q` passes; `uv run ruff check src --select F821` zero findings. Proof:
+
+  ```text
+  # before the fix, both new tests failed with the bug reproduced:
+  #   AssertionError: assert 1 == 0
+  #    +  where 1 = <Result NameError("name 'load_settings' is not defined")>.exit_code
+  # and the ruff gate showed the same 4 undefined names:
+  #   cli.py:370/371 and 428/429: F821 Undefined name `load_settings`  (4 errors)
+
+  $ uv run pytest tests/test_cli_smoke.py -q
+  ...                                                                      [100%]
+
+  $ uv run pytest tests/test_cli_smoke.py
+  3 passed in 3.56s
+
+  $ uv run --with ruff ruff check src --select F821
+  All checks passed!      # was: Found 4 errors (the two NameError sites)
+
+  $ uv run pytest
+  410 passed in 100.89s (0:01:40)
+
+  $ uv run buyerintel llm-test hi          # B1's own evidence command, now live
+  (no NameError; it now reaches providers and fails with a normal router error)
+  HTTPStatusError: Client error '404 Not Found' for url
+  'https://proxy.gonkabroker.com/v1/chat/completions'
+
+  $ uv run --with ruff ruff check src/buyerintel/cli.py tests/test_cli_smoke.py
+  # cli.py: 32 findings, all pre-existing style rules owned by M9.0.6
+  # (was 36 at HEAD - the 4 F821 are gone); tests/test_cli_smoke.py: zero
+  ```
+
+  Inspect verification (rule 2): `typer==0.29.1`; `CliRunner.invoke(self, app, args, ..., catch_exceptions=True) -> Result` with `Result.exit_code/output/exception`; `app.registered_commands` is a list of 41 `CommandInfo` entries, every one with an explicit `.name`. The llm-sync-catalog test stubs `buyerintel.llm.catalog.sync_catalog` (network policy, s12.2), and the llm-test test patches `LLMRouter.complete`; both set `BUYERINTEL_DB_URL` to a tmp sqlite and reset the `db.engine` module globals so the tmp engine cannot leak into later tests.
 - [ ] **M9.0.4** Alembic, revision `0001_baseline`, `init_db` change, `busy_timeout=30000`, `db-upgrade`, `db-status`, `tests/test_migrations.py`. Fixes B4, B5. Proof: `uv run buyerintel db-status`; `uv run pytest tests/test_migrations.py -q`.
 - [ ] **M9.0.5** `logging_setup.py::setup_logging`, called from CLI callback, UI entry and worker; silent `except ...: pass` / `continue` sweep. Proof: `uv run ruff check src --select S110,S112 --output-format concise` zero findings; a test asserting a failing `EnrichEngine` stage writes a log line.
 - [ ] **M9.0.6** `[tool.ruff]` config, `ruff --fix` plus manual fixes, `.github/workflows/ci.yml`, declare pandas. Proof: `uv run pytest -q` and `uv run --with ruff ruff check src tests` both zero findings.

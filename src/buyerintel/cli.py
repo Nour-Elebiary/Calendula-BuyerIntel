@@ -363,6 +363,7 @@ def llm_test(
     task: str = typer.Option("default", help="Task from providers.yaml task_routing"),
 ) -> None:
     """Send one prompt through the LLM router (cache + fallback chain) (M3)."""
+    from buyerintel.config import load_settings
     from buyerintel.db.audit import install_audit
     from buyerintel.db.engine import get_engine, get_session, init_db
     from buyerintel.llm.router import LLMRouter
@@ -421,6 +422,7 @@ def llm_health() -> None:
 @app.command("llm-sync-catalog")
 def llm_sync_catalog() -> None:
     """Sync the provider catalog from mnfst/awesome-free-llm-apis (M3)."""
+    from buyerintel.config import load_settings
     from buyerintel.db.audit import install_audit
     from buyerintel.db.engine import get_engine, get_session, init_db
     from buyerintel.llm.catalog import sync_catalog
