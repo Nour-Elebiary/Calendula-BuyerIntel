@@ -4,11 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from sqlalchemy import create_engine, event, text
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
-
-from buyerintel.db.models import Base
 
 _engine: Engine | None = None
 _session_factory: sessionmaker | None = None
@@ -19,6 +17,7 @@ def _sqlite_pragmas(dbapi_connection, _record) -> None:
     cursor.execute("PRAGMA journal_mode=WAL")
     cursor.execute("PRAGMA foreign_keys=ON")
     cursor.execute("PRAGMA synchronous=NORMAL")
+    cursor.execute("PRAGMA busy_timeout=30000")
     cursor.close()
 
 
@@ -54,9 +53,80 @@ def get_session(db_url: str | None = None) -> Session:
     return _session_factory()
 
 
+MIGRATIONS_DIR = Path(__file__).resolve().parents[3] / "migrations"
+BASELINE_REVISION = "0001_baseline"
+
+
+def _alembic_config(db_url: str):
+    """An Alembic Config without an ini file (04_M9 s4.2)."""
+    from alembic.config import Config
+
+    cfg = Config()
+    cfg.set_main_option("script_location", str(MIGRATIONS_DIR))
+    # configparser interpolation: a literal % (Windows drive letters arrive
+    # percent-encoded, e.g. C%3A%5C...) must be doubled here; get_main_option
+    # returns it unescaped again.
+    cfg.set_main_option("sqlalchemy.url", db_url.replace("%", "%%"))
+    return cfg
+
+
+def current_revision(db_url: str) -> str | None:
+    """The revision recorded in the database's ``alembic_version`` table."""
+    from alembic.migration import MigrationContext
+
+    engine = make_engine(db_url)
+    try:
+        with engine.connect() as conn:
+            return MigrationContext.configure(conn).get_current_revision()
+    finally:
+        engine.dispose()
+
+
+def pending_revisions(db_url: str) -> list[str]:
+    """Revisions after the current one, in upgrade order (base to head)."""
+    from alembic.script import ScriptDirectory
+
+    script = ScriptDirectory.from_config(_alembic_config(db_url))
+    ordered = list(script.walk_revisions())   # head -> base
+    ordered.reverse()
+    current = current_revision(db_url)
+    if current is None:
+        return [rev.revision for rev in ordered]
+    for idx, rev in enumerate(ordered):
+        if rev.revision == current:
+            return [r.revision for r in ordered[idx + 1:]]
+    return [rev.revision for rev in ordered]  # unknown current: assume all pending
+
+
+def upgrade_head(db_url: str) -> str | None:
+    """Bring a database to the head revision and return the resulting revision.
+
+    A database with tables but no ``alembic_version`` (pre-M9, created by the
+    old ``create_all``-based ``init_db``) is first stamped at the baseline.
+    """
+    from alembic import command
+
+    if current_revision(db_url) is None:
+        engine = make_engine(db_url)
+        try:
+            has_tables = bool(inspect(engine).get_table_names())
+        finally:
+            engine.dispose()
+        if has_tables:
+            command.stamp(_alembic_config(db_url), BASELINE_REVISION)
+    command.upgrade(_alembic_config(db_url), "head")
+    return current_revision(db_url)
+
+
 def init_db(engine: Engine) -> None:
-    """Create the schema if missing and stamp the schema version (M0 baseline)."""
-    Base.metadata.create_all(engine)
+    """Create the schema through migrations (04_M9 s4.2).
+
+    Empty database -> ``upgrade head``; tables without ``alembic_version`` ->
+    stamp ``0001_baseline`` then ``upgrade head``; already versioned -> just
+    ``upgrade head``. The legacy ``schema_version`` marker is kept untouched.
+    """
+    url = str(engine.url)
+    upgrade_head(url)
     with engine.begin() as conn:
         conn.execute(
             text(

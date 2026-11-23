@@ -445,6 +445,32 @@ def llm_sync_catalog() -> None:
         session.close()
 
 
+@app.command("db-upgrade")
+def db_upgrade() -> None:
+    """Migrate the database to the head revision (04_M9 s4.2)."""
+    from buyerintel.config import load_settings
+    from buyerintel.db.engine import upgrade_head
+
+    revision = upgrade_head(load_settings().db_url)
+    typer.echo(f"at revision: {revision or '(none)'}")
+
+
+@app.command("db-status")
+def db_status() -> None:
+    """Print the current and pending alembic revisions (04_M9 s4.2)."""
+    from buyerintel.config import load_settings
+    from buyerintel.db.engine import current_revision, pending_revisions
+
+    url = load_settings().db_url
+    current = current_revision(url)
+    pending = pending_revisions(url)
+    typer.echo(f"current: {current or '(none)'}")
+    if pending:
+        typer.echo(f"pending: {len(pending)}: {', '.join(pending)}")
+    else:
+        typer.echo("pending: 0")
+
+
 @app.command("jobs")
 def jobs_list() -> None:
     """List scheduler jobs with last-run status (config/schedules.yaml + job table)."""
