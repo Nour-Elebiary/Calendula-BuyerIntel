@@ -31,13 +31,13 @@ from __future__ import annotations
 import json
 import re
 import tempfile
-from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlparse, urljoin, urlencode, parse_qsl, urlunparse
 
 from buyerintel.connectors.expos import create_appearances
 from buyerintel.connectors.importer import import_workbook
 from buyerintel.exhibitors.dynamic import DynamicUnavailable
+from buyerintel.timeutil import to_local, utcnow
 
 # Anchor text / href words that mark the exhibitor list page.
 LIST_PAGE_RE = re.compile(
@@ -700,7 +700,7 @@ def auto_mine_expo(session, expo_url: str, *, expo_name: str | None = None,
     expo_name = expo_name or name_guess
     # default the edition year to "now" so appearances always register
     # (import_workbook only creates an edition when a year is given)
-    year = year or year_guess or datetime.now().year
+    year = year or year_guess or to_local(utcnow()).year
     report["expo"] = expo_name
 
     # step 1: find the actual list page - TRY THE TOP CANDIDATES FIRST;

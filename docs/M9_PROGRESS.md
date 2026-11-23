@@ -6,9 +6,9 @@ Spec: `docs/04_M9_PIPELINE.md`. Read order at session start: `01_SPEC.md`, `02_W
 
 ## Current
 
-- Task: none in progress (M9.0.1 done and committed; see the Completed list).
-- Files touched so far: `docs/04_M9_PIPELINE.md` (new, saved from the owner-supplied file, byte-identical), `docs/M9_PROGRESS.md` (new, this file), `README.md` (one documentation-table row), `docs/DECISIONS.md` (one row: 'M9 started: three-door pipeline')
-- Next exact step: start M9.0.2 - read 4.1, 2.7 B2 and B6, then create `src/buyerintel/timeutil.py` (`utcnow`, `as_utc`, `to_local`) and `src/buyerintel/crm/recency.py` (`is_recent`, `is_stale`) with `tests/test_timeutil.py` and `tests/test_recency.py`, and use them in the Companies filter in `ui/app.py` and in `sched/tasks.py`.
+- Task: none in progress (M9.0.2 done and committed; see the Completed list).
+- Files touched in M9.0.2: `src/buyerintel/timeutil.py` (new), `src/buyerintel/crm/recency.py` (new), `src/buyerintel/sched/tasks.py`, `src/buyerintel/ui/app.py`, `src/buyerintel/cli.py`, `src/buyerintel/exhibitors/auto.py`, `tests/test_timeutil.py` (new), `tests/test_recency.py` (new), `tests/test_sched.py`, plus this file and `docs/DECISIONS.md`.
+- Next exact step: start M9.0.3 (read B1 in 2.7; add the missing `load_settings` import in `llm_test` and `llm_sync_catalog`; add `tests/test_cli_smoke.py` with `typer.testing.CliRunner --help` for every command and an `llm-test` run with the router monkeypatched).
 
 ## Completed (task, date, proof)
 
@@ -37,7 +37,47 @@ Each line: the task, what it delivered, then the acceptance command and its real
   ```
 
   No ruff run: the four touched files are Markdown, and ruff does not lint Markdown (gate 12.3.2 applies to code files).
-- [ ] **M9.0.2** `timeutil.py` (`utcnow`, `as_utc`, `to_local`) + `crm/recency.py` (`is_recent`, `is_stale`); wire into the Companies filter and `sched/tasks.py`. Fixes B2, B6. Proof: `uv run pytest tests/test_timeutil.py tests/test_recency.py -q`; `grep -rn "datetime.now()" src` empty.
+- [x] **M9.0.2** (2026-11-23) `timeutil.py` (`utcnow`, `as_utc`, `to_local`) + `crm/recency.py` (`is_recent`, `is_stale`); the Companies filter and `sched/tasks.py` are wired to them. Fixes B2, B6. Acceptance: the two test files pass and no bare `datetime.now()` remains in `src`. Proof:
+
+  ```text
+  $ uv run pytest tests/test_timeutil.py tests/test_recency.py -q
+  ......................                                                   [100%]
+  exit=0
+
+  $ uv run pytest tests/test_timeutil.py tests/test_recency.py
+  22 passed in 0.18s
+
+  $ git grep -n "datetime.now()" -- src
+  (no output; exit 1)    # `grep` is not on PATH in this PowerShell; `git grep` is the same search
+
+  $ uv run pytest
+  407 passed in 88.39s (0:01:28)
+  ```
+
+  B6 regression: the test seeds a 179d23h-old snapshot and the old local-clock cutoff called it stale.
+
+  ```text
+  $ uv run python <temp>/m902_b6_probe.py
+  local now: 2026-11-23T22:54:01.223696 | utc now: 2026-11-23T20:54:01.223696
+  snapshot: 2026-05-27T21:54:01.223696
+  old logic fresh? False
+  new logic fresh? True
+
+  $ uv run pytest tests/test_sched.py -q
+  ...........                                                              [100%]
+  ```
+
+  Ruff: the new modules and their tests are clean. The remaining findings below are pre-existing in the four large files (B008/UP045/F821/FURB167 etc. are M9.0.6's cleanup); a per-file count against `HEAD` showed no new finding and two files improved.
+
+  ```text
+  $ uv run --with ruff ruff check src/buyerintel/timeutil.py src/buyerintel/crm/recency.py tests/test_timeutil.py tests/test_recency.py
+  All checks passed!
+
+  $ uv run --with ruff ruff check --statistics <the 9 touched files>
+  Found 80 errors.
+  # per-file HEAD-versus-now: sched/tasks.py 5=5, ui/app.py 5 -> 3,
+  # cli.py 36=36, exhibitors/auto.py 33 -> 32, tests/test_sched.py 4=4
+  ```
 - [ ] **M9.0.3** `load_settings` import in `llm_test` and `llm_sync_catalog`, `tests/test_cli_smoke.py`. Fixes B1. Proof: `uv run pytest tests/test_cli_smoke.py -q`; `uv run ruff check src --select F821` zero.
 - [ ] **M9.0.4** Alembic, revision `0001_baseline`, `init_db` change, `busy_timeout=30000`, `db-upgrade`, `db-status`, `tests/test_migrations.py`. Fixes B4, B5. Proof: `uv run buyerintel db-status`; `uv run pytest tests/test_migrations.py -q`.
 - [ ] **M9.0.5** `logging_setup.py::setup_logging`, called from CLI callback, UI entry and worker; silent `except ...: pass` / `continue` sweep. Proof: `uv run ruff check src --select S110,S112 --output-format concise` zero findings; a test asserting a failing `EnrichEngine` stage writes a log line.
@@ -125,6 +165,7 @@ M9.8 Cleanup:
 ## Open deviations (also in DECISIONS.md)
 
 - 2026-11-23: the M9 spec was saved to `docs/04_M9_PIPELINE.md` and the owner-supplied copy `docs/M9 Build Specification Unified Source-to-People Pipeline.md` was removed only after a byte-identical sha256 check of both files (C8119F0D...57803EDBA7). Reason: one canonical spec path, clean `git status`. Logged in `docs/DECISIONS.md`.
+- 2026-11-23 (M9.0.2): `to_local()` returns an aware datetime in `Africa/Cairo` (the spec only says `-> datetime`), and the acceptance grep forced three more `datetime.now()` removals than the task names: the two export filenames (`cli.py`, `ui/app.py`) and the expo year guess (`exhibitors/auto.py`) now use `to_local(utcnow())`, keeping the Cairo wall-clock value the old local call produced. `sched/tasks.py` uses `utcnow()` for its 180-day cutoff. Logged in `docs/DECISIONS.md`.
 
 ## Known issues
 

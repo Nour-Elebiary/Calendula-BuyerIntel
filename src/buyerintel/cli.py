@@ -4,7 +4,6 @@ Commands are small, testable wrappers around library functions.
 """
 from __future__ import annotations
 
-from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
@@ -1126,10 +1125,12 @@ def export(
 ) -> None:
     """Generate the multi-sheet Excel workbook (summary, tiers, personas, contacts...)."""
     from buyerintel.export.workbook import export_workbook
+    from buyerintel.timeutil import to_local, utcnow
 
     session = _open_session()
     try:
-        path = out or str(Path("data") / f"buyerintel_{datetime.now():%Y%m%d_%H%M}.xlsx")
+        path = out or str(Path("data") /
+                          f"buyerintel_{to_local(utcnow()):%Y%m%d_%H%M}.xlsx")
         written = export_workbook(session, path)
         typer.echo(f"workbook written: {written}")
     finally:

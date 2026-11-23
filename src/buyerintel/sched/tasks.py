@@ -120,14 +120,15 @@ def select_content():
 @register_task("archive_sweep")
 def archive_sweep(session: Session, **params) -> str:
     """Archive.org snapshots for companies missing a recent one."""
-    from datetime import datetime, timedelta
+    from datetime import timedelta
 
     from sqlalchemy import select
 
     from buyerintel.db.models import ArchiveSnapshot, Company
     from buyerintel.enrich.osint import store_archive
+    from buyerintel.timeutil import as_utc, utcnow
 
-    cutoff = datetime.now() - timedelta(days=180)
+    cutoff = utcnow() - timedelta(days=180)
     done = skipped = 0
     for company in session.scalars(select(Company)).all():
         if not company.domain:
@@ -135,7 +136,7 @@ def archive_sweep(session: Session, **params) -> str:
         latest = session.scalar(
             select(ArchiveSnapshot.timestamp).where(ArchiveSnapshot.url.like(f"%{company.domain}%"))
             .order_by(ArchiveSnapshot.timestamp.desc()).limit(1))
-        if latest is not None and latest.replace(tzinfo=None) > cutoff:
+        if latest is not None and as_utc(latest) > cutoff:
             skipped += 1
             continue
         _safe(f"{company.canonical_name}", lambda: store_archive(company.domain))

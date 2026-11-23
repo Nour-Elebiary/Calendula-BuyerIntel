@@ -11,6 +11,7 @@ import pytest
 from buyerintel.db.models import Job, JobRun
 from buyerintel.sched import runner
 from buyerintel.sched.tasks import TASKS, register_task
+from buyerintel.timeutil import utcnow
 
 
 @pytest.fixture(autouse=True)
@@ -153,3 +154,30 @@ def test_every_typical_task_dispatches(session):
         summary = TASKS[name](session)          # empty DB: must not raise
         assert isinstance(summary, str)
     session.commit()
+
+
+def test_archive_sweep_uses_the_utc_clock(session, monkeypatch):
+    """Bug B6: a snapshot just inside 180 UTC days must count as fresh.
+
+    The old code built the cutoff from local `datetime.now()`; in Cairo that
+    is 2-3 hours ahead of UTC, so a 179d23h-old snapshot looked stale.
+    """
+    from buyerintel.db.models import ArchiveSnapshot, Company
+    from buyerintel.enrich import osint
+
+    calls: list[tuple] = []
+
+    def fake_store(*args, **kwargs):
+        calls.append((args, kwargs))
+
+    monkeypatch.setattr(osint, "store_archive", fake_store)
+    session.add(Company(canonical_name="Boundary Co", domain="boundary.example"))
+    session.add(ArchiveSnapshot(
+        url="https://boundary.example/",
+        timestamp=utcnow() - timedelta(days=179, hours=23),
+        source="wayback",
+    ))
+    session.commit()
+
+    assert TASKS["archive_sweep"](session) == "swept=0 fresh=1"
+    assert calls == []

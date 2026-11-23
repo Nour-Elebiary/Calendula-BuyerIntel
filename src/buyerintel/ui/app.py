@@ -12,16 +12,17 @@ user's own records; nothing is ever sent or posted automatically.
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta, timezone
 
 import pandas as pd
 import streamlit as st
 from sqlalchemy import func, select
 
-from buyerintel.db.engine import get_engine, get_session, init_db
-from buyerintel.db import models as m
-from buyerintel.market import report
 from buyerintel.crm.channels import CHANNEL_REQUIRES, CHANNEL_FREE, recommend
+from buyerintel.crm.recency import is_recent, is_stale
+from buyerintel.db import models as m
+from buyerintel.db.engine import get_engine, get_session, init_db
+from buyerintel.market import report
+from buyerintel.timeutil import to_local, utcnow
 
 st.set_page_config(page_title="Calendula BuyerIntel", page_icon="\U0001f33c", layout="wide")
 
@@ -544,6 +545,7 @@ elif PAGE == "Companies":
         kinds_by_company.setdefault(owner_id, set()).add(kind)
 
     rows = []
+    now = utcnow()
     for c in companies:
         if tags_f and not set(tags_f) & set(c.tags or []):
             continue
@@ -557,11 +559,9 @@ elif PAGE == "Companies":
         last_ts = contacted.get(c.id)
         if outreach_f == "never contacted" and last_ts is not None:
             continue
-        if outreach_f == "recent (30d)" and (last_ts is None
-                                             or last_ts < datetime.now(timezone.utc) - timedelta(days=30)):
+        if outreach_f == "recent (30d)" and not is_recent(last_ts, 30, now=now):
             continue
-        if outreach_f == "stale (>30d)" and (last_ts is None
-                                             or last_ts >= datetime.now(timezone.utc) - timedelta(days=30)):
+        if outreach_f == "stale (>30d)" and not is_stale(last_ts, 30, now=now):
             continue
         pid = personas_map.get(c.id)
         rows.append({
@@ -995,7 +995,7 @@ elif PAGE == "Exports":
     from buyerintel.export.workbook import export_workbook
 
     if st.button("Generate workbook"):
-        out = f"data/buyerintel_{datetime.now():%Y%m%d_%H%M}.xlsx"
+        out = f"data/buyerintel_{to_local(utcnow()):%Y%m%d_%H%M}.xlsx"
         written = export_workbook(session, out)
         st.session_state["workbook_path"] = str(written)
         st.success(f"written: {written}")
