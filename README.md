@@ -21,6 +21,7 @@ Single user, local-first, free-sourced. English only. No always-on server.
 | `docs/01_SPEC.md` | The full build spec (milestones M0-M8) |
 | `docs/02_WHAT_THE_USER_TOLD_ME.md` | Record of the owner's instructions |
 | `docs/03_ADDITIONS.md` | Living addendum - overrides the spec on any conflict |
+| `docs/04_M9_PIPELINE.md` | M9 build spec: unified source-to-people pipeline (overrides `01_SPEC` on discovery, import, enrichment order, scheduling and the UI) |
 | `docs/DECISIONS.md` | Log of every override and deviation |
 | `docs/Calendula Herbs Group Buyer & Purchaser Personas.md` | 15 buyer personas + scoring signals (source of `config/personas.yaml` v2 and `config/weights.yaml` v2) |
 | `docs/Calendula Herbs Group — Company Profile & Seller Exporter Persona.md` | Company profile, 42-product catalog, certifications (source of `config/products.yaml`) |

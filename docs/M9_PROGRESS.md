@@ -1,0 +1,136 @@
+# M9 Progress
+
+The single memory between sessions (M9 spec section 0). Keep the current task, the proof output of every finished task, files touched, the exact next step and every deviation here. A task is done only when its acceptance command has been run and its real output is pasted below.
+
+Spec: `docs/04_M9_PIPELINE.md`. Read order at session start: `01_SPEC.md`, `02_WHAT_THE_USER_TOLD_ME.md`, `03_ADDITIONS.md`, `04_M9_PIPELINE.md` sections 0-3, this file.
+
+## Current
+
+- Task: none in progress (M9.0.1 done and committed; see the Completed list).
+- Files touched so far: `docs/04_M9_PIPELINE.md` (new, saved from the owner-supplied file, byte-identical), `docs/M9_PROGRESS.md` (new, this file), `README.md` (one documentation-table row), `docs/DECISIONS.md` (one row: 'M9 started: three-door pipeline')
+- Next exact step: start M9.0.2 - read 4.1, 2.7 B2 and B6, then create `src/buyerintel/timeutil.py` (`utcnow`, `as_utc`, `to_local`) and `src/buyerintel/crm/recency.py` (`is_recent`, `is_stale`) with `tests/test_timeutil.py` and `tests/test_recency.py`, and use them in the Companies filter in `ui/app.py` and in `sched/tasks.py`.
+
+## Completed (task, date, proof)
+
+Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M9.0.1** (2026-11-23) Progress file, spec at `docs/04_M9_PIPELINE.md`, README row, DECISIONS row. Acceptance: 'the three files exist and `git status` shows them committed'. Proof:
+
+  ```text
+  $ @('docs\04_M9_PIPELINE.md','docs\M9_PROGRESS.md','README.md','docs\DECISIONS.md') | ForEach-Object { "{0}  exists={1}  bytes={2}" -f $_, (Test-Path $_), (Get-Item $_).Length }
+  docs\04_M9_PIPELINE.md  exists=True  bytes=136655
+  docs\M9_PROGRESS.md  exists=True  bytes=12425
+  README.md  exists=True  bytes=8772
+  docs\DECISIONS.md  exists=True  bytes=35060
+
+  $ (Get-FileHash 'docs\04_M9_PIPELINE.md' -Algorithm SHA256).Hash
+  C8119F0DCD663D33F3D76BF46C66FEC03102426C5AC892B02E33BD57803EDBA7   # identical to the owner-supplied original
+
+  $ git log -1 --format='%s'
+  M9.0.1: M9 progress file, spec at docs/04_M9_PIPELINE.md, README + DECISIONS rows
+
+  $ git status --short --untracked-files=all
+  (no output - everything committed)
+
+  $ uv run pytest           # gate 12.3.1, docs-only change but the whole suite was run
+  384 passed in 99.81s (0:01:39)
+  ```
+
+  No ruff run: the four touched files are Markdown, and ruff does not lint Markdown (gate 12.3.2 applies to code files).
+- [ ] **M9.0.2** `timeutil.py` (`utcnow`, `as_utc`, `to_local`) + `crm/recency.py` (`is_recent`, `is_stale`); wire into the Companies filter and `sched/tasks.py`. Fixes B2, B6. Proof: `uv run pytest tests/test_timeutil.py tests/test_recency.py -q`; `grep -rn "datetime.now()" src` empty.
+- [ ] **M9.0.3** `load_settings` import in `llm_test` and `llm_sync_catalog`, `tests/test_cli_smoke.py`. Fixes B1. Proof: `uv run pytest tests/test_cli_smoke.py -q`; `uv run ruff check src --select F821` zero.
+- [ ] **M9.0.4** Alembic, revision `0001_baseline`, `init_db` change, `busy_timeout=30000`, `db-upgrade`, `db-status`, `tests/test_migrations.py`. Fixes B4, B5. Proof: `uv run buyerintel db-status`; `uv run pytest tests/test_migrations.py -q`.
+- [ ] **M9.0.5** `logging_setup.py::setup_logging`, called from CLI callback, UI entry and worker; silent `except ...: pass` / `continue` sweep. Proof: `uv run ruff check src --select S110,S112 --output-format concise` zero findings; a test asserting a failing `EnrichEngine` stage writes a log line.
+- [ ] **M9.0.6** `[tool.ruff]` config, `ruff --fix` plus manual fixes, `.github/workflows/ci.yml`, declare pandas. Proof: `uv run pytest -q` and `uv run --with ruff ruff check src tests` both zero findings.
+- [ ] **M9.0.7** `buyerintel backup` (sqlite3 backup API, keep newest 14). Proof: `uv run buyerintel backup` creates a file that opens with the same table list.
+
+M9.1 data model, queue, worker, intake core:
+
+- [ ] **M9.1.1** Revision `0002_pipeline_tables` (+ `import_batch.rows_done`, `worker_heartbeat`, `ui_view`), models, `AUDIT_EXCLUDE`. Proof: migration test upgrades a populated baseline DB to head and keeps the data.
+- [ ] **M9.1.2** Revisions `0003_company_stage`, `0004_backfill`; stored-country-format inspection + DECISIONS row. Proof: deadlock seed gets `company_stage(people)=pending` after migration.
+- [ ] **M9.1.3** `config/intake.yaml`, `config/sources.yaml`, pydantic loaders `intake/config.py`, `sources/config.py`. Proof: load test plus malformed-copy rejection.
+- [ ] **M9.1.4** `resolve/countries.py::normalize_country` (60+ aliases, 25 negative cases). Proof: `uv run pytest tests/test_countries.py -q`.
+- [ ] **M9.1.5** `pipeline/queue.py`: dedupe enqueue, priority claim, backoff, dead-letter, stale locks, two-thread single claim. Proof: `uv run pytest tests/test_queue.py -q`.
+- [ ] **M9.1.6** `pipeline/worker.py`, `pipeline/registry.py`, `buyerintel work`, `buyerintel pipeline-status`, heartbeat. Proof: fake job type, 20 items, `work --once` until empty, all done, none twice.
+- [ ] **M9.1.7** `intake/core.py`, `intake/normalize.py`, `intake/classify.py` + the merge/idempotency/host/phone/grey-zone/expo/enqueue tests. Proof: `uv run pytest tests/test_intake.py -q`.
+
+M9.2 Door C (files):
+
+- [ ] **M9.2.1** `imports/reader.py` (header detection, multi-sheet, hyperlinks) + the ten fixtures of 9.6. Proof: per-fixture test of sheet, header row, column count.
+- [ ] **M9.2.2** `imports/detect.py`, memo, masked LLM fallback. Proof: golden tests at least 95 percent of columns correct.
+- [ ] **M9.2.3** `imports/rows.py`. Proof: fixtures 7-9 produce expected rows, no company from a title/section/total row.
+- [ ] **M9.2.4** `IMPORT_FILE` job, `buyerintel import`, `--mapping`, `rows_done` bookkeeping. Proof: the 2.3 reproduction creates domain+country+email+person, queues `ENRICH_LIGHT`; second run changes nothing.
+
+M9.3 Door A (websites, sources, scenarios):
+
+- [ ] **M9.3.1** `sources/scenarios.py` interface and `PageContext`; wrap existing `exhibitors/auto.py` as L2, L4, L5, L8, L12 unchanged. Proof: `uv run pytest tests/test_exhibitors_auto.py -q` still passes.
+- [ ] **M9.3.2** Scenarios L1, L3, L6, L7, L9, L10, L11, L13 and D1-D3, each with a fixture and `config/scenario_status.yaml`. Proof: `uv run pytest tests/test_scenarios.py -q`.
+- [ ] **M9.3.3** `PageContext.render` + browser rung + scroll/click loops; `FetchLadder.fetch(min_visible_chars=...)` JS-shell escalation. Proof: stub `page_action` test stops the scroll loop after 2 stable rounds; 200-shell test gets `needs_js`.
+- [ ] **M9.3.4** `sources/registry.py::upsert_source`, `sources-add`, `sources-list`, `sources-seed` (expo rows from `config/expo_maps` stems). Proof: same URL twice (tracking query, different case) creates one row.
+- [ ] **M9.3.5** `sources/probe.py`, `SOURCE_PROBE`, `MINE_SOURCE`, `scrape_run`, error-class table, local `http.server` tests. Proof: `tests/test_probe_mine.py` shows active+intake+appearances, `no_list`, `needs_js`, `blocked`.
+- [ ] **M9.3.6** Recipe loader, `tests/test_recipes.py`, learned recipes + relearn rule. Proof: learned recipe written after a first mine, used first on the second.
+- [ ] **M9.3.7** `EXPO_REFRESH` (dates, venue, list URL, `next_check_at`, new edition). Proof: upcoming 7d, later 30d, past 90d; changed list URL enqueues `MINE_SOURCE`.
+- [ ] **M9.3.8** `PROFILE_FOLLOW` and `URL_CLASSIFY` jobs. Proof: profile-only row becomes a company with website and email from a fixture profile page.
+
+M9.4 Gates (enrichment, scoring, people, scheduler):
+
+- [ ] **M9.4.1** `run_stages(company, stages)`; jobs `ENRICH_LIGHT`, `ENRICH_DEEP`, `PEOPLE`, `PAID_GATE`, each writing `company_stage`; `name_guess` fix and `needs`. Proof: existing enrichment tests pass; new per-job tests with fake search/fetch.
+- [ ] **M9.4.2** `SCORE` job wrapping the existing rule chain, tier-based next jobs, re-queue on tier change. Proof: `tests/test_pipeline_tier_flow.py`.
+- [ ] **M9.4.3** `intake/domain_find.py` + `DOMAIN_FIND` job. Proof: accept >= 0.75; LLM tie-break 0.55-0.75; below 0.55 sets `domain_unverified`; directory host never accepted; existing domain never overwritten.
+- [ ] **M9.4.4** `enrich_checkpoint` compatibility shim from `company_stage`. Proof: `buyerintel enrich-status` unchanged on a seeded DB.
+- [ ] **M9.4.5** `sched/tasks.py` rewritten to enqueue only (`pipeline_sweep`, `expo_refresh_enqueue`, `source_refresh`); `run_job` backoff + final rollback; old `expo_refresh`/`enrich_queue` deleted; `config/schedules.yaml` updated. Proof: `pipeline_sweep` enqueues pending stages only, capped at 500.
+- [ ] **M9.4.6** `buyerintel pipeline-kickstart [--limit N]`. Proof: seeded deadlock case, kickstart then `work` until empty creates people for the Tier 1 company.
+
+M9.5 Door B (search engines):
+
+- [ ] **M9.5.1** Adapter package/registry, DuckDuckGo moved, `search/router.py::ADAPTERS` still importable, defaulted `SearchResult` fields. Proof: `uv run pytest tests/test_search*.py -q`.
+- [ ] **M9.5.2** Tests for `search/translate.py` first, then `search/planner.py`. Proof: planner tests (role words, ontology product terms, operator filtering per engine, budget cutoff).
+- [ ] **M9.5.3** `search/classify.py` + host lists. Proof: 40 labelled synthetic results, at least 90 percent agreement.
+- [ ] **M9.5.4a** google adapter (API + HTML fallback). Proof: adapter test + truthful `search-selftest --engine google`.
+- [ ] **M9.5.4b** bing adapter. Proof: adapter test + truthful `search-selftest --engine bing`.
+- [ ] **M9.5.4c** brave adapter. Proof: adapter test + truthful `search-selftest --engine brave`.
+- [ ] **M9.5.4d** yandex adapter. Proof: adapter test + truthful `search-selftest --engine yandex`.
+- [ ] **M9.5.4e** baidu adapter. Proof: adapter test + truthful `search-selftest --engine baidu`.
+- [ ] **M9.5.4f** naver adapter. Proof: adapter test + truthful `search-selftest --engine naver`.
+- [ ] **M9.5.4g** yahoo_japan adapter. Proof: adapter test + truthful `search-selftest --engine yahoo_japan`.
+- [ ] **M9.5.5** `osm` (Overpass/Nominatim) and `google_maps` adapters producing `IntakeRow`s. Proof: fixture test converts 5+ map results into rows with name, address, website/phone where present.
+- [ ] **M9.5.6** `routing:` block, `_engine_order` reading it, `search-selftest`, `_escalate` decision in DECISIONS. Proof: routing tests per country and disabled-engine fallback.
+- [ ] **M9.5.7** `SEARCH_RUN` and `SOURCE_SEED` jobs with classification routing, `sources-seed` name-to-site searches. Proof: fake-engine run with one company site, one directory, one expo page creates one company and two probe jobs.
+
+M9.6 User interface:
+
+- [ ] **M9.6.1** `ui/theme.py`, `.streamlit/config.toml`, components, `tests/test_theme_contrast.py`. Proof: contrast test passes.
+- [ ] **M9.6.2** `ui/session.py`, `ui/queries.py`, `ui/actions.py`. Fixes B3, B7. Proof: a write through `actions` leaves an `audit_log` row with source `ui`.
+- [ ] **M9.6.3** `ui/app.py` with `st.navigation` + Mission Control + worker start/stop. Proof: `AppTest` passes on a DB seeded with queued, running and dead jobs.
+- [ ] **M9.6.4** Import page. Proof: its `AppTest` smoke test.
+- [ ] **M9.6.5** Sources page (Sources, Expos, Discover tabs, run inspector). Proof: its `AppTest` smoke test.
+- [ ] **M9.6.6** Search page (free query and plan builder, engine health). Proof: its `AppTest` smoke test.
+- [ ] **M9.6.7** Companies page (filters, saved views, detail tabs) including the B2 regression test. Proof: its `AppTest` smoke test.
+- [ ] **M9.6.8** People, Outreach and Market pages ported. Proof: their `AppTest` smoke tests.
+- [ ] **M9.6.9** System page (Queue, Scheduler, Engines, Canary, Audit, Backups, Logs, Database). Proof: its `AppTest` smoke test.
+- [ ] **M9.6.10** Old single-file pages removed; `streamlit run src/buyerintel/ui/app.py` still works. Proof: app starts, all `AppTest`s pass.
+
+M9.7 Hardening:
+
+- [ ] **M9.7.1** `buyerintel canary` (offline recipe check, optional online probe of 3 sources) + System tab. Proof: canary run output.
+- [ ] **M9.7.2** Nightly backup job in `config/schedules.yaml`. Proof: job listed and runs.
+- [ ] **M9.7.3** README rewrite (setup, UI + worker on Windows, three doors, pipeline diagram, troubleshooting). Proof: README sections present.
+- [ ] **M9.7.4** Coverage: overall 80 percent; `intake/`, `pipeline/`, `imports/`, `sources/` 90 percent; `cli.py` 60 percent. Proof: coverage report.
+- [ ] **M9.7.5** `tests/test_e2e_pipeline.py` (12.1). Proof: the test passes in under 90 seconds offline.
+
+M9.8 Cleanup:
+
+- [ ] **M9.8** Remove dead code (old `expo_refresh`, unused `_escalate` if deleted, unused UI helpers), mark `buyerintel enrich` as a developer command, update DECISIONS with every M9 deviation, tick the final boxes here.
+
+## Open deviations (also in DECISIONS.md)
+
+- 2026-11-23: the M9 spec was saved to `docs/04_M9_PIPELINE.md` and the owner-supplied copy `docs/M9 Build Specification Unified Source-to-People Pipeline.md` was removed only after a byte-identical sha256 check of both files (C8119F0D...57803EDBA7). Reason: one canonical spec path, clean `git status`. Logged in `docs/DECISIONS.md`.
+
+## Known issues
+
+- None recorded yet. (Rule 12.3.6: if a test fails three times in a row, record the failing output and the hypotheses here.)
+
+## Unverified items (synthetic fixtures, disabled engines, scenarios never run live)
+
+- Section 2 of `docs/04_M9_PIPELINE.md` (ground truth) was verified by the spec author against commit `b569d13`, not re-verified by this session yet. Rule 2 applies: if my own check disagrees, trust the check and log a DECISIONS row.
+- No scenarios, engines or adapters built yet, so nothing is `live`-verified in M9 so far.
