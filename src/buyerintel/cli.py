@@ -480,6 +480,16 @@ def db_status() -> None:
         typer.echo("pending: 0")
 
 
+@app.command("backup")
+def backup() -> None:
+    """Copy the database into data/backups/YYYYMMDD-HHMM.db, keep the newest 14."""
+    from buyerintel.config import load_settings
+    from buyerintel.db.engine import backup_database
+
+    target = backup_database(load_settings().db_url)
+    typer.echo(f"backup written: {target}")
+
+
 @app.command("jobs")
 def jobs_list() -> None:
     """List scheduler jobs with last-run status (config/schedules.yaml + job table)."""

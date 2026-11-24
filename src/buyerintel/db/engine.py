@@ -140,6 +140,44 @@ def init_db(engine: Engine) -> None:
             conn.execute(text("INSERT INTO schema_version (version) VALUES (1)"))
 
 
+def backup_database(db_url: str, *, backups_dir: Path | None = None,
+                    keep: int = 14) -> Path:
+    """Copy the sqlite database into ``backups_dir/YYYYMMDD-HHMM.db``.
+
+    Uses ``sqlite3.Connection.backup`` (a consistent snapshot, WAL included)
+    and keeps only the newest ``keep`` files (04_M9 s10.4). Re-running within
+    the same minute overwrites that minute's file. SQLite only.
+    """
+    import sqlite3
+
+    from buyerintel.config import DATA_DIR
+    from buyerintel.timeutil import to_local, utcnow
+
+    if not db_url.startswith("sqlite"):
+        raise ValueError("backup_database supports sqlite databases only")
+    source_path = Path(db_url.removeprefix("sqlite:///"))
+    target_dir = Path(backups_dir) if backups_dir is not None else DATA_DIR / "backups"
+    target_dir.mkdir(parents=True, exist_ok=True)
+    stamp = to_local(utcnow()).strftime("%Y%m%d-%H%M")
+    target = target_dir / f"{stamp}.db"
+
+    source = sqlite3.connect(str(source_path))
+    try:
+        destination = sqlite3.connect(str(target))
+        try:
+            source.backup(destination)
+        finally:
+            destination.close()
+    finally:
+        source.close()
+
+    # Name order is chronological (YYYYMMDD-HHMM); prune the oldest.
+    backups = sorted(target_dir.glob("*.db"))
+    for old in backups[:-keep] if len(backups) > keep else []:
+        old.unlink()
+    return target
+
+
 def reset_engine() -> None:
     """Forget cached engine/session (used by tests)."""
     global _engine, _session_factory

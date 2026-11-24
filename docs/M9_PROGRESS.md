@@ -6,9 +6,9 @@ Spec: `docs/04_M9_PIPELINE.md`. Read order at session start: `01_SPEC.md`, `02_W
 
 ## Current
 
-- Task: none in progress (M9.0.6 done and committed; see the Completed list).
-- Files touched in M9.0.6: `pyproject.toml` (ruff lint config + pandas), `uv.lock` (pandas), `.github/workflows/ci.yml` (new), 68 source/test files from `ruff --fix` plus the hand fixes; this file and `docs/DECISIONS.md`.
-- Next exact step: start M9.0.7 (add `buyerintel backup` using `sqlite3.Connection.backup` into `data/backups/YYYYMMDD-HHMM.db`, keep the newest 14, with a test on a temporary database).
+- Task: none in progress (M9.0.7 done and committed; see the Completed list).
+- Files touched in M9.0.7: `src/buyerintel/db/engine.py` (`backup_database`), `src/buyerintel/cli.py` (`backup` command), `tests/test_backup.py` (new), plus this file. `data/backups/20261124-1640.db` was created by the acceptance run (gitignored).
+- Next exact step: start M9.1.1 (read 4.3 and 6; revision `0002_pipeline_tables` with the s4.3 tables plus `import_batch.rows_done`, `worker_heartbeat`, `ui_view`; models; `AUDIT_EXCLUDE` = work_item, scrape_run, search_run; proof: a migration test upgrades a populated baseline DB to head and keeps the data).
 
 ## Completed (task, date, proof)
 
@@ -198,7 +198,28 @@ Each line: the task, what it delivered, then the acceptance command and its real
   ```
 
   Notes: ruff 0.17.6's built-in default rule set is broader than the spec's list (it flagged FURB/RUF/PERF/SIM/PIE/C4 too); the explicit `select` pins exactly the spec's set. `setup-uv` publishes no floating major tags since v8, so the CI pins the full release by SHA with the version in a comment. pandas>=3.1.1 now resolves the direct import in `ui/app.py`; the whole suite passes against pandas 3.
-- [ ] **M9.0.7** `buyerintel backup` (sqlite3 backup API, keep newest 14). Proof: `uv run buyerintel backup` creates a file that opens with the same table list.
+- [x] **M9.0.7** (2026-11-24) `db/engine.py::backup_database` (sqlite3.Connection.backup snapshot into `data/backups/YYYYMMDD-HHMM.db`, Cairo-stamped filename, keeps the newest 14, same-minute re-run overwrites that minute's file) and the `buyerintel backup` command; `tests/test_backup.py` (4 tests). Acceptance: `uv run buyerintel backup` creates a file that opens and has the same table list. Proof:
+
+  ```text
+  $ uv run buyerintel backup
+  backup written: D:\Sales-Ultimate-Calendula\data\backups\20261124-1640.db
+
+  # verification of the real backup copy (temp script):
+  #   backups: ['20261124-1640.db']
+  #   same table list: True (35 tables)     # 33 spec tables + alembic_version + schema_version
+  #   row counts match: True
+
+  $ uv run pytest tests/test_backup.py
+  4 passed in 4.02s
+
+  $ uv run pytest
+  426 passed in 183.95s (0:03:03)
+
+  $ uv run --with ruff ruff check src/buyerintel/db/engine.py src/buyerintel/cli.py tests/test_backup.py
+  All checks passed!
+  ```
+
+  Library verification (rule 2): `sqlite3 3.53.1`, `Connection.backup(target, *, pages=-1, progress=None, name='main', sleep=0.25)`; probe confirmed a backup into an existing destination replaces its content wholesale. The backup timestamp is Cairo time (`to_local(utcnow())`) so the filename shows the user's wall clock, matching the s10.4 `YYYYMMDD-HHMM` pattern.
 
 M9.1 data model, queue, worker, intake core:
 
