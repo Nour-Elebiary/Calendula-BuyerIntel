@@ -4,11 +4,12 @@ Confidence floats are 0..1 unless noted. All times are UTC ISO strings or dateti
 """
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from sqlalchemy import (
     JSON,
     Boolean,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -17,6 +18,8 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    func,
+    text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -67,6 +70,14 @@ class Company(Base):
     first_seen: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     last_enriched: Mapped[datetime | None] = mapped_column(DateTime)
     confidence: Mapped[float] = mapped_column(Float, default=0.0)
+    # 04_M9 s4.3 (revision 0002): intake additions, all nullable for old rows
+    display_name: Mapped[str | None] = mapped_column(String(200))
+    website_url: Mapped[str | None] = mapped_column(Text)
+    richness: Mapped[str | None] = mapped_column(String(20))
+    needs: Mapped[list | None] = mapped_column(JSON)
+    intake_door: Mapped[str | None] = mapped_column(String(1))
+    attributes: Mapped[dict | None] = mapped_column(JSON)
+    first_source: Mapped[str | None] = mapped_column(String(80))
 
 
 class CompanyAlias(Base):
@@ -97,6 +108,22 @@ class Expo(Base):
     __tablename__ = "expo"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(128), unique=True)
+    # 04_M9 s4.3 (revision 0002): expo registry columns, nullable for old rows
+    source_id: Mapped[int | None] = mapped_column(ForeignKey("source.id"))
+    website: Mapped[str | None] = mapped_column(Text)
+    country: Mapped[str | None] = mapped_column(String(60))
+    city: Mapped[str | None] = mapped_column(String(80))
+    venue: Mapped[str | None] = mapped_column(String(200))
+    industry_tags: Mapped[list | None] = mapped_column(JSON)
+    status: Mapped[str | None] = mapped_column(String(12))  # upcoming|past|unknown
+    next_start: Mapped[date | None] = mapped_column(Date)
+    next_end: Mapped[date | None] = mapped_column(Date)
+    exhibitor_list_url: Mapped[str | None] = mapped_column(Text)
+    list_strategy: Mapped[str | None] = mapped_column(String(40))
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime)
+    last_mined_at: Mapped[datetime | None] = mapped_column(DateTime)
+    rows_last: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime | None] = mapped_column(DateTime)
 
 
 class ExpoEdition(Base):
@@ -104,6 +131,13 @@ class ExpoEdition(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     expo_id: Mapped[int] = mapped_column(ForeignKey("expo.id"), index=True)
     year: Mapped[int] = mapped_column(Integer, index=True)
+    # 04_M9 s4.3 (revision 0002), nullable for old rows
+    start_date: Mapped[date | None] = mapped_column(Date)
+    end_date: Mapped[date | None] = mapped_column(Date)
+    exhibitor_list_url: Mapped[str | None] = mapped_column(Text)
+    exhibitor_count: Mapped[int | None] = mapped_column(Integer)
+    mined_at: Mapped[datetime | None] = mapped_column(DateTime)
+    source_id: Mapped[int | None] = mapped_column(ForeignKey("source.id"))
 
 
 class ExpoAppearance(Base):
@@ -463,3 +497,194 @@ class Forecast(Base):
     detail: Mapped[dict | None] = mapped_column(JSON)
     computed_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     __table_args__ = (UniqueConstraint("company_id", "product_key"),)
+
+
+# ---------------------------------------------------------------------------
+# 04_M9 s4.3 pipeline tables (revision 0002_pipeline_tables, task M9.1.1)
+
+
+class PipelineRun(Base):
+    """One row per user action or scheduled seed (04_M9 s4.3)."""
+
+    __tablename__ = "pipeline_run"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    # kind: discover|mine|search|import|enrich|manual
+    kind: Mapped[str | None] = mapped_column(String(20))
+    door: Mapped[str | None] = mapped_column(String(1))   # 'A','B','C'
+    label: Mapped[str | None] = mapped_column(String(200))
+    params: Mapped[dict | None] = mapped_column(JSON)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime)
+    status: Mapped[str | None] = mapped_column(String(12))
+    counts: Mapped[dict | None] = mapped_column(JSON)
+    notes: Mapped[str | None] = mapped_column(Text)
+
+
+class WorkItem(Base):
+    """The pipeline queue (04_M9 s4.3, s6).
+
+    Claimed via ix_work_claim (status, run_after, priority). uq_work_active is
+    a PARTIAL unique index: only queued/running rows with a dedupe_key collide
+    (created with raw SQL in the migration, as SQLite partial indexes need).
+    """
+
+    __tablename__ = "work_item"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    job_type: Mapped[str] = mapped_column(String(40))
+    entity_type: Mapped[str | None] = mapped_column(String(20))
+    entity_id: Mapped[int | None] = mapped_column(Integer)
+    payload: Mapped[dict | None] = mapped_column(JSON)
+    status: Mapped[str] = mapped_column(String(12), default="queued")
+    # queued|running|done|failed|dead|cancelled
+    priority: Mapped[int] = mapped_column(Integer, default=50)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    max_attempts: Mapped[int] = mapped_column(Integer, default=3)
+    run_after: Mapped[datetime | None] = mapped_column(DateTime)
+    locked_by: Mapped[str | None] = mapped_column(String(40))
+    locked_at: Mapped[datetime | None] = mapped_column(DateTime)
+    created_at: Mapped[datetime | None] = mapped_column(DateTime, default=utcnow)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime)
+    error: Mapped[str | None] = mapped_column(Text)  # last error, 2000 chars max
+    result: Mapped[dict | None] = mapped_column(JSON)  # small summary, never page bodies
+    parent_id: Mapped[int | None] = mapped_column(ForeignKey("work_item.id"))
+    run_id: Mapped[int | None] = mapped_column(ForeignKey("pipeline_run.id"))
+    dedupe_key: Mapped[str | None] = mapped_column(String(200))
+    __table_args__ = (
+        Index("ix_work_claim", "status", "run_after", "priority"),
+        Index("uq_work_active", "job_type", "dedupe_key", unique=True,
+              sqlite_where=text(
+                  "status IN ('queued','running') AND dedupe_key IS NOT NULL")),
+    )
+
+
+class Source(Base):
+    """Registry of websites Door A can mine (04_M9 s4.3).
+
+    `url` is normalized (scheme + host + path, no tracking query); the unique
+    index is on lower(url) so tracking-query/case variants collide.
+    """
+
+    __tablename__ = "source"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    # kind: expo|directory|association|chamber|marketplace|other
+    kind: Mapped[str | None] = mapped_column(String(20))
+    name: Mapped[str | None] = mapped_column(String(200))
+    url: Mapped[str] = mapped_column(Text)
+    host: Mapped[str | None] = mapped_column(String(120))
+    country: Mapped[str | None] = mapped_column(String(60))
+    recipe: Mapped[str | None] = mapped_column(String(60))
+    status: Mapped[str | None] = mapped_column(String(12), default="new")
+    # new|active|dormant|failing|disabled
+    discovered_via: Mapped[str | None] = mapped_column(String(20))  # seed|search|link|manual
+    discovered_at: Mapped[datetime | None] = mapped_column(DateTime)
+    last_probed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    last_mined_at: Mapped[datetime | None] = mapped_column(DateTime)
+    next_check_at: Mapped[datetime | None] = mapped_column(DateTime)
+    last_rows: Mapped[int | None] = mapped_column(Integer)
+    total_rows: Mapped[int | None] = mapped_column(Integer)
+    fail_count: Mapped[int | None] = mapped_column(Integer)
+    notes: Mapped[str | None] = mapped_column(Text)
+    __table_args__ = (Index("uq_source_url_lower", func.lower(url), unique=True),)
+
+
+class ScrapeRun(Base):
+    """Door A run inspector history (04_M9 s4.3, s7.7). Not audited (s4.1)."""
+
+    __tablename__ = "scrape_run"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    source_id: Mapped[int | None] = mapped_column(ForeignKey("source.id"), index=True)
+    expo_id: Mapped[int | None] = mapped_column(ForeignKey("expo.id"), index=True)
+    work_item_id: Mapped[int | None] = mapped_column(ForeignKey("work_item.id"))
+    url: Mapped[str | None] = mapped_column(Text)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime)
+    ok: Mapped[bool | None] = mapped_column(Boolean)
+    strategy: Mapped[str | None] = mapped_column(String(40))
+    rung: Mapped[int | None] = mapped_column(Integer)
+    pages: Mapped[int | None] = mapped_column(Integer)
+    rows_found: Mapped[int | None] = mapped_column(Integer)
+    rows_new: Mapped[int | None] = mapped_column(Integer)
+    # [{scenario, ok, rows, ms, http_status, error}]
+    attempts: Mapped[list | None] = mapped_column(JSON)
+    sample: Mapped[list | None] = mapped_column(JSON)    # first 5 rows
+    error_class: Mapped[str | None] = mapped_column(String(30))
+    # blocked|needs_js|no_list|parse_empty|network|timeout|unknown
+    notes: Mapped[str | None] = mapped_column(Text)
+
+
+class SearchRun(Base):
+    """Door B run log (04_M9 s4.3, s8.5). Not audited (s4.1)."""
+
+    __tablename__ = "search_run"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    engine: Mapped[str | None] = mapped_column(String(30))
+    query: Mapped[str | None] = mapped_column(Text)
+    query_type: Mapped[str | None] = mapped_column(String(20))
+    country: Mapped[str | None] = mapped_column(String(60))
+    language: Mapped[str | None] = mapped_column(String(10))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime)
+    ok: Mapped[bool | None] = mapped_column(Boolean)
+    result_count: Mapped[int | None] = mapped_column(Integer)
+    classified: Mapped[dict | None] = mapped_column(JSON)  # counts per result class
+    error: Mapped[str | None] = mapped_column(Text)
+    work_item_id: Mapped[int | None] = mapped_column(ForeignKey("work_item.id"))
+
+
+class ImportBatch(Base):
+    """Door C import bookkeeping (04_M9 s4.3, s9)."""
+
+    __tablename__ = "import_batch"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    filename: Mapped[str | None] = mapped_column(String(260))
+    sha256: Mapped[str | None] = mapped_column(String(64))
+    sheet: Mapped[str | None] = mapped_column(String(80))
+    header_row: Mapped[int | None] = mapped_column(Integer)
+    mapping: Mapped[dict | None] = mapped_column(JSON)  # role -> {column, confidence, method}
+    row_count: Mapped[int | None] = mapped_column(Integer)
+    rows_new: Mapped[int | None] = mapped_column(Integer)
+    rows_merged: Mapped[int | None] = mapped_column(Integer)
+    rows_skipped: Mapped[int | None] = mapped_column(Integer)
+    rows_error: Mapped[int | None] = mapped_column(Integer)
+    rows_done: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    richness_counts: Mapped[dict | None] = mapped_column(JSON)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime)
+    status: Mapped[str | None] = mapped_column(String(12))
+    error_rows: Mapped[list | None] = mapped_column(JSON)  # first 50 {row, reason}
+    label: Mapped[str | None] = mapped_column(String(120))
+
+
+class ColumnMappingMemo(Base):
+    """Remembered column mappings keyed by header signature (04_M9 s4.3)."""
+
+    __tablename__ = "column_mapping_memo"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    signature: Mapped[str] = mapped_column(String(64), unique=True)  # sha256 of normalized headers
+    mapping: Mapped[dict | None] = mapped_column(JSON)
+    times_used: Mapped[int | None] = mapped_column(Integer, default=0)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class WorkerHeartbeat(Base):
+    """Liveness of `buyerintel work` (04_M9 s10.4); written every 10 s.
+
+    Primary key is worker_id (s10.4 names the columns exactly); Windows-safe
+    process checks rely on last_beat_at, not the PID.
+    """
+
+    __tablename__ = "worker_heartbeat"
+    worker_id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    pid: Mapped[int | None] = mapped_column(Integer)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime)
+    last_beat_at: Mapped[datetime | None] = mapped_column(DateTime)
+    current_job: Mapped[str | None] = mapped_column(String(80))
+
+
+class UiView(Base):
+    """Saved Companies-page views (04_M9 s10.5, Companies)."""
+
+    __tablename__ = "ui_view"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str | None] = mapped_column(String(120))
+    filters: Mapped[dict | None] = mapped_column(JSON)

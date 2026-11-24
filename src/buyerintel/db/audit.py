@@ -22,10 +22,15 @@ from sqlalchemy.orm import Session
 from buyerintel.db.models import AuditLog, Base
 
 # Tables whose changes are audited (all model tables except the log itself).
+# 04_M9 s4.1: work_item, scrape_run and search_run are high-volume logs and
+# are excluded from auditing entirely.
+AUDIT_EXCLUDE = {"work_item", "scrape_run", "search_run"}
+
 TRACKED = {
     mapper.class_.__tablename__: mapper.class_
     for mapper in Base.registry.mappers
     if mapper.class_ is not AuditLog
+    and mapper.class_.__tablename__ not in AUDIT_EXCLUDE
 }
 
 
