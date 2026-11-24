@@ -6,9 +6,9 @@ Spec: `docs/04_M9_PIPELINE.md`. Read order at session start: `01_SPEC.md`, `02_W
 
 ## Current
 
-- Task: none in progress (M9.1.3 done and committed; see the Completed list).
-- Files touched in M9.1.3: `config/intake.yaml` (new, s13.3 + s13.4 + s13.5 starters), `config/sources.yaml` (new, s13.3), `src/buyerintel/intake/__init__.py` + `src/buyerintel/intake/config.py` (new package), `src/buyerintel/sources/__init__.py` + `src/buyerintel/sources/config.py` (new package), `tests/test_intake_sources_config.py` (new, 6 tests), plus this file and `docs/DECISIONS.md`.
-- Next exact step: start M9.1.4 (read 5.2 item 5; `resolve/countries.py::normalize_country` backed by a built-in alias table; emit FULL country names per the M9.1.2 inspection; proof: `uv run pytest tests/test_countries.py -q`, 60+ aliases, 25 negative cases).
+- Task: none in progress (M9.1.4 done and committed; see the Completed list).
+- Files touched in M9.1.4: `src/buyerintel/resolve/countries.py` (new, 128-entry alias table + `normalize_country`), `tests/test_countries.py` (new, 153 tests), plus this file and `docs/DECISIONS.md`.
+- Next exact step: start M9.1.5 (read 6.1-6.3 and 7.8; `pipeline/queue.py`: dedupe enqueue, priority claim, backoff, dead-letter, stale locks, two-thread single claim; proof: `uv run pytest tests/test_queue.py -q`).
 
 ## Completed (task, date, proof)
 
@@ -309,6 +309,30 @@ M9.1 data model, queue, worker, intake core:
   Library verification (rule 2): pydantic 2.14.3 - `ConfigDict(extra="forbid")` rejects unknown keys at every nesting level and the ValidationError message names the key; `Field(alias="import")` + `populate_by_name=True` keeps the YAML key `import:` (a Python keyword) while the attribute is `import_config`; `model_dump(by_alias=True)` round-trips.
 
 - [ ] **M9.1.4** `resolve/countries.py::normalize_country` (60+ aliases, 25 negative cases). Proof: `uv run pytest tests/test_countries.py -q`.
+- [x] **M9.1.4** (2026-11-24) `resolve/countries.py::normalize_country(text) -> str | None` backed by a built-in table of 128 countries: full English name as canonical (the stored format found by the M9.1.2 inspection), plus ISO-3 codes, the s5.2 alias list (UK, USA, U.S.A., Holland, Deutschland, Turkiye, Czechia, South Korea, Korea Republic, Russian Federation, UAE, Viet Nam, Cote d'Ivoire) and further trade-data aliases. Keys are folded (casefold, NFKD accent-stripped, dots/apostrophes dropped, separators collapsed) with table and lookup sharing the same function. `tests/test_countries.py` (153 tests, self-checks the 60+ aliases / 25 negative minimums). Acceptance: `uv run pytest tests/test_countries.py -q`. Proof:
+
+  ```text
+  $ uv run pytest tests/test_countries.py -q
+  ........................................................................ [ 47%]
+  ........................................................................ [ 94%]
+  .........                                                                [100%]
+
+  $ uv run pytest tests/test_countries.py
+  153 passed in 0.21s
+
+  $ uv run pytest
+  593 passed, 244 warnings in 138.49s (0:02:18)
+
+  $ uv run --with ruff ruff check src/buyerintel/resolve/countries.py tests/test_countries.py
+  All checks passed!
+
+  # real-DB round-trip (the M9.1.2 inspection values all normalize to themselves):
+  #   'Germany'->'Germany' 'Italy'->'Italy' 'Greece'->'Greece' 'India'->'India'
+  #   'Netherlands'->'Netherlands' 'Poland'->'Poland' None->None 'n/a'->None
+  ```
+
+  Library verification (rule 2): stdlib `unicodedata` probed before writing - `normalize("NFKD", ...)` + `combining()` folds "Côte d'Ivoire" -> "cote divoire", "TÜRKIYE" -> "turkiye", "U.S.A." -> "usa", "España" -> "espana", "Bosnia-Herzegovina" -> "bosnia herzegovina"; the positive table exercises each fold.
+
 - [ ] **M9.1.5** `pipeline/queue.py`: dedupe enqueue, priority claim, backoff, dead-letter, stale locks, two-thread single claim. Proof: `uv run pytest tests/test_queue.py -q`.
 - [ ] **M9.1.6** `pipeline/worker.py`, `pipeline/registry.py`, `buyerintel work`, `buyerintel pipeline-status`, heartbeat. Proof: fake job type, 20 items, `work --once` until empty, all done, none twice.
 - [ ] **M9.1.7** `intake/core.py`, `intake/normalize.py`, `intake/classify.py` + the merge/idempotency/host/phone/grey-zone/expo/enqueue tests. Proof: `uv run pytest tests/test_intake.py -q`.
