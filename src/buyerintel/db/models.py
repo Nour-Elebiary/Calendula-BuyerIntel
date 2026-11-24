@@ -90,6 +90,25 @@ class CompanyAlias(Base):
     __table_args__ = (UniqueConstraint("company_id", "alias", "kind"),)
 
 
+class CompanyStage(Base):
+    """Per-company stage gating (04_M9 s4.3, revision 0003).
+
+    Replaces the single-row `enrich_checkpoint` for gating; the checkpoint
+    stays for the coverage meters (compatibility shim, M9.4.4). Stage names:
+    light, score, deep, people, paid; status: pending|running|done|skipped|
+    failed.
+    """
+
+    __tablename__ = "company_stage"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("company.id"))
+    stage: Mapped[str] = mapped_column(String(20))
+    status: Mapped[str] = mapped_column(String(12))
+    detail: Mapped[dict | None] = mapped_column(JSON)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+    __table_args__ = (UniqueConstraint("company_id", "stage"),)
+
+
 class SourceRecord(Base):
     """Raw ingested row. Idempotency key: (source, raw_hash)."""
 
