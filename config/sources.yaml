@@ -1,0 +1,15 @@
+# Source probing/mining configuration (04_M9 s13.3).
+# classify: keyword lists per source kind (lowercase); extend by editing this
+# file only - never the code.
+version: 1
+min_rows: 5
+max_pages_probe: 2
+max_pages_mine: 50
+max_scroll_rounds: 40
+max_profiles_per_run: 5000
+expo_check_days: {soon: 7, later: 30, past: 90, soon_window_days: 120}
+classify:
+  expo: [exhibitor, exhibitors, aussteller, exposant, participants, trade fair, expo, messe, salon]
+  association: [members, membership, association, federation, council]
+  chamber: [chamber of commerce, handelskammer, member directory]
+  directory: [directory, suppliers, manufacturers, yellow pages, supplier database]

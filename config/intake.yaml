@@ -1,0 +1,38 @@
+# Intake configuration (04_M9 s13.3).
+# Starter lists from s13.4 (non_company_hosts / marketplace_hosts) and
+# s13.5 (column_aliases). Extend by editing this file only - never the code.
+version: 1
+junk_names: [n/a, na, tbd, test, '-', unknown]
+free_mail_domains: [gmail.com, yahoo.com, outlook.com, hotmail.com, aol.com, proton.me, icloud.com, mail.ru, yandex.ru, qq.com, 163.com]
+non_company_hosts: [facebook.com, linkedin.com, instagram.com, x.com, twitter.com, youtube.com, tiktok.com, pinterest.com, wikipedia.org, wikidata.org, alibaba.com, made-in-china.com, indiamart.com, tradeindia.com, globalsources.com, europages.com, kompass.com, 10times.com, eventbrite.com, yelp.com, tripadvisor.com, amazon.com, ebay.com, google.com, bing.com, baidu.com, yandex.com, naver.com, duckduckgo.com, yahoo.com, translate.google.com, archive.org, github.com]
+marketplace_hosts: [alibaba.com, made-in-china.com, indiamart.com, tradeindia.com, globalsources.com, europages.com, kompass.com, amazon.com, ebay.com]
+news_hosts: []
+domain_find:
+  accept: 0.75
+  review: 0.55
+  llm_min_confidence: 0.7
+  max_candidates: 8
+import:
+  auto_confirm_threshold: 0.85
+  max_rows: 500000
+  max_file_mb: 100
+column_aliases:
+  name: [company, company name, name, firm, organisation, organization, exhibitor, exhibitor name, supplier, supplier name, business name, trade name, firma, unternehmen, firmenname, aussteller, entreprise, societe, raison sociale, exposant, empresa, razon social, expositor, azienda, ragione sociale, espositore, sirket, katilimci]
+  legal_name: [legal name, registered name, full legal name, official name]
+  website: [website, web site, web, url, homepage, home page, site, company website, webseite, internet, webadresse, site web, sitio web, sito web, web sitesi]
+  email: [email, e-mail, mail, email address, contact email, e-mail-adresse, courriel, correo, posta]
+  phone: [phone, telephone, tel, mobile, phone number, telefon, telephone, telefono, gsm]
+  country: [country, country region, nation, land, pays, pais, paese, ulke]
+  city: [city, town, ort, stadt, ville, ciudad, citta, sehir]
+  address: [address, street, street address, anschrift, adresse, direccion, indirizzo, adres]
+  person_name: [contact, contact person, contact name, representative, ansprechpartner, kontaktperson, persona de contacto, yetkili]
+  person_title: [title, job title, position, role, function, jobtitel, funktion, poste, cargo]
+  booth: [booth, stand, stand no, booth no, hall stand, halle, stand number]
+  products: [products, product, product range, product categories, keywords, produkte, produits, productos, prodotti, urunler]
+  category: [category, categories, sector, industry, segment, business type, kategorie, branche, secteur]
+  linkedin: [linkedin, linkedin url, linkedin profile]
+  social: [facebook, instagram, twitter, social, social media]
+  profile_url: [profile, profile url, profile link, detail, details, more info, exhibitor page, listing url]
+  description: [description, about, company description, beschreibung]
+  registry_id: [registration number, company number, registry id, handelsregister, hrb, siren, siret, kvk, companies house]
+  vat_id: [vat, vat id, vat number, ust-id, ustid, tva, nif, partita iva]
