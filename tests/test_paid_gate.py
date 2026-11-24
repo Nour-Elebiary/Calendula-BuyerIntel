@@ -7,8 +7,6 @@ Acceptance:
 """
 from __future__ import annotations
 
-import pytest
-
 from buyerintel.db.models import Company, ContactPoint, PaidToolCall, Person
 from buyerintel.enrich.paid import PaidToolGate, credits_used_this_month
 
@@ -76,7 +74,6 @@ def test_gate_skips_when_key_contact_exists(session):
 
 def test_gate_without_keys_spends_nothing(session):
     """No API keys configured: adapters return no_key, zero credits spent."""
-    from buyerintel.config import load_secrets
 
     company = tier1_company(session)
     gate = PaidToolGate(session, config=base_cfg())

@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -115,7 +115,8 @@ def coverage(session: Session) -> list[dict]:
     totals = {tier: count for tier, count in rows}
     enriched = {tier: count for tier, count in enriched_rows}
     out = []
-    for tier in sorted({t for t in totals if t is not None} | {t for t in enriched if t is not None}):
+    all_tiers = {t for t in totals if t is not None} | {t for t in enriched if t is not None}
+    for tier in sorted(all_tiers):
         total = totals.get(tier, 0)
         done = enriched.get(tier, 0)
         out.append({"tier": tier, "enriched": done, "total": total,
@@ -171,7 +172,8 @@ class EnrichEngine:
         pending = []
         for company in companies:
             checkpoint = checkpoints.get(company.id)
-            if checkpoint is not None and checkpoint.status == "done" and self._is_complete(checkpoint):
+            if (checkpoint is not None and checkpoint.status == "done"
+                    and self._is_complete(checkpoint)):
                 continue  # finished S4 or stopped at S1 by design: not pending
             pending.append(company)
         return pending[:limit] if limit else pending
@@ -296,7 +298,7 @@ class EnrichEngine:
             except Exception as exc:  # noqa: BLE001 - extraction never kills the stage
                 detail["extraction"] = f"failed: {exc}"
 
-        company.last_enriched = datetime.now(timezone.utc)
+        company.last_enriched = datetime.now(UTC)
         return detail
 
     def _store_contacts(self, company: Company, contacts: list[dict]) -> int:

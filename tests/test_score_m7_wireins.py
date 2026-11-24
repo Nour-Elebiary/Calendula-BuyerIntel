@@ -6,14 +6,14 @@ timing_signals (10) = expo 3 + archive 2 + multi 2 + shipment recency 3
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from buyerintel.db.models import Company, Shipment
 from buyerintel.score.scoring import component_scale_frequency, component_timing
 
-NOW = datetime.now(timezone.utc)
+NOW = datetime.now(UTC)
 CFG = {"forecast": {"confidence": {"low_below": 3, "high_from": 5}},
        "scoring": {"shipment_recency_days": 180}}
 
@@ -108,7 +108,6 @@ def test_stronger_buying_record_scores_higher(session):
 
 
 def test_timing_shipment_recency(session, monkeypatch):
-    recency_days = float(CFG["scoring"]["shipment_recency_days"])
     company = Company(canonical_name="Timing Co")
     session.add(company)
     session.flush()

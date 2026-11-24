@@ -11,9 +11,9 @@ from __future__ import annotations
 import pytest
 from sqlalchemy import select
 
-from buyerintel.db.models import Company, Expo, ExpoEdition, ExpoAppearance, \
-    SourceRecord
+from buyerintel.db.models import Company, Expo, ExpoAppearance, ExpoEdition
 from buyerintel.exhibitors.auto import (
+    _derive_expo_name,
     auto_mine_expo,
     detect_embeds,
     exhibitors_from_cards,
@@ -23,7 +23,6 @@ from buyerintel.exhibitors.auto import (
     extract_with_ladder,
     find_list_pages,
     param_variants,
-    _derive_expo_name,
 )
 from buyerintel.exhibitors.dynamic import DynamicUnavailable
 

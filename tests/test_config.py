@@ -62,4 +62,4 @@ def test_language_seed_has_no_arabic_ui_conflict():
     # Arabic is a data language for search, not a UI language (spec section 2).
     languages = load_yaml("languages.yaml")
     assert languages["confirmed"] is False
-    assert any(l["code"] == "ar" for l in languages["languages"])
+    assert any(lang["code"] == "ar" for lang in languages["languages"])

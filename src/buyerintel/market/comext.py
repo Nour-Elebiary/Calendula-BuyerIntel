@@ -15,9 +15,8 @@ Frankfurter EUR:USD rate when available (flow values stay None otherwise).
 """
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
-from itertools import product as cartesian
-from typing import Iterable
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -57,8 +56,8 @@ def decode_jsonstat(payload: dict) -> list[dict]:
         strides[i] = strides[i + 1] * sizes[i + 1]
     for raw_key, raw_value in values.items():
         linear = int(raw_key)
-        positions = [linear // s % n for s, n in zip(strides, sizes)]
-        row = {dim: codes[dim][pos] for dim, pos in zip(ids, positions)}
+        positions = [linear // s % n for s, n in zip(strides, sizes, strict=False)]
+        row = {dim: codes[dim][pos] for dim, pos in zip(ids, positions, strict=False)}
         row["_value"] = raw_value
         rows.append(row)
     return rows

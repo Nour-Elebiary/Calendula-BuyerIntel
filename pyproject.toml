@@ -21,6 +21,7 @@ dependencies = [
     "dnspython>=2.9.2",
     "apscheduler>=3.10,<4.0",
     "alembic>=1.20.1",
+    "pandas>=3.1.1",
 ]
 
 [project.scripts]
@@ -46,3 +47,11 @@ addopts = "-q"
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "S110", "S112"]
+
+[tool.ruff.lint.flake8-bugbear]
+# Typer's documented style puts typer.Option()/typer.Argument() calls in
+# parameter defaults; they are immutable per-call objects, not shared state.
+extend-immutable-calls = ["typer.Option", "typer.Argument"]

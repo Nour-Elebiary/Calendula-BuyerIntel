@@ -2,8 +2,6 @@
 country/expo query plans, and the BOL footprint check."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
-
 from buyerintel.db.models import Company, SourceRecord
 from buyerintel.discover import (
     bol_check,
@@ -267,7 +265,6 @@ def test_expo_leads_flag_known_map(session):
 
 # ------------------------------------------------------------------ pipeline
 def test_pipeline_counts_ordered_stages(session):
-    from buyerintel.score import rules as score_rules
 
     session.add(Company(canonical_name="C1"))
     session.add(Company(canonical_name="C2"))

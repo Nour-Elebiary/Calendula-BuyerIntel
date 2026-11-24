@@ -26,10 +26,10 @@ USER_AGENT = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
 
 TAG_RE = re.compile(r"<[^>]+>")
 H1_RE = re.compile(r"<h1[^>]*>(.*?)</h1>", re.I | re.S)
-HEADLINE_RE = re.compile(r'<div[^>]*class="[^"]*text-body-medium[^"]*"[^>]*>\s*<span[^>]*>([^<]{2,200})',
-                         re.I)
-LOCATION_RE = re.compile(r'<span[^>]*class="[^"]*text-body-small[^"]*"[^>]*>\s*<span[^>]*>([^<]{2,120})',
-                         re.I)
+HEADLINE_RE = re.compile(
+    r'<div[^>]*class="[^"]*text-body-medium[^"]*"[^>]*>\s*<span[^>]*>([^<]{2,200})', re.I)
+LOCATION_RE = re.compile(
+    r'<span[^>]*class="[^"]*text-body-small[^"]*"[^>]*>\s*<span[^>]*>([^<]{2,120})', re.I)
 EMAIL_RE = re.compile(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}")
 TITLE_TAG_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.I | re.S)
 

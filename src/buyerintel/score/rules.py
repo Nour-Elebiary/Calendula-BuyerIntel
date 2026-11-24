@@ -17,16 +17,17 @@ Tier assignment treats all countries alike (including China).
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from buyerintel.config import load_yaml
 from buyerintel.db.models import Company, ContactPoint, EnrichCheckpoint
-from buyerintel.score import scoring
 from buyerintel.score import personas as personas_mod
+from buyerintel.score import scoring
 
 COMPETITOR_TYPES = ["exporter", "supplier", "grower", "producer", "farm", "cooperative"]
 
@@ -93,7 +94,8 @@ def liveness(session: Session, company: Company, ctx: RuleContext) -> RuleResult
     checkpoint = session.scalar(
         select(EnrichCheckpoint).where(EnrichCheckpoint.company_id == company.id)
     )
-    crawled = bool(checkpoint and checkpoint.detail and checkpoint.detail.get("pages", 0) >= min_pages)
+    crawled = bool(checkpoint and checkpoint.detail
+                   and checkpoint.detail.get("pages", 0) >= min_pages)
     socials = session.scalar(
         select(ContactPoint).where(
             ContactPoint.owner_type == "company", ContactPoint.owner_id == company.id,

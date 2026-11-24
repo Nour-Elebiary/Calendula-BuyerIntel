@@ -18,7 +18,7 @@ it never moves the score (docs/02 section 2).
 from __future__ import annotations
 
 import statistics
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -75,7 +75,8 @@ def _cap(value: float, maximum: float) -> float:
 
 
 # ------------------------------------------------------------------ components
-def component_persona_product(session: Session, company: Company, max_points: float) -> tuple[float, dict]:
+def component_persona_product(session: Session, company: Company, max_points: float,
+                              ) -> tuple[float, dict]:
     """0-35: persona fit (0-15) + product overlap with the 42 SKUs (0-20)."""
     persona, sim, hits = classify(session, company)
     persona_points = _cap(15.0 * (sim or 0.0), 15.0)
@@ -110,7 +111,8 @@ def component_scale_frequency(session: Session, company: Company, persona: dict,
     """
     d = persona.get("_definition") or {}
     order_kg = float(d.get("typical_order_kg") or 0)
-    size_points = 8.0 if order_kg >= 1000 else (5.0 if order_kg >= 500 else 2.0) if order_kg else 0.0
+    size_points = (8.0 if order_kg >= 1000 else (5.0 if order_kg >= 500 else 2.0)
+                   if order_kg else 0.0)
 
     band = (company.size_band or "").lower()
     band_points = {"large": 4.0, "medium": 2.5, "small": 1.0}.get(band, 0.0)
@@ -168,7 +170,8 @@ def component_certification(session: Session, company: Company, extra_text: str,
     return points, {"certs_found": found, "points_per_cert": 2.5}
 
 
-def component_reachability(session: Session, company: Company, max_points: float) -> tuple[float, dict]:
+def component_reachability(session: Session, company: Company, max_points: float,
+                           ) -> tuple[float, dict]:
     """0-15: decision maker 5, verified/published email 5, phone 2.5, social 2.5."""
     dm = session.scalar(
         select(Person).where(Person.company_id == company.id, Person.is_decision_maker.is_(True))
@@ -186,8 +189,8 @@ def component_reachability(session: Session, company: Company, max_points: float
         if c.verified_status in ("verified", "published"):
             email_points = max(email_points, 5.0 if c.verified_status == "verified" else 4.0)
     phone_points = 2.5 if any(c.kind == "phone" for c in contacts) else 0.0
-    social_points = 2.5 if any(c.kind in ("linkedin", "facebook", "instagram", "tiktok", "x", "youtube")
-                               for c in contacts) else 0.0
+    social_kinds = ("linkedin", "facebook", "instagram", "tiktok", "x", "youtube")
+    social_points = 2.5 if any(c.kind in social_kinds for c in contacts) else 0.0
     return _cap(dm_points + email_points + phone_points + social_points, max_points), {
         "decision_maker": dm.full_name if dm else None, "decision_maker_points": dm_points,
         "email_points": email_points, "phone_points": phone_points,
@@ -203,7 +206,7 @@ def component_timing(session: Session, company: Company, max_points: float) -> t
     Latest shipment within `scoring.shipment_recency_days` (default 180)
     scores 3; within double that, 2.
     """
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     editions = session.execute(
         select(ExpoEdition.year).join(ExpoAppearance, ExpoAppearance.edition_id == ExpoEdition.id)
         .where(ExpoAppearance.company_id == company.id)
@@ -214,11 +217,12 @@ def component_timing(session: Session, company: Company, max_points: float) -> t
     from buyerintel.db.models import ArchiveSnapshot, Shipment
 
     snapshots = session.scalars(
-        select(ArchiveSnapshot.timestamp).where(ArchiveSnapshot.url.like(f"%{company.domain or '@none@'}%"))
+        select(ArchiveSnapshot.timestamp).where(
+            ArchiveSnapshot.url.like(f"%{company.domain or '@none@'}%"))
     ).all()
     def _aware(ts: datetime) -> datetime:
         # SQLite returns naive datetimes; normalize for the subtraction
-        return ts if ts.tzinfo else ts.replace(tzinfo=timezone.utc)
+        return ts if ts.tzinfo else ts.replace(tzinfo=UTC)
 
     recent_archive = any(ts and (now - _aware(ts)).days <= 730 for ts in snapshots)
     archive_points = 2.0 if recent_archive else 0.0
@@ -259,7 +263,8 @@ def assign_tier(total: float, components: dict, thresholds: dict) -> int:
     t1 = thresholds.get("tier1", {})
     t2 = thresholds.get("tier2", {})
     if total >= float(t1.get("min_total", 70)) and \
-            components.get("persona_fit_product_overlap", 0) >= float(t1.get("min_product_fit", 14)):
+            components.get("persona_fit_product_overlap", 0) >= \
+            float(t1.get("min_product_fit", 14)):
         return 1
     if total >= float(t2.get("min_total", 45)):
         return 2
@@ -284,7 +289,8 @@ def score_company(session: Session, company: Company, *, weights: dict | None = 
     persona, _sim, _hits = classify(session, company)
     persona_def = persona.definition if persona else {}
 
-    persona_component, persona_detail = component_persona_product(session, company, w["persona_fit_product_overlap"])
+    persona_component, persona_detail = component_persona_product(
+        session, company, w["persona_fit_product_overlap"])
     persona_detail["_definition"] = persona_def  # for the scale component only
     scale_component, scale_detail = component_scale_frequency(
         session, company, persona_detail, w["scale_buying_frequency"])

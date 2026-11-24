@@ -112,7 +112,6 @@ def test_borderline_scores_are_reported(session, monkeypatch):
     """Scores inside the borderline band are reported for LLM verification
     (without a provider they simply stay unverified)."""
     from buyerintel.db.models import Company
-    from buyerintel.score import matching as matching_mod
 
     class FakeLLM:
         def complete_json(self, prompt, *, schema, task):

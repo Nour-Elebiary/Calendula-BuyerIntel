@@ -12,7 +12,7 @@ import re
 
 import dns.resolver
 import phonenumbers
-from email_validator import validate_email, EmailNotValidError
+from email_validator import EmailNotValidError, validate_email
 
 ROLE_PREFIXES = [
     "info", "contact", "sales", "office", "hello", "export", "purchasing",
@@ -21,12 +21,12 @@ ROLE_PREFIXES = [
 
 # Person-name email patterns, most common first (spec: first.last@ and variants).
 PATTERNS = [
-    ("first.last", lambda f, l: f"{f}.{l}"),
-    ("firstlast", lambda f, l: f"{f}{l}"),
-    ("first_last", lambda f, l: f"{f}_{l}"),
-    ("f.last", lambda f, l: f"{f[0]}.{l}"),
-    ("first", lambda f, l: f),
-    ("firstl", lambda f, l: f + l[0]),
+    ("first.last", lambda f, last: f"{f}.{last}"),
+    ("firstlast", lambda f, last: f"{f}{last}"),
+    ("first_last", lambda f, last: f"{f}_{last}"),
+    ("f.last", lambda f, last: f"{f[0]}.{last}"),
+    ("first", lambda f, last: f),
+    ("firstl", lambda f, last: f + last[0]),
 ]
 
 

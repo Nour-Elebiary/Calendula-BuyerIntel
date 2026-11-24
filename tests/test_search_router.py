@@ -1,6 +1,8 @@
 """Search router tests: simulated engine failures, fallback, cache hit rate (M3)."""
 from __future__ import annotations
 
+from datetime import UTC
+
 import pytest
 
 from buyerintel.search import router as router_mod
@@ -10,9 +12,6 @@ from buyerintel.search.router import (
     SearchRouter,
     cache_key,
 )
-from datetime import timezone
-
-from buyerintel.db.models import SearchCache
 
 
 @pytest.fixture()
@@ -118,7 +117,7 @@ def test_cache_hit_skips_engine_and_logs_hit_rate(fast_router, monkeypatch):
 
 
 def test_unhealthy_engine_not_selected_until_cooldown_passes():
-    now = router_mod.datetime.now(timezone.utc)
+    now = router_mod.datetime.now(UTC)
     health = EngineHealth()
     assert health.available(now)
     health.record_failure(now, captcha=True)

@@ -203,8 +203,14 @@ def pipeline_counts(session: Session) -> list[dict]:
     enriched (people/contacts) -> scored & tiered -> active by state ->
     contacted -> forecasted.
     """
-    from buyerintel.db.models import (ContactPoint, Forecast, OutreachEvent,
-                                      Person, ScoreRun, Shipment)
+    from buyerintel.db.models import (
+        ContactPoint,
+        Forecast,
+        OutreachEvent,
+        Person,
+        ScoreRun,
+        Shipment,
+    )
 
     companies = session.scalars(select(Company)).all()
     total = len(companies)

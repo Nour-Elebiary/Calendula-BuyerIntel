@@ -1,0 +1,23 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        # setup-uv publishes no floating major tags since v8; pin the full
+        # release (v10.4.0) by commit SHA as its own docs recommend.
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.12"
+      - name: Sync dependencies
+        run: uv sync
+      - name: Tests
+        run: uv run pytest -q
+      - name: Lint
+        run: uv run --with ruff ruff check src tests

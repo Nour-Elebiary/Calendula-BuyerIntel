@@ -10,7 +10,6 @@ import pytest
 
 from buyerintel.catalog import seed_products
 from buyerintel.db.models import (
-    ArchiveSnapshot,
     AuditLog,
     Company,
     ContactPoint,
@@ -146,7 +145,7 @@ def test_tier_change_is_logged(session):
     company = Company(canonical_name="Rising Trader", tags=["herb importer"])
     session.add(company)
     session.commit()
-    run1 = score_company(session, company)
+    score_company(session, company)
     session.commit()
     old_tier = company.tier
 

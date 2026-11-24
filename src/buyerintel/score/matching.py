@@ -23,7 +23,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from buyerintel.config import load_yaml
-from buyerintel.db.models import Company, CompanyAlias, ExpoAppearance, Product, ProductMatch, ProductName
+from buyerintel.db.models import (
+    Company,
+    CompanyAlias,
+    ExpoAppearance,
+    Product,
+    ProductMatch,
+    ProductName,
+)
 
 log = logging.getLogger(__name__)
 
@@ -96,7 +103,8 @@ def _snippet_for(profile: str, term: str, width: int = 160) -> str:
     return norm[start:start + width]
 
 
-def match_one_product(product: Product, names: list[ProductName], profile: str) -> MatchCandidate | None:
+def match_one_product(product: Product, names: list[ProductName],
+                      profile: str) -> MatchCandidate | None:
     """Deterministic score for one product against the profile text.
 
     Full multi-word name hit > all-tokens hit > distinctive single token.
@@ -115,7 +123,8 @@ def match_one_product(product: Product, names: list[ProductName], profile: str) 
             score = KIND_WEIGHT.get(name.kind, 0.7)
         elif len(term_tokens) > 1 and term_tokens and all(t in profile_tokens for t in term_tokens):
             score = KIND_WEIGHT.get(name.kind, 0.7) * 0.8
-        elif len(term_tokens) == 1 and len(term_tokens[0]) >= 4 and term_tokens[0] in profile_tokens:
+        elif (len(term_tokens) == 1 and len(term_tokens[0]) >= 4
+                and term_tokens[0] in profile_tokens):
             # single distinctive token only (>=4 chars) to avoid noise
             score = KIND_WEIGHT.get(name.kind, 0.7) * 0.6
         if score > 0 and (best is None or score > best.score):

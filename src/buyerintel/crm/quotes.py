@@ -7,7 +7,7 @@ never as a suggested price.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -29,7 +29,7 @@ def log_quote(session: Session, *, company_id: int, price: float, currency: str 
         raise ValueError(f"unknown quote status {status!r}; allowed: {STATUSES}")
     quote = Quote(company_id=company_id, products=products or [], qty=qty,
                   incoterm=incoterm, price=price, currency=currency,
-                  status=status, date=date or datetime.now(timezone.utc))
+                  status=status, date=date or datetime.now(UTC))
     session.add(quote)
     session.flush()
     return quote

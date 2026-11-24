@@ -19,7 +19,8 @@ GOLDEN = json.loads(
     (Path(__file__).parent / "fixtures" / "golden_dedupe.json").read_text(encoding="utf-8")
 )
 
-EXPECTED_ACTION = {"match": "merge", "distinct": "distinct", "link": "link", "adjudicate": "adjudicate"}
+EXPECTED_ACTION = {"match": "merge", "distinct": "distinct",
+                   "link": "link", "adjudicate": "adjudicate"}
 
 
 def make_keys(entry: dict) -> MatchKeys:
@@ -28,7 +29,8 @@ def make_keys(entry: dict) -> MatchKeys:
     return MatchKeys(
         company_id=None,
         domain=normalize_domain(entry.get("domain")),
-        registries=[r for r in (normalize_registry(entry.get(k)) for k in ("registry_id", "vat_id", "lei")) if r],
+        registries=[r for r in (normalize_registry(entry.get(k))
+                                for k in ("registry_id", "vat_id", "lei")) if r],
         phones=[p for p in (normalize_phone(entry.get("phone"), country),) if p],
         socials=[s for s in (normalize_social(entry.get("social")),) if s],
         name_key=normalize_name(entry.get("name", "")),
@@ -37,7 +39,8 @@ def make_keys(entry: dict) -> MatchKeys:
     )
 
 
-@pytest.mark.parametrize("pair", GOLDEN["pairs"], ids=lambda p: f"{p['a'].get('name', '?')} vs {p['b'].get('name', '?')}")
+@pytest.mark.parametrize("pair", GOLDEN["pairs"],
+                         ids=lambda p: f"{p['a'].get('name', '?')} vs {p['b'].get('name', '?')}")
 def test_golden_pair(pair):
     decision = decide_pair(make_keys(pair["a"]), make_keys(pair["b"]))
     assert decision.action == EXPECTED_ACTION[pair["label"]], (

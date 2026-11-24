@@ -1,15 +1,12 @@
 """Query builder tests (spec section 8, query generation)."""
 from __future__ import annotations
 
-import pytest
-
 from buyerintel.catalog import seed_products
 from buyerintel.search.querygen import (
     COUNTRY_LANG,
     ROLE_WORDS,
     build_company_plan,
     company_name_variants,
-    product_terms,
 )
 
 

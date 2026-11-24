@@ -9,7 +9,6 @@ manually or review via `buyerintel llm-sync-catalog`.
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import httpx
 
@@ -60,7 +59,7 @@ def merge_catalog(catalog: list[dict], *, our_providers: dict | None = None) -> 
             seen_slugs.add(slug)
             report["matched"].append(slug)
             changes = {}
-            for key, our_key in (("rpm", "rpm"), ("rpd", "rpd"), ("tpd", "tpd")):
+            for key, _ in (("rpm", "rpm"), ("rpd", "rpd"), ("tpd", "tpd")):
                 catalog_value = entry.get(key)
                 our_value = ours.get(slug, {}).get(key)
                 if catalog_value is not None and our_value is not None:

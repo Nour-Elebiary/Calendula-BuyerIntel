@@ -5,7 +5,6 @@ from sqlalchemy.orm import sessionmaker
 
 from buyerintel.db.audit import install_audit
 from buyerintel.db.engine import init_db, make_engine
-from buyerintel.db.models import Base
 
 
 @pytest.fixture()

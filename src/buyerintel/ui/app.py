@@ -11,13 +11,11 @@ user's own records; nothing is ever sent or posted automatically.
 """
 from __future__ import annotations
 
-import json
-
 import pandas as pd
 import streamlit as st
 from sqlalchemy import func, select
 
-from buyerintel.crm.channels import CHANNEL_REQUIRES, CHANNEL_FREE, recommend
+from buyerintel.crm.channels import CHANNEL_FREE, CHANNEL_REQUIRES, recommend
 from buyerintel.crm.recency import is_recent, is_stale
 from buyerintel.db import models as m
 from buyerintel.db.engine import get_engine, get_session, init_db
@@ -158,7 +156,7 @@ elif PAGE == "Discovery and Pipeline":
     counts = pipeline_counts(session)
     st.subheader("Pipeline right now")
     stage_cols = st.columns(len(counts))
-    for col, row in zip(stage_cols, counts):
+    for col, row in zip(stage_cols, counts, strict=False):
         col.metric(row["stage"], row["count"])
         col.caption(row["detail"])
     st.info(f"**Next step:** {pipeline_next_step(counts)}")
@@ -167,8 +165,8 @@ elif PAGE == "Discovery and Pipeline":
     # ------------------------------------------------------------ import
     st.subheader("1. Import files")
     with st.expander("Lead workbook (CSV / Excel) + column mapping"):
-        from buyerintel.connectors.importer import import_workbook
         from buyerintel.config import CONFIG_DIR
+        from buyerintel.connectors.importer import import_workbook
 
         lead_file = st.file_uploader(
             "Lead workbook", type=["csv", "xlsx", "xls"], key="lead_file")
@@ -314,7 +312,7 @@ elif PAGE == "Discovery and Pipeline":
                     session.rollback()
                     st.error(f"expo search failed: {exc}")
                     st.stop()
-            kept = [l for l in leads if "stored" in l]
+            kept = [lead for lead in leads if "stored" in lead]
             st.metric("Actual expo events found", len(kept),
                       help="Non-event pages (articles, reports) are dropped "
                            "automatically.")

@@ -7,8 +7,8 @@ import types
 from sqlalchemy import select
 
 from buyerintel.catalog import seed_products
-from buyerintel.market import signals
 from buyerintel.db.models import MarketSignal
+from buyerintel.market import signals
 
 
 class FakeResponse:

@@ -5,7 +5,6 @@ Commands are small, testable wrappers around library functions.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Optional
 
 import typer
 
@@ -40,14 +39,14 @@ def init() -> None:
 def import_workbook(
     file: Path = typer.Argument(..., exists=True, readable=True, help="xlsx or csv file"),
     mapping: Path = typer.Argument(..., exists=True, readable=True, help="mapping YAML"),
-    expo_name: Optional[str] = typer.Option(None, help="Register rows under this expo"),
-    expo_year: Optional[int] = typer.Option(None, help="Expo edition year"),
+    expo_name: str | None = typer.Option(None, help="Register rows under this expo"),
+    expo_year: int | None = typer.Option(None, help="Expo edition year"),
 ) -> None:
     """Import an existing lead workbook idempotently (M0)."""
     from buyerintel.config import load_settings
     from buyerintel.connectors.importer import import_workbook
-    from buyerintel.db.engine import get_engine, get_session, init_db
     from buyerintel.db.audit import install_audit
+    from buyerintel.db.engine import get_engine, get_session, init_db
 
     settings = load_settings()
     init_db(get_engine(settings.db_url))
@@ -69,7 +68,7 @@ def import_workbook(
 def ingest_expo_cmd(
     file: Path = typer.Argument(..., exists=True, readable=True, help="xlsx or csv exhibitor list"),
     map_name: str = typer.Argument(..., help="Expo map slug from config/expo_maps/"),
-    expo_year: Optional[int] = typer.Option(None, help="Edition year (overrides the map)"),
+    expo_year: int | None = typer.Option(None, help="Edition year (overrides the map)"),
 ) -> None:
     """Ingest an exhibitor list idempotently through an expo map (M1)."""
     from buyerintel.config import load_settings
@@ -268,7 +267,7 @@ def market_trademap(
 @app.command("search-test")
 def search_test(
     query: str = typer.Argument(..., help="Search query to route"),
-    country: Optional[str] = typer.Option(None, help="ISO3 country for engine hints"),
+    country: str | None = typer.Option(None, help="ISO3 country for engine hints"),
 ) -> None:
     """Run one query through the search router and print results (M3)."""
     from buyerintel.config import load_settings
@@ -296,9 +295,9 @@ def search_test(
 
 @app.command("enrich")
 def enrich(
-    limit: Optional[int] = typer.Option(None, help="Max companies to process (None = whole queue)"),
-    tier: Optional[int] = typer.Option(None, help="Only this tier"),
-    company_id: Optional[int] = typer.Option(None, help="Run a single company"),
+    limit: int | None = typer.Option(None, help="Max companies to process (None = whole queue)"),
+    tier: int | None = typer.Option(None, help="Only this tier"),
+    company_id: int | None = typer.Option(None, help="Run a single company"),
 ) -> None:
     """Run the progressive enrichment pipeline S0-S4, resumable (M4)."""
     from buyerintel.config import load_settings
@@ -316,6 +315,7 @@ def enrich(
         engine = EnrichEngine(session, llm=LLMRouter(session), search=SearchRouter(session))
         if company_id is not None:
             from sqlalchemy import select as _select
+
             from buyerintel.db.models import Company as _Company
 
             target = session.scalar(_select(_Company).where(_Company.id == company_id))
@@ -416,7 +416,8 @@ def llm_health() -> None:
             if row["cooling_down"]:
                 flags.append("cooling")
             typer.echo(
-                f"{row['provider']:12} enabled={row['enabled']} key={'Y' if row['has_key'] else 'N'} "
+                f"{row['provider']:12} enabled={row['enabled']} "
+                f"key={'Y' if row['has_key'] else 'N'} "
                 f"day_calls={row['day_calls']} day_tokens={row['day_tokens']} "
                 f"fails={row['consecutive_failures']} {' '.join(flags)}"
             )
@@ -522,7 +523,7 @@ def _jobs_state(job_id: str, enabled: bool) -> None:
         typer.echo(f"{job_id}: {'resumed' if enabled else 'paused'}")
     except LookupError as exc:
         typer.echo(str(exc))
-        raise typer.Exit(1)
+        raise typer.Exit(1) from exc
     finally:
         session.close()
 
@@ -663,9 +664,9 @@ def serve(host: str = typer.Option("127.0.0.1"), port: int = typer.Option(8501))
 
 @app.command("score-run")
 def score_run(
-    limit: Optional[int] = typer.Option(None, help="Max companies to score"),
-    company_id: Optional[int] = typer.Option(None, help="Score a single company"),
-    tier: Optional[int] = typer.Option(None, help="Only this tier"),
+    limit: int | None = typer.Option(None, help="Max companies to score"),
+    company_id: int | None = typer.Option(None, help="Score a single company"),
+    tier: int | None = typer.Option(None, help="Only this tier"),
     rescore: bool = typer.Option(False, help="Re-score companies that already have a score run"),
 ) -> None:
     """Run the M5 rule chain: match products + personas, score, assign tiers."""
@@ -703,7 +704,8 @@ def score_run(
         counts: dict[str, int] = {}
         for company in companies:
             result = score_rules.run_rule_chain(session, company, ctx)
-            counts[result.state or result.reason or "?"] = counts.get(result.state or result.reason or "?", 0) + 1
+            state_key = result.state or result.reason or "?"
+            counts[state_key] = counts.get(state_key, 0) + 1
         session.commit()
         typer.echo(f"scored {len(companies)} companies")
         for state, count in sorted(counts.items()):
@@ -778,8 +780,9 @@ def score_tune() -> None:
 
 @app.command("people-list")
 def people_list(
-    company_id: Optional[int] = typer.Option(None, help="Only this company"),
-    decision_makers_only: bool = typer.Option(False, "--decision-makers", help="Only decision-makers"),
+    company_id: int | None = typer.Option(None, help="Only this company"),
+    decision_makers_only: bool = typer.Option(False, "--decision-makers",
+                                              help="Only decision-makers"),
 ) -> None:
     """List people with seniority, decision-maker flag and contacts (M6)."""
     from sqlalchemy import select as _select
@@ -879,8 +882,8 @@ def shipments_import(
 
 @app.command("shipments-fetch")
 def shipments_fetch(
-    tier: Optional[int] = typer.Option(1, help="Fetch for this tier (S6 is Tier 1)"),
-    limit: Optional[int] = typer.Option(None, help="Max companies this run"),
+    tier: int | None = typer.Option(1, help="Fetch for this tier (S6 is Tier 1)"),
+    limit: int | None = typer.Option(None, help="Max companies this run"),
 ) -> None:
     """Fetch shipments for companies via the enabled ShipmentSources (M7)."""
     from sqlalchemy import select as _select
@@ -911,7 +914,7 @@ def shipments_fetch(
 
 @app.command("forecast")
 def forecast(
-    company_id: Optional[int] = typer.Option(None, help="Only this company"),
+    company_id: int | None = typer.Option(None, help="Only this company"),
 ) -> None:
     """Compute/refresh order forecasts from shipments; print the windows."""
     from buyerintel.forecast import forecast_all
@@ -945,9 +948,9 @@ def outreach_log(
     company_id: int = typer.Option(..., help="Company id"),
     channel: str = typer.Option(..., help="email|phone|whatsapp|linkedin|..."),
     direction: str = typer.Option("out", help="out|in"),
-    outcome: Optional[str] = typer.Option(None, help="sent|opened|replied|bounced|no_reply|..."),
-    subject: Optional[str] = typer.Option(None),
-    notes: Optional[str] = typer.Option(None),
+    outcome: str | None = typer.Option(None, help="sent|opened|replied|bounced|no_reply|..."),
+    subject: str | None = typer.Option(None),
+    notes: str | None = typer.Option(None),
 ) -> None:
     """Log one contact event (the system logs and recommends; it never sends)."""
     from buyerintel.crm.outreach import log_outreach
@@ -965,8 +968,8 @@ def outreach_log(
 
 @app.command("outreach-next")
 def outreach_next(
-    tier: Optional[int] = typer.Option(None, help="Only this tier"),
-    limit: Optional[int] = typer.Option(20),
+    tier: int | None = typer.Option(None, help="Only this tier"),
+    limit: int | None = typer.Option(20),
 ) -> None:
     """Next-action engine: one suggested action per company."""
     from buyerintel.crm.outreach import next_actions
@@ -986,10 +989,11 @@ def outreach_next(
 def outreach_list(
     never_contacted: bool = typer.Option(False, "--never-contacted",
                                          help="Companies never contacted"),
-    company_id: Optional[int] = typer.Option(None, help="History for one company"),
+    company_id: int | None = typer.Option(None, help="History for one company"),
 ) -> None:
     """Outreach filters: --never-contacted, or one company's history."""
-    from buyerintel.crm.outreach import last_outreach, never_contacted as never
+    from buyerintel.crm.outreach import last_outreach
+    from buyerintel.crm.outreach import never_contacted as never
 
     session = _open_session()
     try:
@@ -1047,7 +1051,7 @@ def sample_status(
         typer.echo(f"sample #{sample.id}: {sample.status}")
     except (LookupError, ValueError) as exc:
         typer.echo(str(exc))
-        raise typer.Exit(1)
+        raise typer.Exit(1) from exc
     finally:
         session.close()
 
@@ -1058,8 +1062,8 @@ def quote_log(
     price: float = typer.Option(..., help="Calendula's own price - user's call"),
     currency: str = typer.Option("USD"),
     incoterm: str = typer.Option("FOB"),
-    qty: Optional[float] = typer.Option(None),
-    hs: Optional[str] = typer.Option(None, help="Show the trade-data benchmark for this HS"),
+    qty: float | None = typer.Option(None),
+    hs: str | None = typer.Option(None, help="Show the trade-data benchmark for this HS"),
 ) -> None:
     """Record a quote (date, currency, amount, incoterm). No stored price list."""
     from buyerintel.crm.quotes import benchmark_unit_value, log_quote
@@ -1104,7 +1108,7 @@ def channel_test(
 
 @app.command("content-draft")
 def content_draft(
-    subject: Optional[str] = typer.Option(None, help="Product to draft for (blank = all trending)"),
+    subject: str | None = typer.Option(None, help="Product to draft for (blank = all trending)"),
     trend_index: float = typer.Option(80.0),
 ) -> None:
     """Draft B2B content for trending herbs (nothing is posted automatically)."""
@@ -1157,7 +1161,7 @@ def content_suggest(
 
 @app.command("export")
 def export(
-    out: Optional[str] = typer.Option(None, help="Output .xlsx path (default data/)"),
+    out: str | None = typer.Option(None, help="Output .xlsx path (default data/)"),
 ) -> None:
     """Generate the multi-sheet Excel workbook (summary, tiers, personas, contacts...)."""
     from buyerintel.export.workbook import export_workbook

@@ -17,7 +17,7 @@ spend nothing.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import httpx
 from sqlalchemy import func, select
@@ -32,7 +32,7 @@ DEFAULT_CREDIT_COST = {"apollo": 1.0, "hunter": 1.0}
 
 def credits_used_this_month(session: Session, *, now: datetime | None = None) -> float:
     """Sum of credits spent in the current calendar month (all tools)."""
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     return float(session.scalar(
         select(func.coalesce(func.sum(PaidToolCall.credits), 0.0))

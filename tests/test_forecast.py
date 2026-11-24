@@ -5,7 +5,7 @@ fixture data."
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import select
@@ -19,7 +19,7 @@ from buyerintel.forecast import (
     seasonality_index,
 )
 
-NOW = datetime.now(timezone.utc).replace(tzinfo=None)  # naive UTC: matches SQLite DateTime columns
+NOW = datetime.now(UTC).replace(tzinfo=None)  # naive UTC: matches SQLite DateTime columns
 
 
 def _seed_company(session, name="Forecast Co"):
@@ -82,7 +82,6 @@ def test_confidence_low_below_three_shipments(session):
 
 
 def test_confidence_bands(session):
-    cfg = CFG["forecast"]
     assert confidence_label(0, CFG) == "low"
     assert confidence_label(2, CFG) == "low"
     assert confidence_label(3, CFG) == "medium"

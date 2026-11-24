@@ -159,8 +159,6 @@ def selenium_available() -> bool:
 def _make_driver():
     """Headless Chromium via Chrome, falling back to Edge (always present on
     Windows). Selenium Manager (selenium >= 4.6) fetches the driver itself."""
-    from selenium import webdriver
-    from selenium.webdriver.chrome.options import Options as ChromeOptions
 
     for driver_factory in (_chrome_driver, _edge_driver):
         try:

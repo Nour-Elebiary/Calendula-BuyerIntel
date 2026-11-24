@@ -49,7 +49,8 @@ def test_unrelated_term_returns_none(catalog):
 
 
 def test_scan_text_finds_multiple_products(catalog):
-    hits = scan_text(catalog, "Quarterly offer: dried karkade and molokhia leaves, plus 120740 sesame")
+    hits = scan_text(catalog, "Quarterly offer: dried karkade and molokhia "
+                              "leaves, plus 120740 sesame")
     found = {h.product.name for h in hits}
     assert "hibiscus" in found
     assert any("mallow" in p or p == "molokhia" for p in found)

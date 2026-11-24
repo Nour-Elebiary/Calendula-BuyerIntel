@@ -42,7 +42,8 @@ def exports_by_partner(
     if year:
         query = query.where(TradeFlow.period.startswith(year))
     return [
-        FlowRow(row.period, row.hs, row.partner, row.value_usd, row.qty, row.unit_value, row.reporter)
+        FlowRow(row.period, row.hs, row.partner, row.value_usd, row.qty,
+                row.unit_value, row.reporter)
         for row in session.scalars(query).all()
     ]
 
@@ -60,7 +61,8 @@ def imports_by_year(
         query = query.where(TradeFlow.hs == hs)
     rows = session.scalars(query.order_by(TradeFlow.period.desc(), TradeFlow.hs)).all()
     return [
-        FlowRow(row.period, row.hs, row.partner, row.value_usd, row.qty, row.unit_value, row.reporter)
+        FlowRow(row.period, row.hs, row.partner, row.value_usd, row.qty,
+                row.unit_value, row.reporter)
         for row in rows
     ]
 
@@ -83,7 +85,8 @@ def unit_values(
     result: list[tuple[str, str, str, float | None]] = []
     for row in session.scalars(query).all():
         unit_value = row.unit_value or (row.value_usd / row.qty if row.qty else None)
-        result.append((row.period, row.hs, row.partner, round(unit_value, 4) if unit_value else None))
+        result.append((row.period, row.hs, row.partner,
+                       round(unit_value, 4) if unit_value else None))
     result.sort(key=lambda t: (t[0], t[1], t[2]), reverse=True)
     return result
 

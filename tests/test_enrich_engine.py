@@ -11,10 +11,9 @@ from buyerintel.db.models import (
     Company,
     ContactPoint,
     EnrichCheckpoint,
-    Person,
 )
 from buyerintel.enrich.engine import EnrichEngine, coverage, prescore
-from buyerintel.enrich.fetch import BlockedError, FetchResult
+from buyerintel.enrich.fetch import BlockedError
 
 
 @pytest.fixture()

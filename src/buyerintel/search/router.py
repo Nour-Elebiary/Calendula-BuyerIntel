@@ -18,7 +18,7 @@ import json
 import random
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import httpx
 from sqlalchemy import select
@@ -190,7 +190,7 @@ class SearchRouter:
 
     def _engine_order(self, query, country: str | None) -> list[str]:
         """Query engines first, then country preferences, then general ones."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         preferred: list[str] = []
         for e in getattr(query, "engines", []) or []:
             preferred.append(e)
@@ -217,8 +217,8 @@ class SearchRouter:
             return None
         fetched = row.fetched_at
         if fetched.tzinfo is None:
-            fetched = fetched.replace(tzinfo=timezone.utc)
-        if datetime.now(timezone.utc) - fetched > timedelta(minutes=ttl_minutes):
+            fetched = fetched.replace(tzinfo=UTC)
+        if datetime.now(UTC) - fetched > timedelta(minutes=ttl_minutes):
             return None
         return [SearchResult(**item) for item in row.results_json]
 
@@ -230,7 +230,7 @@ class SearchRouter:
             self.session.add(row)
         row.engine = engine
         row.results_json = [r.as_dict() for r in results]
-        row.fetched_at = datetime.now(timezone.utc)
+        row.fetched_at = datetime.now(UTC)
         self.session.flush()
 
     # ----------------------------------------------------------------- search
@@ -257,7 +257,7 @@ class SearchRouter:
             try:
                 results = self._run_engine(engine, query, max_results)
             except EngineError as exc:
-                self._health(engine).record_failure(datetime.now(timezone.utc), captcha=exc.captcha)
+                self._health(engine).record_failure(datetime.now(UTC), captcha=exc.captcha)
                 stats.fallbacks += 1
                 continue
             self._health(engine).record_success()
@@ -299,7 +299,8 @@ class SearchRouter:
             raise EngineError(engine, str(exc), captcha=captcha) from exc
         return results
 
-    def _escalate(self, query: str, max_results: int, stats: RouterStats) -> list[SearchResult] | None:
+    def _escalate(self, query: str, max_results: int, stats: RouterStats,
+                  ) -> list[SearchResult] | None:
         """Rung 5 (FlareSolverr) then rung 6 (CAPTCHA solver), flags off by default."""
         from buyerintel.enrich.challenges import flaresolverr_fetch
 

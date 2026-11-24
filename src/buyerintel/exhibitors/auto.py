@@ -33,7 +33,7 @@ import logging
 import re
 import tempfile
 from pathlib import Path
-from urllib.parse import urlparse, urljoin, urlencode, parse_qsl, urlunparse
+from urllib.parse import urljoin, urlparse
 
 from buyerintel.connectors.expos import create_appearances
 from buyerintel.connectors.importer import import_workbook
@@ -654,6 +654,7 @@ def _write_ingest_files(rows: list[dict], expo_name: str, stem: str) \
         -> tuple[Path, Path]:
     """Temp CSV + generated mapping YAML (existing importer schema)."""
     import csv
+
     import yaml
 
     tmp = Path(tempfile.mkdtemp(prefix=f"calendula_mine_{stem}_"))

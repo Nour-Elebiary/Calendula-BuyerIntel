@@ -6,7 +6,7 @@ runner catches, records JobRun(status=error) and honors the retry count.
 """
 from __future__ import annotations
 
-from typing import Callable
+from collections.abc import Callable
 
 from sqlalchemy.orm import Session
 
@@ -139,7 +139,8 @@ def archive_sweep(session: Session, **params) -> str:
         if latest is not None and as_utc(latest) > cutoff:
             skipped += 1
             continue
-        _safe(f"{company.canonical_name}", lambda: store_archive(company.domain))
+        _safe(f"{company.canonical_name}",
+              lambda company=company: store_archive(company.domain))
         done += 1
         session.commit()
     return f"swept={done} fresh={skipped}"
@@ -148,15 +149,14 @@ def archive_sweep(session: Session, **params) -> str:
 @register_task("expo_refresh")
 def expo_refresh(session: Session, **params) -> str:
     """Re-ingest expo lead workbooks from config/expo_maps (no-op if unchanged)."""
-    from pathlib import Path
 
-    from buyerintel.connectors.expos import ingest_expo
     from buyerintel.config import CONFIG_DIR
+    from buyerintel.connectors.expos import ingest_expo
 
     ingested = 0
     for path in sorted((CONFIG_DIR / "expo_maps").glob("*.*")):
         if path.suffix.lower() not in (".csv", ".xlsx", ".xls"):
             continue
-        _safe(path.name, lambda: str(ingest_expo(session, path)))
+        _safe(path.name, lambda path=path: str(ingest_expo(session, path)))
         ingested += 1
     return f"expo_files={ingested}"

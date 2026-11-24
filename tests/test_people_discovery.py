@@ -23,7 +23,7 @@ class FakeSearchRouter:
 
     def search(self, query, *, query_type="general", country=None, max_results=10):
         self.queries.append(query)
-        from buyerintel.search.router import SearchResult, RouterStats
+        from buyerintel.search.router import RouterStats, SearchResult
 
         return [SearchResult(engine="fake", title="x", url=u) for u in self.urls], RouterStats()
 
@@ -66,7 +66,7 @@ def test_enumeration_creates_people_with_evidence(session, monkeypatch):
     monkeypatch.setattr(discovery_mod.linkedin_public, "fetch_profile", fake_fetch)
     monkeypatch.setattr(discovery_mod, "load_yaml", lambda *a, **k: {})
 
-    stats = discover_people(session, fake, company)
+    discover_people(session, fake, company)
     assert "site:linkedin.com/in" in fake.queries[0]  # CrossLinked-style, no login
     people = session.query(Person).filter_by(company_id=company.id).all()
     names = {p.full_name for p in people}

@@ -7,9 +7,9 @@ it never sends anything itself. Filters (Companies page + CLI):
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from buyerintel.crm.channels import recommend
@@ -26,7 +26,7 @@ def log_outreach(session: Session, *, company_id: int, channel: str,
     """Log one contact event (channel, date, outcome)."""
     event = OutreachEvent(company_id=company_id, channel=channel, direction=direction,
                           outcome=outcome, subject=subject, notes=notes,
-                          person_id=person_id, ts=ts or datetime.now(timezone.utc))
+                          person_id=person_id, ts=ts or datetime.now(UTC))
     session.add(event)
     session.flush()
     return event
@@ -77,7 +77,7 @@ def next_action(session: Session, company: Company) -> dict:
     wait / ask for feedback; quote open -> chase; recent reply -> keep going.
     """
     last = last_outreach(session, company.id)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     if last is None:
         top = recommend(session, company, top=1)
         channel = top[0]["channel"] if top else "email"
@@ -87,7 +87,7 @@ def next_action(session: Session, company: Company) -> dict:
                 "detail": f"open with {channel} (recommended channel)"}
 
     # DB datetimes are naive UTC; event objects in-session may carry tzinfo
-    last_utc = last.ts if last.ts.tzinfo else last.ts.replace(tzinfo=timezone.utc)
+    last_utc = last.ts if last.ts.tzinfo else last.ts.replace(tzinfo=UTC)
     days = (now - last_utc).days
 
     open_sample = session.scalar(

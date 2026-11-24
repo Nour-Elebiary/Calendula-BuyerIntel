@@ -1,9 +1,7 @@
 """Seniority classification + decision-maker tests (spec 12.6, M6)."""
 from __future__ import annotations
 
-import pytest
-
-from buyerintel.db.models import Company, CompanyPersona, Person
+from buyerintel.db.models import Company, Person
 from buyerintel.enrich.people.seniority import (
     apply_seniority,
     best_persona_titles,

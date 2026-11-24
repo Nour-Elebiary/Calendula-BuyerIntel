@@ -14,7 +14,7 @@ Usage: uv run buyerintel export --out path/to/workbook.xlsx
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from openpyxl import Workbook
@@ -67,8 +67,6 @@ def export_workbook(session: Session, out: str | Path) -> Path:
         .join(Persona, Persona.id == CompanyPersona.persona_id)
     ).all()
     persona_of = {cid: pid for cid, _pid, _sim, pid in cp_rows}
-    score_of = {r.company_id: r.total for r in
-                session.scalars(select(ScoreRun).order_by(ScoreRun.ts.desc())).all()}
     # keep only the latest score per company
     seen: set[int] = set()
     latest_score: dict[int, float] = {}
@@ -86,7 +84,7 @@ def export_workbook(session: Session, out: str | Path) -> Path:
         states[c.state or "active"] = states.get(c.state or "active", 0) + 1
     scored = [v for v in latest_score.values()]
     summary_rows = [
-        ["generated_at", datetime.now(timezone.utc).isoformat()],
+        ["generated_at", datetime.now(UTC).isoformat()],
         ["companies", len(companies)],
         ["tier 1", tiers[1]], ["tier 2", tiers[2]], ["tier 3", tiers[3]],
     ]

@@ -4,7 +4,7 @@ retries, pause/resume, seeding, and the startup misfire catch-up
 coalesced)."""
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -103,7 +103,7 @@ def _mark_ok(session, job_id, finished_at):
 
 
 def test_missed_within_grace_is_caught_up(session):
-    job = _job(session, cron="*/30 * * * *")  # every 30 minutes
+    _job(session, cron="*/30 * * * *")  # every 30 minutes
     _mark_ok(session, "fake_job", NOW - timedelta(days=3, hours=2))
     session.flush()
     missed = runner.missed_jobs(session, now=NOW, grace_s=3600)
@@ -117,7 +117,7 @@ def test_missed_within_grace_is_caught_up(session):
 
 
 def test_no_catchup_when_fresh(session):
-    job = _job(session, cron="0 * * * *")
+    _job(session, cron="0 * * * *")
     _mark_ok(session, "fake_job", NOW - timedelta(minutes=5))
     session.flush()
     assert runner.missed_jobs(session, now=NOW, grace_s=3600) == []
@@ -144,7 +144,6 @@ def test_paused_and_cronless_jobs_never_catch_up(session):
 
 def test_every_typical_task_dispatches(session):
     """All 8 typical jobs are registered and run against an empty DB."""
-    from buyerintel.sched import tasks
 
     expected = ["market_refresh", "enrich_queue", "dedupe_sweep",
                 "score_recompute", "forecast_refresh", "content_suggestions",

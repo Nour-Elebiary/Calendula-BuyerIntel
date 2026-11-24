@@ -1,10 +1,12 @@
 """Enrichment fetch ladder tests (spec 12.1): rung order, flags, caching (M4)."""
 from __future__ import annotations
 
+from datetime import UTC
+
 import pytest
 
 from buyerintel.enrich import fetch as fetch_mod
-from buyerintel.enrich.fetch import BlockedError, FetchLadder, FetchResult, looks_blocked
+from buyerintel.enrich.fetch import BlockedError, FetchLadder, looks_blocked
 
 
 @pytest.fixture()
@@ -180,18 +182,19 @@ def test_success_is_cached(ladder, monkeypatch):
 
 
 def test_cache_ttl_expiry(session, monkeypatch):
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
 
     ladder = FetchLadder(session)
     calls = []
-    monkeypatch.setattr(fetch_mod, "_rung1_direct", lambda url, timeout: (calls.append(url), "<html>x</html>")[1])
-    first = ladder.fetch("https://example.com")
+    monkeypatch.setattr(fetch_mod, "_rung1_direct",
+                        lambda url, timeout: (calls.append(url), "<html>x</html>")[1])
+    ladder.fetch("https://example.com")
     # Age the cache row past the TTL.
     row = session.execute(
         __import__("sqlalchemy").select(fetch_mod.SearchCache)
         .where(fetch_mod.SearchCache.cache_key == fetch_mod._page_cache_key("https://example.com"))
     ).scalar_one()
-    row.fetched_at = datetime.now(timezone.utc) - timedelta(hours=fetch_mod.CACHE_TTL_HOURS + 1)
+    row.fetched_at = datetime.now(UTC) - timedelta(hours=fetch_mod.CACHE_TTL_HOURS + 1)
     session.commit()
     second = ladder.fetch("https://example.com")
     assert calls == ["https://example.com", "https://example.com"]

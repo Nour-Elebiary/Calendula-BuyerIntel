@@ -31,7 +31,8 @@ from buyerintel.enrich.people.seniority import apply_seniority
 
 log = logging.getLogger(__name__)
 
-PROFILE_URL_RE = re.compile(r"(?:https?://)?(?:[a-z]{2,3}\.)?linkedin\.com/in/[A-Za-z0-9_%-]+/?", re.I)
+PROFILE_URL_RE = re.compile(
+    r"(?:https?://)?(?:[a-z]{2,3}\.)?linkedin\.com/in/[A-Za-z0-9_%-]+/?", re.I)
 
 # Enumeration query templates (CrossLinked-style, no login). {company} is
 # the canonical name; {title} rotates through the buying-role words.

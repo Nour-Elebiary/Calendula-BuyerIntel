@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import datetime, timezone
 
 import httpx
 from sqlalchemy import select
@@ -99,7 +98,8 @@ def job_post_signals(session: Session, router: SearchRouter, company_name: str,
     keywords = jobs_cfg.get("role_keywords") or ["purchasing", "procurement", "buyer"]
     max_results = int(jobs_cfg.get("max_results", 5))
     results, _stats = router.search(
-        f'"{company_name}" ({keywords[0]} OR {keywords[1] if len(keywords) > 1 else keywords[0]}) job',
+        f'"{company_name}" '
+        f'({keywords[0]} OR {keywords[1] if len(keywords) > 1 else keywords[0]}) job',
         query_type="general",
         max_results=max_results,
     )

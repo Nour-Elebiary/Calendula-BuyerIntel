@@ -9,7 +9,7 @@ never negotiated by the system:
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy.orm import Session
 
@@ -31,7 +31,7 @@ def offer_sample(session: Session, *, company_id: int, product_ids: list[int] | 
         raise ValueError(f"unknown sample status {status!r}; allowed: {STATUSES}")
     sample = Sample(company_id=company_id, product_ids=product_ids or [],
                     status=status, shipping_terms=SAMPLE_TERMS,
-                    date=date or datetime.now(timezone.utc))
+                    date=date or datetime.now(UTC))
     session.add(sample)
     session.flush()
     return sample

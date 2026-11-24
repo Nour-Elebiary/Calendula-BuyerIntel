@@ -7,8 +7,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
-
 from buyerintel.score import autotune
 from buyerintel.score.autotune import fit_logistic, labelled_outcomes, tune
 
@@ -49,7 +47,7 @@ def test_tune_blends_bounds_and_versions(session, monkeypatch, tmp_path):
     """With enough labelled leads: blend 50/50, respect +-40%, bump version,
     archive the prior, and renormalize to 100."""
     from buyerintel.catalog import seed_products
-    from buyerintel.db.models import Company, ScoreRun
+    from buyerintel.db.models import Company
     from buyerintel.score.personas import sync_personas
     from buyerintel.score.scoring import score_company
 

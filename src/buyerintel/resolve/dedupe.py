@@ -13,8 +13,9 @@ Decision rules (configurable constants at module top):
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Callable, Literal
+from typing import Literal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -75,7 +76,8 @@ def decide_pair(a: MatchKeys, b: MatchKeys) -> Decision:
 
     # 2. Domain AND country both differ -> never merge; link strong-name pairs
     #    as subsidiaries, borderline goes to adjudication, rest are distinct.
-    if a.domain and b.domain and a.domain != b.domain and a.country and b.country and a.country != b.country:
+    if (a.domain and b.domain and a.domain != b.domain
+            and a.country and b.country and a.country != b.country):
         if sim >= AUTO_MERGE_SIM:
             return Decision("link", f"subsidiary:name_sim={sim:.3f}", sim)
         if sim >= BORDERLINE_LOW:
@@ -194,7 +196,8 @@ def merge_companies(session: Session, survivor_id: int, duplicate_id: int) -> Co
 
     # Survivorship: survivor's values stay; None fields are backfilled; the
     # duplicate's name survives as an alias (provenance), never silently lost.
-    for attr in ("legal_name", "domain", "country", "city", "address", "registry_id", "vat_id", "lei", "type", "size_band"):
+    for attr in ("legal_name", "domain", "country", "city", "address",
+                 "registry_id", "vat_id", "lei", "type", "size_band"):
         if getattr(survivor, attr) is None and getattr(duplicate, attr) is not None:
             setattr(survivor, attr, getattr(duplicate, attr))
     survivor.tags = sorted(set((survivor.tags or []) + (duplicate.tags or [])))

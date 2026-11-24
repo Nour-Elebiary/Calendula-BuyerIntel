@@ -4,7 +4,7 @@ Confidence floats are 0..1 unless noted. All times are UTC ISO strings or dateti
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import (
     JSON,
@@ -18,16 +18,14 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 # NOTE: JSON is dialect-agnostic (SQLAlchemy renders it for SQLite as TEXT-backed
 # JSON via the JSON type); keep types portable so DuckDB/Postgres stays possible.
 
 
 def utcnow() -> datetime:
-    return datetime.now(timezone.utc)
-
-
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+    return datetime.now(UTC)
 
 
 class Base(DeclarativeBase):
@@ -412,7 +410,8 @@ class EnrichCheckpoint(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     company_id: Mapped[int] = mapped_column(ForeignKey("company.id"), unique=True, index=True)
     stage: Mapped[str] = mapped_column(String(8), default="")
-    status: Mapped[str] = mapped_column(String(16), default="pending")  # pending|running|done|failed
+    status: Mapped[str] = mapped_column(String(16), default="pending")
+    # status values: pending|running|done|failed
     detail: Mapped[dict | None] = mapped_column(JSON)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
 

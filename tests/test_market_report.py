@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import pytest
 
-from buyerintel.market import report
 from buyerintel.db.models import MarketSignal, TradeFlow
+from buyerintel.market import report
 
 
 @pytest.fixture()

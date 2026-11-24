@@ -10,7 +10,6 @@ from buyerintel.db.models import (
     EnrichCheckpoint,
     Person,
 )
-from buyerintel.score import rules as score_rules
 from buyerintel.score.personas import sync_personas
 from buyerintel.score.rules import (
     RULES,

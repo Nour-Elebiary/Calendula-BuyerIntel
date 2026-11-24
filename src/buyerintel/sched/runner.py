@@ -12,7 +12,7 @@ audit-friendly and readable by the UI).
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from apscheduler.triggers.cron import CronTrigger
 from sqlalchemy import select
@@ -65,7 +65,7 @@ def run_job(session: Session, job: Job, *, reason: str = "manual") -> JobRun:
     if fn is None:
         run.status = "error"
         run.error = f"unknown task {name!r}"
-        run.finished_at = datetime.now(timezone.utc)
+        run.finished_at = datetime.now(UTC)
         session.flush()
         return run
     attempts = max(1, (job.retries or 0) + 1)
@@ -86,7 +86,7 @@ def run_job(session: Session, job: Job, *, reason: str = "manual") -> JobRun:
                 run = JobRun(job_id=job.job_id, status="ok")
                 session.add(run)
                 session.flush()
-    run.finished_at = datetime.now(timezone.utc)
+    run.finished_at = datetime.now(UTC)
     session.flush()
     return run
 
@@ -96,9 +96,9 @@ def missed_jobs(session: Session, *, now: datetime | None = None,
                 grace_s: int | None = None) -> list[dict]:
     """Enabled cron jobs whose scheduled fire times since the last run were
     missed (PC off), COALESCED to one entry each, within the grace window."""
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     if now.tzinfo is None:      # SQLite stores naive datetimes; APScheduler
-        now = now.replace(tzinfo=timezone.utc)  # fires are AWARE - align them
+        now = now.replace(tzinfo=UTC)  # fires are AWARE - align them
     grace = int(grace_s if grace_s is not None else
                 (load_yaml("schedules.yaml").get("misfire_grace_s") or DEFAULT_GRACE_S))
     out: list[dict] = []
@@ -109,12 +109,12 @@ def missed_jobs(session: Session, *, now: datetime | None = None,
             select(JobRun.finished_at).where(JobRun.job_id == job.job_id,
                                              JobRun.status == "ok")
             .order_by(JobRun.finished_at.desc()).limit(1))
-        anchor = last.replace(tzinfo=timezone.utc) if (last and last.tzinfo is None) else last
+        anchor = last.replace(tzinfo=UTC) if (last and last.tzinfo is None) else last
         anchor = anchor or (now - timedelta(days=365))
         try:
             # crons are interpreted in UTC - the same clock the job_run
             # timestamps use, so catch-up and live firing agree
-            trigger = CronTrigger.from_crontab(job.cron, timezone=timezone.utc)
+            trigger = CronTrigger.from_crontab(job.cron, timezone=UTC)
         except ValueError:
             continue
         # only fires inside the grace window can trigger a catch-up; walking
@@ -126,7 +126,7 @@ def missed_jobs(session: Session, *, now: datetime | None = None,
             if nxt is None:
                 break
             if nxt.tzinfo is None:
-                nxt = nxt.replace(tzinfo=timezone.utc)
+                nxt = nxt.replace(tzinfo=UTC)
             if nxt >= now:
                 break       # future fire - nothing missed yet
             missed += 1
@@ -192,8 +192,8 @@ def serve_forever(*, db_url: str | None = None, poll_seconds: int = 30) -> None:
     restart never loses a schedule; APScheduler's misfire_grace_time +
     coalesce give the same startup semantics as missed_jobs() while running.
     """
-    from apscheduler.schedulers.blocking import BlockingScheduler
     from apscheduler.jobstores.sqlalchemy import SQLAlchemyJobStore
+    from apscheduler.schedulers.blocking import BlockingScheduler
 
     from buyerintel.config import load_settings
     from buyerintel.db.audit import install_audit
@@ -218,7 +218,7 @@ def serve_forever(*, db_url: str | None = None, poll_seconds: int = 30) -> None:
         if not job.enabled or not job.cron:
             continue
         scheduler.add_job(
-            _run_in_scheduler, CronTrigger.from_crontab(job.cron, timezone=timezone.utc),
+            _run_in_scheduler, CronTrigger.from_crontab(job.cron, timezone=UTC),
             id=job.job_id, replace_existing=True,
             kwargs={"job_id": job.job_id, "db_url": settings.db_url},
         )

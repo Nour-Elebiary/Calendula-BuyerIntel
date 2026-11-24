@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import pytest
 from sqlalchemy import inspect, select
+from sqlalchemy.exc import IntegrityError
 
 from buyerintel.db.models import (
     Company,
     ContactPoint,
-    Person,
     Product,
     ProductName,
     ScoreRun,
@@ -83,7 +83,7 @@ def test_contact_point_uniqueness(session):
     session.add(
         ContactPoint(owner_type="company", owner_id=1, kind="email", value="info@acme.example")
     )
-    with pytest.raises(Exception):
+    with pytest.raises(IntegrityError):
         session.commit()
     session.rollback()
 

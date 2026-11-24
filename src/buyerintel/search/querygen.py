@@ -16,7 +16,6 @@ from dataclasses import dataclass, field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from buyerintel.config import load_yaml
 from buyerintel.db.models import ProductName
 
 # Role words in local languages (spec section 8): "purchasing/procurement" terms.
@@ -90,7 +89,8 @@ class QueryPlan:
         return [q.as_dict() for q in self.queries]
 
 
-def company_name_variants(name: str, *, domain: str | None = None, city: str | None = None) -> list[str]:
+def company_name_variants(name: str, *, domain: str | None = None,
+                          city: str | None = None) -> list[str]:
     """Name + domain + name-city combos (spec: legal, trade, brand, name plus city, domain only)."""
     variants = [name]
     if city:
@@ -100,7 +100,8 @@ def company_name_variants(name: str, *, domain: str | None = None, city: str | N
     return variants
 
 
-def product_terms(session: Session, product_name: str, *, max_languages: int = 16) -> list[tuple[str, str]]:
+def product_terms(session: Session, product_name: str, *, max_languages: int = 16,
+                  ) -> list[tuple[str, str]]:
     """(term, language) pairs for a product from the ontology, across stored languages."""
     product_names = session.scalars(
         select(ProductName).where(ProductName.name == product_name.strip().lower())
@@ -136,7 +137,8 @@ def build_company_plan(
     plan = QueryPlan(subject=company_name, country=country)
     seen: set[str] = set()
 
-    def add(text: str, query_type: str, language: str = "en", engine_list: list[str] | None = None) -> None:
+    def add(text: str, query_type: str, language: str = "en",
+            engine_list: list[str] | None = None) -> None:
         text = " ".join(text.split())
         if text and text.lower() not in seen:
             seen.add(text.lower())

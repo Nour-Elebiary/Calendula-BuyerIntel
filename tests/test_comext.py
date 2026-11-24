@@ -5,8 +5,8 @@ import pytest
 from sqlalchemy import select
 
 from buyerintel.catalog import seed_hs, seed_products
-from buyerintel.market import comext
 from buyerintel.db.models import MarketSignal, TradeFlow
+from buyerintel.market import comext
 
 
 class FakeResponse:
@@ -23,7 +23,7 @@ def _cube(products, times, indicators, values):
     size = [len(products), len(times), len(indicators)]
     dimension = {
         dim: {"category": {"index": {code: i for i, code in enumerate(codes)}}}
-        for dim, codes in zip(ids, [products, times, indicators])
+        for dim, codes in zip(ids, [products, times, indicators], strict=False)
     }
     return {"id": ids, "size": size, "dimension": dimension, "value": values}
 

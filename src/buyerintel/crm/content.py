@@ -11,12 +11,11 @@ fit, past engagement, recency of last contact.
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from buyerintel.config import load_yaml
 from buyerintel.db.models import (
     Company,
     CompanyPersona,
@@ -76,7 +75,7 @@ def draft_content(session: Session, *, subject: str, trend_index: float,
     body = POST_TEMPLATE.format(product=product.title(),
                                 segment=segment,
                                 trend_index=trend_index,
-                                month_year=datetime.now(timezone.utc).strftime("%B %Y"),
+                                month_year=datetime.now(UTC).strftime("%B %Y"),
                                 moq="500-1,000 kg")
     lowered = body.lower()
     for claim in FORBIDDEN_CLAIMS:
@@ -114,7 +113,7 @@ def suggest_recipients(session: Session, item: ContentItem, *,
     from sqlalchemy import delete
 
     session.execute(delete(ContentSuggestion).where(ContentSuggestion.content_id == item.id))
-    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    now = datetime.now(UTC).replace(tzinfo=None)
     product_words = set((item.title or "").lower().replace(" - ", " ").split())
     suggestions: list[ContentSuggestion] = []
 

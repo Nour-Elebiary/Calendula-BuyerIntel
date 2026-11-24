@@ -4,10 +4,9 @@ from __future__ import annotations
 from pathlib import Path
 
 import httpx
-import pytest
 
 from buyerintel.db.models import Company
-from buyerintel.shipments.base import parse_date, to_float
+from buyerintel.shipments.base import parse_date
 from buyerintel.shipments.us_bol import ImportYetiPublicSource, parse_company_html
 
 FIXTURE = Path(__file__).parent / "fixtures" / "importyeti_company.html"

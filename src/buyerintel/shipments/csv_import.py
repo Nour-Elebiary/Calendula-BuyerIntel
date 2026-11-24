@@ -113,7 +113,8 @@ def import_shipments_csv(session: Session, path: str | Path, *,
     text = read_text_any(Path(path))
     lines = text.splitlines()
     start = skip_preamble(lines)
-    reader = csv.DictReader(lines[start:], delimiter=sniff_delimiter(lines[start] if start < len(lines) else ""))
+    header_line = lines[start] if start < len(lines) else ""
+    reader = csv.DictReader(lines[start:], delimiter=sniff_delimiter(header_line))
     if not reader.fieldnames:
         raise ValueError(f"no CSV header found in {path}")
     field_map = {}

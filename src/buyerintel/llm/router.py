@@ -19,7 +19,7 @@ import json
 import time
 from collections import deque
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 import httpx
 from sqlalchemy import select
@@ -85,7 +85,7 @@ class ProviderState:
     def available(self, cooldown_seconds: int) -> bool:
         if self.cooldown_until is None:
             return True
-        if datetime.now(timezone.utc) >= self.cooldown_until:
+        if datetime.now(UTC) >= self.cooldown_until:
             self.cooldown_until = None
             self.consecutive_failures = 0
             return True
@@ -94,7 +94,7 @@ class ProviderState:
     def record_failure(self, cooldown_seconds: int, max_failures: int) -> None:
         self.consecutive_failures += 1
         if self.consecutive_failures >= max_failures:
-            self.cooldown_until = datetime.now(timezone.utc) + timedelta(seconds=cooldown_seconds)
+            self.cooldown_until = datetime.now(UTC) + timedelta(seconds=cooldown_seconds)
             self.consecutive_failures = 0
 
     def record_success(self) -> None:
@@ -239,8 +239,8 @@ class LLMRouter:
             return None
         created = row.created_at
         if created.tzinfo is None:
-            created = created.replace(tzinfo=timezone.utc)
-        if datetime.now(timezone.utc) - created > timedelta(hours=self.cache_ttl_hours):
+            created = created.replace(tzinfo=UTC)
+        if datetime.now(UTC) - created > timedelta(hours=self.cache_ttl_hours):
             return None
         return row
 
@@ -260,7 +260,7 @@ class LLMRouter:
         row.response_text = text
         row.tokens_in = tokens_in
         row.tokens_out = tokens_out
-        row.created_at = datetime.now(timezone.utc)
+        row.created_at = datetime.now(UTC)
         self.session.flush()
 
     # ------------------------------------------------------------------- call
@@ -425,7 +425,7 @@ class LLMRouter:
 
     # ----------------------------------------------------------------- health
     def health(self) -> list[dict]:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         rows = []
         for name, entry in self.providers.items():
             state = self.state.get(name)

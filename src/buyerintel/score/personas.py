@@ -74,7 +74,8 @@ def keyword_hits(persona: Persona, company_text: str) -> list[str]:
     return hits
 
 
-def classify(session: Session, company: Company, *, config: dict | None = None) -> tuple[Persona | None, float, list[str]]:
+def classify(session: Session, company: Company, *, config: dict | None = None,
+             ) -> tuple[Persona | None, float, list[str]]:
     """Best persona for the company: (persona, similarity, keyword_hits).
 
     similarity = 0.5 * hit_ratio + 0.5 * cosine(persona vector, company vector),

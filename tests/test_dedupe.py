@@ -1,5 +1,12 @@
 from __future__ import annotations
 
+from buyerintel.resolve.dedupe import (
+    BORDERLINE_LOW,
+    CORROBORATION_SIM,
+    decide_pair,
+    link_companies,
+    merge_companies,
+)
 from buyerintel.resolve.matchers import (
     MatchKeys,
     normalize_domain,
@@ -7,13 +14,6 @@ from buyerintel.resolve.matchers import (
     normalize_phone,
     normalize_registry,
     normalize_social,
-)
-from buyerintel.resolve.dedupe import (
-    BORDERLINE_LOW,
-    CORROBORATION_SIM,
-    decide_pair,
-    merge_companies,
-    link_companies,
 )
 
 
@@ -36,7 +36,8 @@ def keys(**kwargs) -> MatchKeys:
         country=defaults["country"],
         domain=normalize_domain(defaults["domain"]),
         registries=[r for r in (normalize_registry(v) for v in defaults["registries"]) if r],
-        phones=[p for p in (normalize_phone(v, defaults["country"]) for v in defaults["phones"]) if p],
+        phones=[p for p in (normalize_phone(v, defaults["country"])
+                            for v in defaults["phones"]) if p],
         socials=[s for s in (normalize_social(v) for v in defaults["socials"]) if s],
         address=defaults["address"],
     )
@@ -58,7 +59,8 @@ def test_hard_phone_merge():
 
 
 def test_hard_social_merge():
-    d = decide_pair(keys(socials=["linkedin.com/company/acme"]), keys(socials=["linkedin.com/company/acme"]))
+    d = decide_pair(keys(socials=["linkedin.com/company/acme"]),
+                    keys(socials=["linkedin.com/company/acme"]))
     assert d.action == "merge"
 
 
@@ -76,8 +78,10 @@ def test_domain_country_differ_low_sim_is_distinct():
 
 
 def test_name_and_corroboration_merge():
-    a = keys(name_key="golden leaf tea", domain="goldenleaf.co.uk", country="GB", address="10 cathedral road cardiff")
-    b = keys(name_key="golden leaf tea", domain="goldenleaftea.co.uk", country="GB", address="10 cathedral road cardiff")
+    a = keys(name_key="golden leaf tea", domain="goldenleaf.co.uk", country="GB",
+             address="10 cathedral road cardiff")
+    b = keys(name_key="golden leaf tea", domain="goldenleaftea.co.uk", country="GB",
+             address="10 cathedral road cardiff")
     d = decide_pair(a, b)
     assert d.action == "merge"
 
@@ -108,18 +112,22 @@ def test_merger_backfills_and_preserves_provenance(session):
     from buyerintel.db.models import Company, CompanyAlias, ContactPoint, SourceRecord
 
     survivor = Company(canonical_name="Golden Leaf Tea", country="GB", confidence=0.4)
-    dup = Company(canonical_name="Golden Leaf Tea Company", country=None, city="Cardiff", confidence=0.6)
+    dup = Company(canonical_name="Golden Leaf Tea Company", country=None,
+                  city="Cardiff", confidence=0.6)
     session.add_all([survivor, dup])
     session.flush()
     session.add_all(
         [
-            ContactPoint(owner_type="company", owner_id=dup.id, kind="email", value="info@gltea.example"),
-            ContactPoint(owner_type="company", owner_id=dup.id, kind="email", value="shared@gltea.example"),
+            ContactPoint(owner_type="company", owner_id=dup.id, kind="email",
+                         value="info@gltea.example"),
+            ContactPoint(owner_type="company", owner_id=dup.id, kind="email",
+                         value="shared@gltea.example"),
             SourceRecord(source="expo", raw_hash="h1", company_id=dup.id),
         ]
     )
     # identical email already on survivor -> the duplicate contact is dropped
-    session.add(ContactPoint(owner_type="company", owner_id=survivor.id, kind="email", value="shared@gltea.example"))
+    session.add(ContactPoint(owner_type="company", owner_id=survivor.id,
+                             kind="email", value="shared@gltea.example"))
     session.flush()
 
     session.info["audit_source"] = "dedupe:test"

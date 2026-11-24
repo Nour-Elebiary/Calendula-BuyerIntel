@@ -16,12 +16,11 @@ from __future__ import annotations
 
 import math
 import re
-from pathlib import Path
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from buyerintel.config import CONFIG_DIR, load_yaml
+from buyerintel.config import CONFIG_DIR
 from buyerintel.db.models import Company, ScoreRun
 
 OUTCOME_TAG = re.compile(r"^outcome:(reply|sample|quote|order)$")
@@ -87,8 +86,8 @@ def fit_logistic(X: list[list[float]], y: list[int], *, l2: float = L2,
     n = len(X)
     for _ in range(epochs):
         grad = [0.0] * n_features
-        for row, label in zip(X, y):
-            z = w[0] + sum(wi * xi for wi, xi in zip(w[1:], row))
+        for row, label in zip(X, y, strict=False):
+            z = w[0] + sum(wi * xi for wi, xi in zip(w[1:], row, strict=False))
             err = _sigmoid(z) - label
             grad[0] += err
             for j, xi in enumerate(row, start=1):
@@ -118,7 +117,8 @@ def tune(session: Session, *, current: dict | None = None) -> dict:
     # Scale fitted weights to the prior's 0-100 world, then blend 50/50.
     fitted_positive = [max(w, 0.0) for w in fitted]
     fitted_sum = sum(fitted_positive) or 1.0
-    fitted_scaled = {name: 100.0 * w / fitted_sum for name, w in zip(names, fitted_positive)}
+    fitted_scaled = {name: 100.0 * w / fitted_sum
+                     for name, w in zip(names, fitted_positive, strict=False)}
 
     new_weights: dict[str, float] = {}
     bounds: dict[str, tuple[float, float]] = {}

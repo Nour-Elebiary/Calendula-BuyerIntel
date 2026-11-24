@@ -3,20 +3,11 @@ next-action engine, fixed sample terms, quote tracker, channel recommender,
 content queue + suggestion engine."""
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from buyerintel.db.models import (
-    Company,
-    ContentItem,
-    ContentSuggestion,
-    MarketSignal,
-    OutreachEvent,
-    ProductMatch,
-    Quote,
-    Sample,
-)
+from buyerintel.catalog import seed_products
 from buyerintel.crm.channels import recommend
 from buyerintel.crm.content import draft_content, draft_for_trends, suggest_recipients
 from buyerintel.crm.outreach import (
@@ -28,9 +19,14 @@ from buyerintel.crm.outreach import (
 )
 from buyerintel.crm.quotes import benchmark_unit_value, log_quote
 from buyerintel.crm.samples import SAMPLE_TERMS, offer_sample, set_status
-from buyerintel.catalog import seed_products
+from buyerintel.db.models import (
+    Company,
+    ContentSuggestion,
+    MarketSignal,
+    ProductMatch,
+)
 
-NOW = datetime.now(timezone.utc)  # DB convention: naive-UTC timestamps
+NOW = datetime.now(UTC)  # DB convention: naive-UTC timestamps
 
 
 @pytest.fixture(autouse=True)

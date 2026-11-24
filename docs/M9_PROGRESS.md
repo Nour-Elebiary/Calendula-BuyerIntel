@@ -6,9 +6,9 @@ Spec: `docs/04_M9_PIPELINE.md`. Read order at session start: `01_SPEC.md`, `02_W
 
 ## Current
 
-- Task: none in progress (M9.0.5 done and committed; see the Completed list).
-- Files touched in M9.0.5: `src/buyerintel/logging_setup.py` (new), `src/buyerintel/cli.py` (callback), `src/buyerintel/ui/app.py` (entry), `src/buyerintel/sched/runner.py` (serve_forever), `src/buyerintel/enrich/engine.py`, `src/buyerintel/enrich/people/discovery.py`, `src/buyerintel/enrich/social.py`, `src/buyerintel/exhibitors/auto.py`, `src/buyerintel/exhibitors/dynamic.py`, `src/buyerintel/score/matching.py` (silent-except sweep + EnrichEngine stage logging), `tests/test_logging_setup.py` (new), plus this file and `docs/DECISIONS.md`.
-- Next exact step: start M9.0.6 (add `[tool.ruff]` lint rules to `pyproject.toml` (`select = ['E','F','I','UP','B','S110','S112']`, line length 100), run `uv run --with ruff ruff check src tests --fix` and fix the rest by hand without behavior changes, add `.github/workflows/ci.yml`, declare pandas in dependencies with a DECISIONS row and `uv lock`).
+- Task: none in progress (M9.0.6 done and committed; see the Completed list).
+- Files touched in M9.0.6: `pyproject.toml` (ruff lint config + pandas), `uv.lock` (pandas), `.github/workflows/ci.yml` (new), 68 source/test files from `ruff --fix` plus the hand fixes; this file and `docs/DECISIONS.md`.
+- Next exact step: start M9.0.7 (add `buyerintel backup` using `sqlite3.Connection.backup` into `data/backups/YYYYMMDD-HHMM.db`, keep the newest 14, with a test on a temporary database).
 
 ## Completed (task, date, proof)
 
@@ -162,7 +162,42 @@ Each line: the task, what it delivered, then the acceptance command and its real
   ```
 
   Library verification (rule 2): `RotatingFileHandler(filename, mode, maxBytes, backupCount, encoding, delay, errors)`, `StreamHandler`, `Formatter(fmt, ...)`, `logging.getLogger(name)`; a Typer `@app.callback()` runs before every command (probe: callback then command output).
-- [ ] **M9.0.6** `[tool.ruff]` config, `ruff --fix` plus manual fixes, `.github/workflows/ci.yml`, declare pandas. Proof: `uv run pytest -q` and `uv run --with ruff ruff check src tests` both zero findings.
+- [x] **M9.0.6** (2026-11-24) `[tool.ruff.lint] select = ["E","F","I","UP","B","S110","S112"]` (line length 100, target py312) pinned in `pyproject.toml`, `ruff --fix` applied, the rest fixed by hand without behavior changes, `.github/workflows/ci.yml` added, `pandas>=3.1.1` declared and locked. No new unit tests: this task's gates are the two acceptance commands themselves. Acceptance: `uv run pytest -q` and `uv run --with ruff ruff check src tests` both pass with zero ruff findings. Proof:
+
+  ```text
+  $ uv run --with ruff ruff check src tests
+  All checks passed!
+
+  $ uv run pytest -q
+  ........................................................................ [ 85%]
+  ..............................................................           [100%]
+  # 422 passed, exit 0 (summary line from the same run: "422 passed in 127s")
+
+  # how zero was reached (the spec's select set, ruff 0.17.6):
+  #   224 findings after the config landed
+  #   -> 197 fixed by `ruff check src tests --fix` (F401 unused imports,
+  #      I001 import order, UP017 UTC alias, UP045 X | None, UP035 abc imports)
+  #   -> 76 fixed by hand:
+  #        45 x E501   lines wrapped; string literals split by implicit
+  #                    concatenation with byte-identical content
+  #         8 x E741   `l` renamed to `last`/`lead`/`lang`
+  #         8 x F841   dead assignments removed (workbook score_of, test locals)
+  #         8 x B905   zip(..., strict=False) - behavior-preserving on purpose
+  #                    (dates[1:] pairs are deliberately one shorter)
+  #         2 x B023   loop variables bound as lambda defaults (both lambdas
+  #                    are called synchronously in the same iteration)
+  #         2 x B904   `raise typer.Exit(1) from exc`
+  #         1 x B017   pytest.raises(Exception) narrowed to IntegrityError
+  #         1 x E402   models.py moved the orm import to the top import block
+  #         1 x B007   unused tuple element renamed to `_`
+  #   -> 0 findings; the 17 "unsafe" auto-fixes were never used
+
+  $ uv run python -c "import yaml; d = yaml.safe_load(open('.github/workflows/ci.yml', encoding='utf-8')); ..."
+  keys: ['name', True, 'jobs']  # the on: key; YAML 1.1 quirk, GitHub parses it fine
+  steps: checkout@v4 / setup-uv (pinned SHA, v10.4.0) / uv sync / pytest -q / ruff check src tests
+  ```
+
+  Notes: ruff 0.17.6's built-in default rule set is broader than the spec's list (it flagged FURB/RUF/PERF/SIM/PIE/C4 too); the explicit `select` pins exactly the spec's set. `setup-uv` publishes no floating major tags since v8, so the CI pins the full release by SHA with the version in a comment. pandas>=3.1.1 now resolves the direct import in `ui/app.py`; the whole suite passes against pandas 3.
 - [ ] **M9.0.7** `buyerintel backup` (sqlite3 backup API, keep newest 14). Proof: `uv run buyerintel backup` creates a file that opens with the same table list.
 
 M9.1 data model, queue, worker, intake core:

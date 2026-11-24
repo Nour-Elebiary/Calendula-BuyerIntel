@@ -14,7 +14,7 @@ from urllib.parse import urljoin, urlparse
 from sqlalchemy.orm import Session
 
 from buyerintel.config import load_yaml
-from buyerintel.enrich.fetch import BlockedError, FetchLadder, FetchResult
+from buyerintel.enrich.fetch import BlockedError, FetchLadder
 
 LANG_RE = re.compile(r'<html[^>]*\blang=["\']([a-zA-Z-]{2,8})["\']', re.I)
 TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.I | re.S)

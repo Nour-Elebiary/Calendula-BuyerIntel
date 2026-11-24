@@ -23,7 +23,7 @@ posts) carry the signal - the scoring components already degrade.
 from __future__ import annotations
 
 import statistics
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -61,7 +61,7 @@ def seasonality_index(session: Session, hs: str, *, dest: str | None = None) -> 
     if overall <= 0:
         return 1.0, 0
     # the month the expected order would land in (one lead month ahead)
-    lead = (datetime.now(timezone.utc).month % 12) + 1
+    lead = (datetime.now(UTC).month % 12) + 1
     return round(averages.get(lead, overall) / overall, 3), lead
 
 
@@ -116,7 +116,7 @@ def forecast_company(session: Session, company: Company, *,
         dates = [r.date for r in rows if r.date is not None]
         if len(dates) < 2:
             continue  # a forecast needs at least an interval (2 shipments)
-        intervals = [(b - a).days for a, b in zip(dates, dates[1:])]
+        intervals = [(b - a).days for a, b in zip(dates, dates[1:], strict=False)]
         median_days = float(statistics.median(intervals))
         median_days = min(max_interval, max(min_interval, median_days))
         last = dates[-1]
@@ -165,7 +165,7 @@ def forecast_company(session: Session, company: Company, *,
         existing.detail = {"adjusted_days": round(adjusted_days, 1),
                            "lead_month": lead_month,
                            "raw_median_days": round(float(statistics.median(intervals)), 1)}
-        existing.computed_at = datetime.now(timezone.utc)
+        existing.computed_at = datetime.now(UTC)
         session.flush()
         out.append(existing)
     return out

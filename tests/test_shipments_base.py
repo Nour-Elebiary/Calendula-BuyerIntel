@@ -3,8 +3,6 @@ from __future__ import annotations
 
 from datetime import datetime
 
-import pytest
-
 from buyerintel.db.models import Company, Shipment
 from buyerintel.shipments.base import (
     ShipmentSource,

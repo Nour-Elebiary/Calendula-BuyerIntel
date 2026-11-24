@@ -86,7 +86,8 @@ def seed_products(session: Session, *, source: str = "products.yaml") -> SeedSta
         # Ontology names: common (the catalog name), latin, synonyms, misspellings.
         _ensure_name(session, product.id, name, "common", "en", stats)
         if entry.get("latin_name"):
-            _ensure_name(session, product.id, entry["latin_name"].strip().lower(), "latin", "la", stats)
+            _ensure_name(session, product.id, entry["latin_name"].strip().lower(),
+                         "latin", "la", stats)
         for alias in entry.get("aliases", []):
             _ensure_name(session, product.id, str(alias), "synonym", "en", stats)
         for misspelling in entry.get("misspellings", []):

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import httpx
 from sqlalchemy import select
@@ -77,7 +77,7 @@ def looks_blocked(status_code: int | None, html: str) -> bool:
 
 
 def _page_cache_key(url: str) -> str:
-    return hashlib.sha256(f"page:{url}".encode("utf-8")).hexdigest()
+    return hashlib.sha256(f"page:{url}".encode()).hexdigest()
 
 
 def _cache_get(session: Session, url: str) -> FetchResult | None:
@@ -88,8 +88,8 @@ def _cache_get(session: Session, url: str) -> FetchResult | None:
         return None
     fetched = row.fetched_at
     if fetched.tzinfo is None:
-        fetched = fetched.replace(tzinfo=timezone.utc)
-    if datetime.now(timezone.utc) - fetched > timedelta(hours=CACHE_TTL_HOURS):
+        fetched = fetched.replace(tzinfo=UTC)
+    if datetime.now(UTC) - fetched > timedelta(hours=CACHE_TTL_HOURS):
         return None
     data = row.results_json
     return FetchResult(url=url, html=data.get("html") or "", rung=int(data.get("rung") or 1),
@@ -104,7 +104,7 @@ def _cache_put(session: Session, result: FetchResult) -> None:
         session.add(row)
     row.engine = "ladder"
     row.results_json = {"html": result.html, "rung": result.rung}
-    row.fetched_at = datetime.now(timezone.utc)
+    row.fetched_at = datetime.now(UTC)
     session.flush()
 
 
@@ -191,7 +191,6 @@ def _rung5_flaresolverr(url: str) -> str:
 
 def _rung6_captcha(url: str) -> str:
     """CAPTCHA solver, last resort (ADD-011). Flag-gated, off by default."""
-    from buyerintel.enrich.challenges import CaptchaError, solve_captcha
 
     # The solver needs the site's challenge key, which we can only extract from
     # the blocked page we already hold; without one, the rung cannot run.
