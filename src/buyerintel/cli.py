@@ -16,6 +16,14 @@ app = typer.Typer(
 )
 
 
+@app.callback()
+def _main(ctx: typer.Context) -> None:
+    """Common setup for every command (04_M9 rule 9): configure logging."""
+    from buyerintel.logging_setup import setup_logging
+
+    setup_logging()
+
+
 @app.command()
 def init() -> None:
     """Create the database schema and print project status."""

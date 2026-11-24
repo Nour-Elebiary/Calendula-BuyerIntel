@@ -21,10 +21,13 @@ from buyerintel.crm.channels import CHANNEL_REQUIRES, CHANNEL_FREE, recommend
 from buyerintel.crm.recency import is_recent, is_stale
 from buyerintel.db import models as m
 from buyerintel.db.engine import get_engine, get_session, init_db
+from buyerintel.logging_setup import setup_logging
 from buyerintel.market import report
 from buyerintel.timeutil import to_local, utcnow
 
 st.set_page_config(page_title="Calendula BuyerIntel", page_icon="\U0001f33c", layout="wide")
+
+setup_logging()
 
 PAGE = st.sidebar.radio(
     "Page",

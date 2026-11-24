@@ -29,6 +29,7 @@ never touch the network.
 from __future__ import annotations
 
 import json
+import logging
 import re
 import tempfile
 from pathlib import Path
@@ -38,6 +39,8 @@ from buyerintel.connectors.expos import create_appearances
 from buyerintel.connectors.importer import import_workbook
 from buyerintel.exhibitors.dynamic import DynamicUnavailable
 from buyerintel.timeutil import to_local, utcnow
+
+log = logging.getLogger(__name__)
 
 # Anchor text / href words that mark the exhibitor list page.
 LIST_PAGE_RE = re.compile(
@@ -280,7 +283,8 @@ def exhibitors_from_cards(html: str, base_url: str = "") -> list[dict]:
             group_rows: list[dict] = []
             try:
                 group = page.css(f"[class*='{token}']")
-            except Exception:  # noqa: BLE001 - cssselect quirk
+            except Exception as exc:  # noqa: BLE001 - cssselect quirk
+                log.warning("cards css [class*='%s'] failed: %s", token, exc)
                 continue
             for el in group:
                 raw = _xpath_text(el)
@@ -298,8 +302,8 @@ def exhibitors_from_cards(html: str, base_url: str = "") -> list[dict]:
                             linked = True
                             if website is None:
                                 website = site
-                except Exception:  # noqa: BLE001
-                    pass
+                except Exception as exc:  # noqa: BLE001
+                    log.warning("cards href scan failed near %r: %s", name, exc)
                 if name:
                     group_rows.append({"name": name, "website": website,
                                        "linked": linked})
@@ -324,8 +328,9 @@ def exhibitors_from_cards(html: str, base_url: str = "") -> list[dict]:
                 for el in similar:
                     add(_clean_text(_xpath_text(el)),
                         site_of(el.attrib.get("href", "")))
-            except Exception:  # noqa: BLE001 - parser quirk, not fatal
-                pass
+            except Exception as exc:  # noqa: BLE001 - parser quirk, not fatal
+                log.warning("find_similar from %s failed: %s",
+                            anchors[0].attrib.get("href", ""), exc)
     return rows
 
 
@@ -552,7 +557,8 @@ def extract_with_ladder(fetch, url: str, *, max_pages: int = 3,
             for variant in param_variants(url, page):
                 try:
                     vhtml = fetch(variant)
-                except Exception:  # noqa: BLE001 - a bad variant is not fatal
+                except Exception as exc:  # noqa: BLE001 - a bad variant is not fatal
+                    log.warning("params variant %s failed: %s", variant, exc)
                     continue
                 if not vhtml or vhtml == html:
                     continue

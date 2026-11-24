@@ -7,6 +7,7 @@ company handles land as optional extras later; this module never logs in.
 """
 from __future__ import annotations
 
+import logging
 import re
 
 from sqlalchemy import select
@@ -15,6 +16,8 @@ from sqlalchemy.orm import Session
 from buyerintel.config import load_yaml
 from buyerintel.db.models import ContactPoint
 from buyerintel.search.router import SearchRouter
+
+log = logging.getLogger(__name__)
 
 HANDLE_RES = {
     "linkedin": re.compile(r"linkedin\.com/company/([A-Za-z0-9_-]{2,})"),
@@ -41,7 +44,9 @@ def discover_socials(session: Session, router: SearchRouter, company_name: str,
         query = template.format(name=company_name)
         try:
             results, _stats = router.search(query, query_type="company", max_results=max_results)
-        except Exception:  # noqa: BLE001 - a failed platform never stops discovery
+        except Exception as exc:  # noqa: BLE001 - a failed platform never stops discovery
+            log.warning("social search failed for %s on %s: %s",
+                        company_name, platform, exc)
             continue
         pattern = HANDLE_RES.get(platform)
         for result in results:

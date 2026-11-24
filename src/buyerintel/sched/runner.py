@@ -198,8 +198,10 @@ def serve_forever(*, db_url: str | None = None, poll_seconds: int = 30) -> None:
     from buyerintel.config import load_settings
     from buyerintel.db.audit import install_audit
     from buyerintel.db.engine import get_engine, get_session, init_db
+    from buyerintel.logging_setup import setup_logging
 
     settings = load_settings()
+    setup_logging()
     init_db(get_engine(settings.db_url))
     session = get_session(settings.db_url)
     install_audit(type(session))

@@ -18,6 +18,7 @@ It never silently samples - the queue covers every matching company.
 """
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
@@ -39,6 +40,8 @@ from buyerintel.enrich.social import discover_socials, store_socials
 from buyerintel.enrich.verify import verify_email
 
 STAGES = ["s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7"]
+
+log = logging.getLogger(__name__)
 
 # Cheap pre-score keyword seeds (name/domain hits). Segment words for herbs.
 SEGMENT_KEYWORDS = [
@@ -219,7 +222,12 @@ class EnrichEngine:
             # resume knows exactly where to continue.
             self.session.commit()
             handler = getattr(self, f"_stage_{stage}")
-            detail = handler(company) or {}
+            try:
+                detail = handler(company) or {}
+            except Exception:
+                log.exception("enrich stage %s failed for company %s (%s)",
+                              stage, company.id, company.canonical_name)
+                raise
             if detail.get("stop"):
                 checkpoint.stage = stage
                 checkpoint.status = "done"
@@ -371,7 +379,9 @@ class EnrichEngine:
             try:
                 results, _stats = self.search.search(query.text, query_type=query.query_type,
                                                      country=company.country, max_results=5)
-            except Exception:  # noqa: BLE001 - a failed query never stops the plan
+            except Exception as exc:  # noqa: BLE001 - a failed query never stops the plan
+                log.warning("s3 search failed for company %s, query %r: %s",
+                            company.id, query.text, exc)
                 continue
             run += 1
             hits += len(results)

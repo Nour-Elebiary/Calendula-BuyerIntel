@@ -14,6 +14,7 @@ snippet. The spec-fit flag lives in scoring.py (informational only).
 """
 from __future__ import annotations
 
+import logging
 import re
 import unicodedata
 from dataclasses import dataclass, field
@@ -23,6 +24,8 @@ from sqlalchemy.orm import Session
 
 from buyerintel.config import load_yaml
 from buyerintel.db.models import Company, CompanyAlias, ExpoAppearance, Product, ProductMatch, ProductName
+
+log = logging.getLogger(__name__)
 
 NON_WORD = re.compile(r"[^\w\s]", re.UNICODE)
 
@@ -158,8 +161,9 @@ def match_products(session: Session, company: Company, *, llm=None,
             try:
                 verdict = _llm_verify(llm, company, candidate)
                 candidate.score = round((candidate.score + (1.0 if verdict else 0.0)) / 2, 3)
-            except Exception:  # noqa: BLE001 - no keys / provider down: keep the prior
-                pass
+            except Exception as exc:  # noqa: BLE001 - no keys / provider down: keep the prior
+                log.warning("LLM verify failed for company %s, product %r: %s",
+                            company.canonical_name, candidate.product_name, exc)
 
     accepted = [c for c in candidates if c.score >= min_score]
     accepted.sort(key=lambda c: (-c.score, c.product_name))

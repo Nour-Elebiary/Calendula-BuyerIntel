@@ -16,6 +16,7 @@ enrichment (ADD-012) runs for the found URLs with no account involved.
 """
 from __future__ import annotations
 
+import logging
 import re
 
 from sqlalchemy import func, select
@@ -27,6 +28,8 @@ from buyerintel.enrich.contacts.patterns import guess_missing_emails
 from buyerintel.enrich.people import linkedin_public
 from buyerintel.enrich.people.linkedin_login import LinkedInLoginAdapter
 from buyerintel.enrich.people.seniority import apply_seniority
+
+log = logging.getLogger(__name__)
 
 PROFILE_URL_RE = re.compile(r"(?:https?://)?(?:[a-z]{2,3}\.)?linkedin\.com/in/[A-Za-z0-9_%-]+/?", re.I)
 
@@ -143,7 +146,9 @@ def discover_people(session: Session, search, company: Company, *,
                                                     country=company.country,
                                                     max_results=int(
                                                         people_cfg.get("max_results_per_query", 5)))
-                except Exception:  # noqa: BLE001 - one failed query never stops discovery
+                except Exception as exc:  # noqa: BLE001 - one failed query never stops discovery
+                    log.warning("people search failed for company %s, query %r: %s",
+                                company.id, query, exc)
                     continue
                 for result in results:
                     m = PROFILE_URL_RE.search(result.url or "")

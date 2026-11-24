@@ -16,12 +16,16 @@ Per-site scripts are not maintained.
 """
 from __future__ import annotations
 
+import logging
 import re
 import time
 
 
 class DynamicUnavailable(Exception):
     """No usable headless browser (scrapling/selenium) on this machine."""
+
+
+log = logging.getLogger(__name__)
 
 
 LOAD_MORE_RE = re.compile(
@@ -77,8 +81,8 @@ def _scrapling_scenario(url: str, *, scrolls: int = 4,
             # fired while nobody listened - reload to catch the fresh load
             try:
                 page.reload(wait_until="networkidle")
-            except Exception:  # noqa: BLE001 - reload is best-effort
-                pass
+            except Exception as exc:  # noqa: BLE001 - reload is best-effort
+                log.warning("dynamic reload failed for %s: %s", url, exc)
         for _ in range(max(1, scrolls)):
             page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
             page.wait_for_timeout(int(settle_seconds * 1000))
@@ -91,7 +95,8 @@ def _scrapling_scenario(url: str, *, scrolls: int = 4,
                         btn.click()
                         page.wait_for_timeout(int(settle_seconds * 1000))
                         break
-            except Exception:  # noqa: BLE001 - locator quirks are not fatal
+            except Exception as exc:  # noqa: BLE001 - locator quirks are not fatal
+                log.warning("dynamic button scan failed for %s: %s", url, exc)
                 continue
 
     try:
@@ -160,7 +165,8 @@ def _make_driver():
     for driver_factory in (_chrome_driver, _edge_driver):
         try:
             return driver_factory()
-        except Exception:  # noqa: BLE001 - try the next browser
+        except Exception as exc:  # noqa: BLE001 - try the next browser
+            log.warning("browser driver %s failed: %s", driver_factory.__name__, exc)
             continue
     raise DynamicUnavailable(
         "no usable Chromium browser (Chrome/Edge) for selenium")
@@ -219,7 +225,8 @@ def browser_scenario(url: str, *, scrolls: int = 4,
                         clicked = True
                         time.sleep(settle_seconds)
                         break
-                except Exception:  # noqa: BLE001 - stale/stale element
+                except Exception as exc:  # noqa: BLE001 - stale element
+                    log.warning("dynamic load-more click failed for %s: %s", url, exc)
                     continue
             if not clicked:
                 break
@@ -232,5 +239,5 @@ def browser_scenario(url: str, *, scrolls: int = 4,
         if driver is not None:
             try:
                 driver.quit()
-            except Exception:  # noqa: BLE001 - best effort cleanup
-                pass
+            except Exception as exc:  # noqa: BLE001 - best effort cleanup
+                log.warning("driver quit failed: %s", exc)
