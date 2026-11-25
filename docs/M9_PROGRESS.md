@@ -352,6 +352,8 @@ M9.1 data model, queue, worker, intake core:
 
   Library verification (rule 2, probes on the real `make_engine` setup - WAL, busy_timeout 30000, check_same_thread=False): (1) SQLAlchemy 2.1.8 REJECTS `isolation_level="IMMEDIATE"` for sqlite (valid: READ UNCOMMITTED, SERIALIZABLE, AUTOCOMMIT) - see the DECISIONS row for the substitution; (2) `session.begin_nested()` (SAVEPOINT) works - a duplicate insert raises IntegrityError and the outer transaction stays usable; (3) the atomic claim statement under 2 threads x 10 rows claimed every row exactly once with no errors.
 
+  Post-commit fix (2026-11-25, `M9.1.5-fix`): the first full-suite run predated the final commit (an F841 fix landed after the 604-passed run), and `claim`'s raw SQL bound naive datetime objects, adding ~105 sqlite3 default-adapter DeprecationWarnings (359 total). The timestamp is now bound as an ISO TEXT string in the exact format SQLAlchemy's DATETIME type stores (`now.isoformat(sep=" ")`), so the `run_after <= :now` comparison is unchanged and the warnings are gone. Re-run on the committed tree: 604 passed, 254 warnings; ruff clean.
+
 - [ ] **M9.1.6** `pipeline/worker.py`, `pipeline/registry.py`, `buyerintel work`, `buyerintel pipeline-status`, heartbeat. Proof: fake job type, 20 items, `work --once` until empty, all done, none twice.
 - [ ] **M9.1.6** `pipeline/worker.py`, `pipeline/registry.py`, `buyerintel work`, `buyerintel pipeline-status`, heartbeat. Proof: fake job type, 20 items, `work --once` until empty, all done, none twice.
 - [ ] **M9.1.7** `intake/core.py`, `intake/normalize.py`, `intake/classify.py` + the merge/idempotency/host/phone/grey-zone/expo/enqueue tests. Proof: `uv run pytest tests/test_intake.py -q`.

@@ -101,7 +101,10 @@ def claim(session: Session, worker_id: str) -> WorkItem | None:
             ") "
             "RETURNING id"
         ),
-        {"worker": worker_id, "now": now},
+        # bind as TEXT in the exact format SQLAlchemy's DATETIME type stores
+        # ("YYYY-MM-DD HH:MM:SS.ffffff"): a datetime object here would go
+        # through sqlite3's deprecated default adapter (DeprecationWarning)
+        {"worker": worker_id, "now": now.isoformat(sep=" ")},
     ).scalar()
     session.commit()
     if claimed_id is None:
