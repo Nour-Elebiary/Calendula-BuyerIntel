@@ -383,6 +383,8 @@ M9.1 data model, queue, worker, intake core:
 
   Library verification (rule 2): typer options match the s11 signature (probe: `work --help` shows --once/--max-jobs/--max-idle/--types/--concurrency); `text(...).bindparams(bindparam("types", expanding=True))` needed for the IN filter in raw SQL (plain list params do not expand); house pattern `init_db(get_engine(...))` confirmed from the `jobs` command before adding it to work/pipeline-status.
 
+  Post-commit verification (2026-11-25, `M9.1.6-fix`): the 617-passed full-suite run predated the 9 ruff `--fix` import reorderings that were committed afterwards. The full suite was re-run on the committed tree: 617 passed, 267 warnings - the reordering is behavior-neutral, no code change needed.
+
 - [ ] **M9.1.7** `intake/core.py`, `intake/normalize.py`, `intake/classify.py` + the merge/idempotency/host/phone/grey-zone/expo/enqueue tests. Proof: `uv run pytest tests/test_intake.py -q`.
 
 M9.2 Door C (files):
