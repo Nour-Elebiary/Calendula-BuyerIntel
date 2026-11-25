@@ -490,6 +490,68 @@ def backup() -> None:
     typer.echo(f"backup written: {target}")
 
 
+@app.command()
+def work(
+    once: bool = typer.Option(False, "--once", help="Drain the queue once, then exit."),
+    max_jobs: int = typer.Option(None, "--max-jobs", help="Stop after N jobs."),
+    max_idle: int = typer.Option(None, "--max-idle",
+                                 help="Exit after SECONDS without claimable work."),
+    types: str = typer.Option(None, "--types", help="Comma-separated job types."),
+    concurrency: int = typer.Option(1, "--concurrency", help="Worker threads."),
+) -> None:
+    """Run the pipeline worker (04_M9 s6.1, task M9.1.6).
+
+    Without --once the worker polls every 2 seconds until stopped.
+    """
+    from buyerintel.config import load_settings
+    from buyerintel.db.engine import get_engine, get_session, init_db
+    from buyerintel.pipeline.worker import default_worker_id, run_worker
+
+    init_db(get_engine(load_settings().db_url))
+    job_types = [t.strip() for t in types.split(",") if t.strip()] if types else None
+    stats = run_worker(
+        get_session,
+        worker_id=default_worker_id(),
+        once=once,
+        max_jobs=max_jobs,
+        types=job_types,
+        concurrency=max(1, concurrency),
+        max_idle=float(max_idle) if max_idle is not None else None,
+    )
+    typer.echo(
+        f"worker finished: processed={stats['processed']} done={stats['done']} "
+        f"retried={stats['retried']} dead={stats['dead']}"
+    )
+
+
+@app.command("pipeline-status")
+def pipeline_status() -> None:
+    """Counts per job type and status (04_M9 s11, task M9.1.6)."""
+    from sqlalchemy import func, select
+
+    from buyerintel.config import load_settings
+    from buyerintel.db.engine import get_engine, get_session, init_db
+    from buyerintel.db.models import WorkItem
+
+    init_db(get_engine(load_settings().db_url))
+    session = get_session()
+    try:
+        rows = session.execute(
+            select(WorkItem.job_type, WorkItem.status, func.count())
+            .group_by(WorkItem.job_type, WorkItem.status)
+            .order_by(WorkItem.job_type, WorkItem.status)
+        ).all()
+        typer.echo("job_type        status    count")
+        for job_type, status, count in rows:
+            typer.echo(f"{job_type:<16}{status:<10}{count}")
+        queued = sum(c for _, s, c in rows if s == "queued")
+        running = sum(c for _, s, c in rows if s == "running")
+        dead = sum(c for _, s, c in rows if s == "dead")
+        typer.echo(f"queued: {queued}  running: {running}  dead: {dead}")
+    finally:
+        session.close()
+
+
 @app.command("jobs")
 def jobs_list() -> None:
     """List scheduler jobs with last-run status (config/schedules.yaml + job table)."""

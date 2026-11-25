@@ -6,9 +6,9 @@ Spec: `docs/04_M9_PIPELINE.md`. Read order at session start: `01_SPEC.md`, `02_W
 
 ## Current
 
-- Task: none in progress (M9.1.5 done and committed; see the Completed list).
-- Files touched in M9.1.5: `src/buyerintel/pipeline/__init__.py` (new package), `src/buyerintel/pipeline/queue.py` (new), `tests/test_queue.py` (new, 11 tests), plus this file and `docs/DECISIONS.md`.
-- Next exact step: start M9.1.6 (read 6.1-6.3; `pipeline/worker.py`, `pipeline/registry.py`, `buyerintel work`, `buyerintel pipeline-status`, heartbeat; proof: fake job type, 20 items, `work --once` until empty, all done, none twice).
+- Task: none in progress (M9.1.6 done and committed; see the Completed list).
+- Files touched in M9.1.6: `src/buyerintel/pipeline/worker.py` (new: JobOutcome, NextJob, run_worker, heartbeat), `src/buyerintel/pipeline/registry.py` (new: REGISTRY + register), `src/buyerintel/pipeline/queue.py` (`claim` gained the `--types` filter), `src/buyerintel/cli.py` (`work`, `pipeline-status`), `src/buyerintel/__main__.py` (new, `python -m buyerintel`), `tests/test_worker.py` (new, 13 tests), plus this file and `docs/DECISIONS.md`. The M9.1.5-fix situation is resolved: the full suite ran on the final committed code and the ~105 new DeprecationWarnings were eliminated (see the M9.1.5 entry, commit `2b243e4`).
+- Next exact step: start M9.1.7 (read 5.1-5.6; `intake/core.py`, `intake/normalize.py`, `intake/classify.py` + the merge/idempotency/host/phone/grey-zone/expo/enqueue tests; proof: `uv run pytest tests/test_intake.py -q`).
 
 ## Completed (task, date, proof)
 
@@ -356,6 +356,33 @@ M9.1 data model, queue, worker, intake core:
 
 - [ ] **M9.1.6** `pipeline/worker.py`, `pipeline/registry.py`, `buyerintel work`, `buyerintel pipeline-status`, heartbeat. Proof: fake job type, 20 items, `work --once` until empty, all done, none twice.
 - [ ] **M9.1.6** `pipeline/worker.py`, `pipeline/registry.py`, `buyerintel work`, `buyerintel pipeline-status`, heartbeat. Proof: fake job type, 20 items, `work --once` until empty, all done, none twice.
+- [x] **M9.1.6** (2026-11-25) `pipeline/worker.py` (`JobOutcome` with result/next_jobs/status done|retry|dead, `NextJob`, `run_worker` with once/max_jobs/types/concurrency/max_idle; done items get their `next_jobs` enqueued in the SAME transaction; ValueError -> dead-letter per s6.2, other exceptions -> backoff retry and are logged; `worker_heartbeat` written at start, current_job stamped per claim, row deleted on clean exit; stale locks recovered at start and every 5 minutes), `pipeline/registry.py` (`REGISTRY` + `@register`), `queue.claim` gained the `types` filter (atomic, expanding bindparam), CLI `work [--once] [--max-jobs N] [--max-idle SECONDS] [--types A,B] [--concurrency N]` and `pipeline-status` (counts per job type and status + queued/running/dead totals), `__main__.py` (`python -m buyerintel` for the UI's worker subprocess, s11). `tests/test_worker.py` (13 tests). Acceptance: fake job type, 20 items, `work --once` until empty, all done, none run twice. Proof:
+
+  ```text
+  $ uv run pytest tests/test_worker.py
+  13 passed, 13 warnings in 10.03s
+
+  $ uv run pytest tests/test_worker.py tests/test_queue.py
+  24 passed, 23 warnings in 13.48s
+
+  $ uv run pytest
+  617 passed, 267 warnings in 197.00s (0:03:17)
+
+  $ uv run --with ruff ruff check src/buyerintel/pipeline/registry.py \
+      src/buyerintel/pipeline/worker.py src/buyerintel/pipeline/queue.py \
+      src/buyerintel/cli.py src/buyerintel/__main__.py tests/test_worker.py
+  All checks passed!
+
+  # live sanity (fresh tmp db, via python -m buyerintel):
+  $ uv run python -m buyerintel pipeline-status
+  job_type        status    count
+  queued: 0  running: 0  dead: 0
+  $ uv run python -m buyerintel work --once
+  worker finished: processed=0 done=0 retried=0 dead=0
+  ```
+
+  Library verification (rule 2): typer options match the s11 signature (probe: `work --help` shows --once/--max-jobs/--max-idle/--types/--concurrency); `text(...).bindparams(bindparam("types", expanding=True))` needed for the IN filter in raw SQL (plain list params do not expand); house pattern `init_db(get_engine(...))` confirmed from the `jobs` command before adding it to work/pipeline-status.
+
 - [ ] **M9.1.7** `intake/core.py`, `intake/normalize.py`, `intake/classify.py` + the merge/idempotency/host/phone/grey-zone/expo/enqueue tests. Proof: `uv run pytest tests/test_intake.py -q`.
 
 M9.2 Door C (files):

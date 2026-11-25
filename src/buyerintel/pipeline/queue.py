@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from sqlalchemy import select, text, update
+from sqlalchemy import bindparam, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -78,33 +78,41 @@ def enqueue(
     return item.id
 
 
-def claim(session: Session, worker_id: str) -> WorkItem | None:
+def claim(session: Session, worker_id: str,
+          types: list[str] | None = None) -> WorkItem | None:
     """Claim the highest-priority claimable row, or None if the queue is empty.
 
     One atomic UPDATE statement picks and flips the row (queued -> running,
     attempts + 1, lock recorded), so only one worker can claim it even with
     several threads/processes (s6.1; DECISIONS row for the BEGIN IMMEDIATE
     substitution). Order: priority DESC, id ASC; run_after in the future is
-    skipped. Commits before returning (s6.1: single transaction).
+    skipped; `types` (the `--types` filter) restricts the job types. Commits
+    before returning (s6.1: single transaction).
     """
     now = utcnow()
+    sql = (
+        "UPDATE work_item "
+        "SET status = 'running', locked_by = :worker, locked_at = :now, "
+        "    started_at = :now, attempts = attempts + 1 "
+        "WHERE id = ("
+        "  SELECT id FROM work_item "
+        "  WHERE status = 'queued' "
+        "    AND (run_after IS NULL OR run_after <= :now) "
+    )
+    params: dict = {"worker": worker_id, "now": now.isoformat(sep=" ")}
+    if types:
+        sql += "    AND job_type IN :types "
+        params["types"] = list(types)
+    sql += "  ORDER BY priority DESC, id ASC LIMIT 1) RETURNING id"
+    stmt = text(sql)
+    if types:
+        stmt = stmt.bindparams(bindparam("types", expanding=True))
     claimed_id = session.execute(
-        text(
-            "UPDATE work_item "
-            "SET status = 'running', locked_by = :worker, locked_at = :now, "
-            "    started_at = :now, attempts = attempts + 1 "
-            "WHERE id = ("
-            "  SELECT id FROM work_item "
-            "  WHERE status = 'queued' "
-            "    AND (run_after IS NULL OR run_after <= :now) "
-            "  ORDER BY priority DESC, id ASC LIMIT 1"
-            ") "
-            "RETURNING id"
-        ),
-        # bind as TEXT in the exact format SQLAlchemy's DATETIME type stores
-        # ("YYYY-MM-DD HH:MM:SS.ffffff"): a datetime object here would go
-        # through sqlite3's deprecated default adapter (DeprecationWarning)
-        {"worker": worker_id, "now": now.isoformat(sep=" ")},
+        stmt,
+        # bind the timestamp as TEXT in the exact format SQLAlchemy's DATETIME
+        # type stores ("YYYY-MM-DD HH:MM:SS.ffffff"): a datetime object here
+        # would go through sqlite3's deprecated default adapter
+        params,
     ).scalar()
     session.commit()
     if claimed_id is None:
