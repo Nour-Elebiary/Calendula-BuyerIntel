@@ -9,7 +9,13 @@
         "Website",
         "Email"
       ],
-      "n_rows": 2
+      "n_rows": 2,
+      "expected_roles": {
+        "Company": "name",
+        "Country": "country",
+        "Website": "website",
+        "Email": "email"
+      }
     }
   ],
   "notes_contains": "Biofach 2026"

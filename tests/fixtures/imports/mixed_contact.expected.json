@@ -7,7 +7,11 @@
         "Name",
         "Contact"
       ],
-      "n_rows": 4
+      "n_rows": 4,
+      "expected_roles": {
+        "Name": "name",
+        "Contact": "person_name"
+      }
     }
   ]
 }

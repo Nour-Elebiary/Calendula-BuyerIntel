@@ -7,7 +7,11 @@
         "Name",
         "Country"
       ],
-      "n_rows": 4
+      "n_rows": 4,
+      "expected_roles": {
+        "Name": "name",
+        "Country": "country"
+      }
     },
     {
       "sheet": "",
@@ -16,7 +20,11 @@
         "Name",
         "Profile URL"
       ],
-      "n_rows": 3
+      "n_rows": 3,
+      "expected_roles": {
+        "Name": "name",
+        "Profile URL": "profile_url"
+      }
     }
   ],
   "hyperlink_rows": 4

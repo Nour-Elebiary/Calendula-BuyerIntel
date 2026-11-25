@@ -6,7 +6,10 @@
       "header": [
         "Name"
       ],
-      "n_rows": 4
+      "n_rows": 4,
+      "expected_roles": {
+        "Name": "name"
+      }
     }
   ]
 }

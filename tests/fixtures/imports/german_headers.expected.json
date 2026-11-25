@@ -10,7 +10,14 @@
         "Ansprechpartner",
         "Telefon"
       ],
-      "n_rows": 3
+      "n_rows": 3,
+      "expected_roles": {
+        "Firma": "name",
+        "Land": "country",
+        "Webseite": "website",
+        "Ansprechpartner": "person_name",
+        "Telefon": "phone"
+      }
     }
   ]
 }

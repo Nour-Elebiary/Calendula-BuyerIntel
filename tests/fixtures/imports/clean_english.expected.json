@@ -12,7 +12,16 @@
         "City",
         "Booth"
       ],
-      "n_rows": 5
+      "n_rows": 5,
+      "expected_roles": {
+        "Name": "name",
+        "Website": "website",
+        "Email": "email",
+        "Phone": "phone",
+        "Country": "country",
+        "City": "city",
+        "Booth": "booth"
+      }
     }
   ]
 }

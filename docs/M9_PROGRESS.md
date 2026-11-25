@@ -6,9 +6,9 @@ Spec: `docs/04_M9_PIPELINE.md`. Read order at session start: `01_SPEC.md`, `02_W
 
 ## Current
 
-- Task: none in progress (M9.2.1 done and committed; see the Completed list).
-- Files touched in M9.2.1: `src/buyerintel/imports/__init__.py` (new package doc), `src/buyerintel/imports/reader.py` (new: SheetPart, detect_header, read_delimited/read_excel/read_file), `tests/test_imports_reader.py` (new, 24 tests), `tests/fixtures/imports/` (new: the ten s9.6 fixtures + `<name>.expected.json` goldens), plus this file and `docs/DECISIONS.md`.
-- Next exact step: start M9.2.2 (`imports/detect.py` + memo + masked LLM fallback; proof: golden tests at least 95 percent of columns correct).
+- Task: none in progress (M9.2.2 done and committed; see the Completed list).
+- Files touched in M9.2.2: `src/buyerintel/imports/detect.py` (new: ROLES, MappingProposal, memo_signature, detect_columns, load_memo/save_memo), `tests/test_imports_detect.py` (new, 28 tests), `tests/fixtures/imports/*.expected.json` (expected_roles added to the ten goldens), plus this file and `docs/DECISIONS.md`.
+- Next exact step: start M9.2.3 (`imports/rows.py`; proof: fixtures 7-9 produce expected rows, no company from a title/section/total row).
 
 ## Completed (task, date, proof)
 
@@ -428,7 +428,26 @@ M9.1 data model, queue, worker, intake core:
 
 M9.2 Door C (files):
 
-- [ ] **M9.2.2** `imports/detect.py`, memo, masked LLM fallback. Proof: golden tests at least 95 percent of columns correct.
+- [x] **M9.2.2** (2026-11-26) `imports/detect.py` (s9.3): the 20-role set with email/phone/social multi-assignable; header evidence from `config/intake.yaml: column_aliases` (exact 1.0 / all-tokens-contained 0.85 / `rapidfuzz.fuzz.token_set_ratio >= 88` 0.70, headers normalized lowercase + accents stripped + punctuation collapsed); value evidence from up to 200 sampled non-empty cells (first 100 + 100 evenly spaced) with the s9.3.2 thresholds (email 0.95, website 0.90, linkedin 0.95, social 0.90, profile_url 0.85, phone 0.90 with row-wise country-column region hints, country 0.90, booth 0.70, person_title 0.70, name 0.60); position bonus +0.15 name for the first text column with uniqueness > 0.9; combined `min(1, max(h,v) + 0.10*min(h,v) + p)`, greedy assignment at >= 0.60; memo (`column_mapping_memo`, signature = sha256 of sorted normalized headers) wins when every mapped role's raw value share still reaches 0.5, method `memo`; ONE masked LLM fallback call (schema `{'columns': {header: role-or-ignore}}`, task `bulk_extraction`, data_class `public`, values cut at 24 chars + digits->9 + email local->x) when no name was accepted or an unassigned column has two roles within 0.10, roles accepted only when in the set and not value-contradicted, method `llm`; confidence = mean of accepted name/website/country/email scores with a name score under 0.6 forcing 0; `to_storage()` emits the s9.3.9 shape `{column: {role, score, method}}` + `unmapped` + `warnings`. Goldens gained `expected_roles`. Acceptance: golden tests >= 95 percent of columns correct. Proof:
+
+  ```text
+  $ uv run pytest tests/test_imports_detect.py -q
+  ............................                                             [100%]
+  28 passed
+
+  $ uv run pytest --tb=no -q              # full suite; this console drops
+  EXIT=0                                  # pytest's summary line, so counts
+                                          # via --junitxml:
+  tests=691 failures=0 errors=0 skipped=0   (663 before + 28 new)
+
+  $ uv run ruff check src/buyerintel/imports/detect.py tests/test_imports_detect.py
+  All checks passed!
+  ```
+
+  Golden result: all 36 fixture columns across the ten s9.6 fixtures received the expected role (100 percent, not just 95).
+
+  Library verification (rule 2): `rapidfuzz.fuzz.token_set_ratio` probed ("detaljer"/"details" = 66.7 < 88 so no false profile_url header hit; "info" matches alias "more info" as a token-subset at 0.70 - observed, spec rule applied as written); `hashlib.sha256`/`unicodedata` NFKD (stdlib, standard usage); evidence reuses the intake normalizers exactly (`normalize_email`, `normalize_phone(value, country_hint)`, `normalize_country`, `normalize_website`'s host semantics) - no second normalizer written; the LLM seam is the house DI pattern (`llm=` parameter, `FakeLLM` as in `tests/test_score_matching.py`), `complete_json(prompt, *, schema, task, data_class)` verified against `llm/router.py:364`.
+
 - [ ] **M9.2.3** `imports/rows.py`. Proof: fixtures 7-9 produce expected rows, no company from a title/section/total row.
 - [ ] **M9.2.4** `IMPORT_FILE` job, `buyerintel import`, `--mapping`, `rows_done` bookkeeping. Proof: the 2.3 reproduction creates domain+country+email+person, queues `ENRICH_LIGHT`; second run changes nothing.
 

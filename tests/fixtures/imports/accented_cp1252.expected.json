@@ -8,7 +8,12 @@
         "City",
         "Products"
       ],
-      "n_rows": 3
+      "n_rows": 3,
+      "expected_roles": {
+        "Name": "name",
+        "City": "city",
+        "Products": "products"
+      }
     }
   ]
 }

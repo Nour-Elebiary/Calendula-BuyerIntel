@@ -10,7 +10,14 @@
         "Contact Phone",
         "Website"
       ],
-      "n_rows": 2
+      "n_rows": 2,
+      "expected_roles": {
+        "Company Name": "name",
+        "Country": "country",
+        "Contact Email": "email",
+        "Contact Phone": "phone",
+        "Website": "website"
+      }
     }
   ]
 }

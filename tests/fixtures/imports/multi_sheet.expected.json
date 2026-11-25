@@ -8,7 +8,12 @@
         "Country",
         "Email"
       ],
-      "n_rows": 3
+      "n_rows": 3,
+      "expected_roles": {
+        "Company": "name",
+        "Country": "country",
+        "Email": "email"
+      }
     }
   ]
 }
