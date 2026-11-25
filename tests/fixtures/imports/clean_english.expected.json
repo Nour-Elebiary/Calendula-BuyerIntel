@@ -1,0 +1,18 @@
+{
+  "expected_parts": [
+    {
+      "sheet": "Sheet",
+      "header_row": 1,
+      "header": [
+        "Name",
+        "Website",
+        "Email",
+        "Phone",
+        "Country",
+        "City",
+        "Booth"
+      ],
+      "n_rows": 5
+    }
+  ]
+}

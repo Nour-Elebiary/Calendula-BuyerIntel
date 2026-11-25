@@ -1,0 +1,23 @@
+{
+  "expected_parts": [
+    {
+      "sheet": "Profiles",
+      "header_row": 1,
+      "header": [
+        "Name",
+        "Country"
+      ],
+      "n_rows": 4
+    },
+    {
+      "sheet": "",
+      "header_row": 1,
+      "header": [
+        "Name",
+        "Profile URL"
+      ],
+      "n_rows": 3
+    }
+  ],
+  "hyperlink_rows": 4
+}

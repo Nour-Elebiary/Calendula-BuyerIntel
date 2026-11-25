@@ -1,0 +1,16 @@
+{
+  "expected_parts": [
+    {
+      "sheet": "Data",
+      "header_row": 1,
+      "header": [
+        "Company Name",
+        "Country",
+        "Contact Email",
+        "Contact Phone",
+        "Website"
+      ],
+      "n_rows": 2
+    }
+  ]
+}

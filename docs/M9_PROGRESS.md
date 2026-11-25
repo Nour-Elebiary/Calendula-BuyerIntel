@@ -6,9 +6,9 @@ Spec: `docs/04_M9_PIPELINE.md`. Read order at session start: `01_SPEC.md`, `02_W
 
 ## Current
 
-- Task: none in progress (M9.1.7 done and committed; see the Completed list).
-- Files touched in M9.1.7: `src/buyerintel/intake/normalize.py` (new), `src/buyerintel/intake/classify.py` (new), `src/buyerintel/intake/core.py` (new: IntakeRow, IntakeResult, intake_rows), `src/buyerintel/resolve/countries.py` (`country_to_iso2` added), `tests/test_intake.py` (new, 22 tests), plus this file and `docs/DECISIONS.md`.
-- Next exact step: start M9.2.1 (read 9.6; `imports/reader.py`: header detection, multi-sheet, hyperlinks + the ten fixtures of 9.6; proof: per-fixture test of sheet, header row, column count).
+- Task: none in progress (M9.2.1 done and committed; see the Completed list).
+- Files touched in M9.2.1: `src/buyerintel/imports/__init__.py` (new package doc), `src/buyerintel/imports/reader.py` (new: SheetPart, detect_header, read_delimited/read_excel/read_file), `tests/test_imports_reader.py` (new, 24 tests), `tests/fixtures/imports/` (new: the ten s9.6 fixtures + `<name>.expected.json` goldens), plus this file and `docs/DECISIONS.md`.
+- Next exact step: start M9.2.2 (`imports/detect.py` + memo + masked LLM fallback; proof: golden tests at least 95 percent of columns correct).
 
 ## Completed (task, date, proof)
 
@@ -405,11 +405,29 @@ M9.1 data model, queue, worker, intake core:
 
   Library verification (rule 2): email_validator 2.3.0 (`validate_email(v, check_deliverability=False).normalized`), phonenumbers 9.0.43 (`parse/format_number E164`, `is_valid_number`), IDNA encoding probed via `"müller.de".encode("idna")`; the existing title normalizer chain confirmed before use (`score/matching.py::normalize` + `enrich/people/seniority.py::classify_title`/`is_decision_maker`, exactly as s5.2.6 requires - no second normalizer written); `normalize_name("Bio Handels GesmbH")` probed to confirm GesmbH is NOT stripped, so the grey-zone pair really has distinct canonical names.
 
-- [ ] **M9.2.1** `imports/reader.py` (header detection, multi-sheet, hyperlinks) + the ten fixtures of 9.6. Proof: per-fixture test of sheet, header row, column count.
+- [x] **M9.2.1** (2026-11-26) `imports/reader.py` (s9.2): `SheetPart` (sheet/label/header_row/header/rows/notes/hyperlinks), the weighted header-row score (short 0.30 / text 0.25 / unique 0.15 / width 0.15 / data-below 0.15, best row wins at >= 0.6, first 30 non-empty rows considered), two-line header join (group row ABOVE the header, score >= 0.5, >= 2 non-empty cells with repeats/empties -> "Group Col" merged names, duplicates numbered Name_2), title rows above the header kept as `notes`, empty row/column trim, multi-sheet: every visible sheet with a detected header becomes `<file>#<sheet>`, hidden sheets and cover pages skipped, `.xls` rejected with a "Save the file as .xlsx" message, 100 MB / 500,000-row guards, hyperlink recovery (read-only openpyxl hides hyperlinks - probed - so sheets are reopened in normal mode; columns with a link in the first 20 rows contribute (row, column) -> target maps). The ten s9.6 fixtures under `tests/fixtures/imports/` with golden `*.expected.json` (fixture 7 has an xlsx variant with real hyperlinks and a csv variant with a Profile URL column). Acceptance: per-fixture test of sheet, header row, column count. Proof:
+
+  ```text
+  $ uv run pytest tests/test_imports_reader.py -q
+  ........................                                                 [100%]
+  24 passed in 0.85s
+
+  $ uv run pytest --tb=no -q              # full suite; this console drops pytest's
+  ...............                                                          [100%]
+  EXIT=0                                  # final summary line, so counts via --junitxml:
+  tests=663 failures=0 errors=0 skipped=0   (639 before + 24 new)
+
+  $ uv run ruff check src/buyerintel/imports/__init__.py \
+      src/buyerintel/imports/reader.py tests/test_imports_reader.py
+  All checks passed!
+  ```
+
+  Library verification (rule 2): openpyxl 3.1.5 - `ReadOnlyCell` has NO hyperlink attribute and `ws._hyperlinks` is absent in read-only mode (probed), `cell.hyperlink.target` works only in normal mode; `ReadOnlyWorksheet` has no `reset()` (AttributeError, found by the tests) but repeated `iter_rows` and re-entering a sheet after reading another sheet are safe (probed on the multi_sheet fixture); `.xls` is not readable with the installed libraries, hence the explicit rejection.
+
+  Note: `uv run ruff check .` reports 24 pre-existing E501 findings in `migrations/versions/0001_baseline.py` that exist on the clean HEAD tree (verified by stashing); the task gate is ruff on touched files, which is zero findings. Not fixed here (one task per commit).
 
 M9.2 Door C (files):
 
-- [ ] **M9.2.1** `imports/reader.py` (header detection, multi-sheet, hyperlinks) + the ten fixtures of 9.6. Proof: per-fixture test of sheet, header row, column count.
 - [ ] **M9.2.2** `imports/detect.py`, memo, masked LLM fallback. Proof: golden tests at least 95 percent of columns correct.
 - [ ] **M9.2.3** `imports/rows.py`. Proof: fixtures 7-9 produce expected rows, no company from a title/section/total row.
 - [ ] **M9.2.4** `IMPORT_FILE` job, `buyerintel import`, `--mapping`, `rows_done` bookkeeping. Proof: the 2.3 reproduction creates domain+country+email+person, queues `ENRICH_LIGHT`; second run changes nothing.

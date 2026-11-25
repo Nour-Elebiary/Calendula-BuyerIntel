@@ -1,0 +1,14 @@
+{
+  "expected_parts": [
+    {
+      "sheet": "Exhibitors",
+      "header_row": 1,
+      "header": [
+        "Company",
+        "Country",
+        "Email"
+      ],
+      "n_rows": 3
+    }
+  ]
+}

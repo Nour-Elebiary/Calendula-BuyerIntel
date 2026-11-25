@@ -1,0 +1,13 @@
+{
+  "expected_parts": [
+    {
+      "sheet": "",
+      "header_row": 1,
+      "header": [
+        "Name",
+        "Booth"
+      ],
+      "n_rows": 6
+    }
+  ]
+}

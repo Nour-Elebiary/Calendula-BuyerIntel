@@ -1,0 +1,16 @@
+{
+  "expected_parts": [
+    {
+      "sheet": "Exhibitors",
+      "header_row": 4,
+      "header": [
+        "Company",
+        "Country",
+        "Website",
+        "Email"
+      ],
+      "n_rows": 2
+    }
+  ],
+  "notes_contains": "Biofach 2026"
+}

@@ -1,0 +1,14 @@
+{
+  "expected_parts": [
+    {
+      "sheet": "",
+      "header_row": 1,
+      "header": [
+        "Name",
+        "City",
+        "Products"
+      ],
+      "n_rows": 3
+    }
+  ]
+}
