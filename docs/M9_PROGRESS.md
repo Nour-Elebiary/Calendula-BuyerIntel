@@ -6,9 +6,9 @@ Spec: `docs/04_M9_PIPELINE.md`. Read order at session start: `01_SPEC.md`, `02_W
 
 ## Current
 
-- Task: none in progress (M9.1.4 done and committed; see the Completed list).
-- Files touched in M9.1.4: `src/buyerintel/resolve/countries.py` (new, 128-entry alias table + `normalize_country`), `tests/test_countries.py` (new, 153 tests), plus this file and `docs/DECISIONS.md`.
-- Next exact step: start M9.1.5 (read 6.1-6.3 and 7.8; `pipeline/queue.py`: dedupe enqueue, priority claim, backoff, dead-letter, stale locks, two-thread single claim; proof: `uv run pytest tests/test_queue.py -q`).
+- Task: none in progress (M9.1.5 done and committed; see the Completed list).
+- Files touched in M9.1.5: `src/buyerintel/pipeline/__init__.py` (new package), `src/buyerintel/pipeline/queue.py` (new), `tests/test_queue.py` (new, 11 tests), plus this file and `docs/DECISIONS.md`.
+- Next exact step: start M9.1.6 (read 6.1-6.3; `pipeline/worker.py`, `pipeline/registry.py`, `buyerintel work`, `buyerintel pipeline-status`, heartbeat; proof: fake job type, 20 items, `work --once` until empty, all done, none twice).
 
 ## Completed (task, date, proof)
 
@@ -333,7 +333,26 @@ M9.1 data model, queue, worker, intake core:
 
   Library verification (rule 2): stdlib `unicodedata` probed before writing - `normalize("NFKD", ...)` + `combining()` folds "Côte d'Ivoire" -> "cote divoire", "TÜRKIYE" -> "turkiye", "U.S.A." -> "usa", "España" -> "espana", "Bosnia-Herzegovina" -> "bosnia herzegovina"; the positive table exercises each fold.
 
-- [ ] **M9.1.5** `pipeline/queue.py`: dedupe enqueue, priority claim, backoff, dead-letter, stale locks, two-thread single claim. Proof: `uv run pytest tests/test_queue.py -q`.
+- [x] **M9.1.5** (2026-11-24) `pipeline/queue.py`: `enqueue` (dedupe on (job_type, dedupe_key) via the `uq_work_active` partial unique index with savepoint rollback -> None on duplicate), `claim` (atomic single-statement claim, priority DESC then id ASC, skips `run_after` in the future, records lock + started_at + attempts), `complete` (done + result), `fail` (session rollback first, backoff `60 s * 4**(attempts-1)` to queued, dead-letter at max_attempts), `recover_stale_locks` (running rows with `locked_at` older than 30 min - or NULL - return to queued), `backoff_delay`. New package `buyerintel/pipeline/`. `tests/test_queue.py` (11 tests incl. a 2-thread race test). Acceptance: `uv run pytest tests/test_queue.py -q`. Proof:
+
+  ```text
+  $ uv run pytest tests/test_queue.py -q
+  ...........                                                            [100%]
+
+  $ uv run pytest tests/test_queue.py
+  11 passed, 115 warnings in 5.89s
+
+  $ uv run pytest
+  604 passed, 359 warnings in 261.16s (0:04:21)
+
+  $ uv run --with ruff ruff check src/buyerintel/pipeline/__init__.py \
+      src/buyerintel/pipeline/queue.py tests/test_queue.py
+  All checks passed!
+  ```
+
+  Library verification (rule 2, probes on the real `make_engine` setup - WAL, busy_timeout 30000, check_same_thread=False): (1) SQLAlchemy 2.1.8 REJECTS `isolation_level="IMMEDIATE"` for sqlite (valid: READ UNCOMMITTED, SERIALIZABLE, AUTOCOMMIT) - see the DECISIONS row for the substitution; (2) `session.begin_nested()` (SAVEPOINT) works - a duplicate insert raises IntegrityError and the outer transaction stays usable; (3) the atomic claim statement under 2 threads x 10 rows claimed every row exactly once with no errors.
+
+- [ ] **M9.1.6** `pipeline/worker.py`, `pipeline/registry.py`, `buyerintel work`, `buyerintel pipeline-status`, heartbeat. Proof: fake job type, 20 items, `work --once` until empty, all done, none twice.
 - [ ] **M9.1.6** `pipeline/worker.py`, `pipeline/registry.py`, `buyerintel work`, `buyerintel pipeline-status`, heartbeat. Proof: fake job type, 20 items, `work --once` until empty, all done, none twice.
 - [ ] **M9.1.7** `intake/core.py`, `intake/normalize.py`, `intake/classify.py` + the merge/idempotency/host/phone/grey-zone/expo/enqueue tests. Proof: `uv run pytest tests/test_intake.py -q`.
 
