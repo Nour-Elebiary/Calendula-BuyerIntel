@@ -6,9 +6,9 @@ Spec: `docs/04_M9_PIPELINE.md`. Read order at session start: `01_SPEC.md`, `02_W
 
 ## Current
 
-- Task: none in progress (M9.1.6 done and committed; see the Completed list).
-- Files touched in M9.1.6: `src/buyerintel/pipeline/worker.py` (new: JobOutcome, NextJob, run_worker, heartbeat), `src/buyerintel/pipeline/registry.py` (new: REGISTRY + register), `src/buyerintel/pipeline/queue.py` (`claim` gained the `--types` filter), `src/buyerintel/cli.py` (`work`, `pipeline-status`), `src/buyerintel/__main__.py` (new, `python -m buyerintel`), `tests/test_worker.py` (new, 13 tests), plus this file and `docs/DECISIONS.md`. The M9.1.5-fix situation is resolved: the full suite ran on the final committed code and the ~105 new DeprecationWarnings were eliminated (see the M9.1.5 entry, commit `2b243e4`).
-- Next exact step: start M9.1.7 (read 5.1-5.6; `intake/core.py`, `intake/normalize.py`, `intake/classify.py` + the merge/idempotency/host/phone/grey-zone/expo/enqueue tests; proof: `uv run pytest tests/test_intake.py -q`).
+- Task: none in progress (M9.1.7 done and committed; see the Completed list).
+- Files touched in M9.1.7: `src/buyerintel/intake/normalize.py` (new), `src/buyerintel/intake/classify.py` (new), `src/buyerintel/intake/core.py` (new: IntakeRow, IntakeResult, intake_rows), `src/buyerintel/resolve/countries.py` (`country_to_iso2` added), `tests/test_intake.py` (new, 22 tests), plus this file and `docs/DECISIONS.md`.
+- Next exact step: start M9.2.1 (read 9.6; `imports/reader.py`: header detection, multi-sheet, hyperlinks + the ten fixtures of 9.6; proof: per-fixture test of sheet, header row, column count).
 
 ## Completed (task, date, proof)
 
@@ -385,7 +385,27 @@ M9.1 data model, queue, worker, intake core:
 
   Post-commit verification (2026-11-25, `M9.1.6-fix`): the 617-passed full-suite run predated the 9 ruff `--fix` import reorderings that were committed afterwards. The full suite was re-run on the committed tree: 617 passed, 267 warnings - the reordering is behavior-neutral, no code change needed.
 
-- [ ] **M9.1.7** `intake/core.py`, `intake/normalize.py`, `intake/classify.py` + the merge/idempotency/host/phone/grey-zone/expo/enqueue tests. Proof: `uv run pytest tests/test_intake.py -q`.
+- [x] **M9.1.7** (2026-11-25) `intake/normalize.py` (s5.2 rules as pure functions: clean_name/is_rejected_name, normalize_website with IDNA + non_company_hosts, email_validator with free-mail detection, phonenumbers E.164 with ISO-2 region hint, country via normalize_country), `intake/classify.py` (classify_richness with the six s5.4 classes + compute_needs from the fixed vocabulary), `intake/core.py` (IntakeRow/IntakeResult per the s5.1 contract; `intake_rows` with the s5.3 match order - domain, registries, email domain, E.164 phone, name+country, fuzzy via load_keys/find_candidates/decide_pair - the s5.3 merge policy, source_record idempotency, expo/edition/appearance, first-job enqueue by richness, and pending company_stage rows for new companies), plus `countries.country_to_iso2`. The named test groups: merge, idempotency, host, phone, grey-zone, expo, enqueue (22 tests in `tests/test_intake.py`). Acceptance: `uv run pytest tests/test_intake.py -q`. Proof:
+
+  ```text
+  $ uv run pytest tests/test_intake.py -q
+  ......................                                                  [100%]
+
+  $ uv run pytest tests/test_intake.py
+  22 passed, 20 warnings in 13.63s
+
+  $ uv run pytest
+  639 passed, 287 warnings in 296.18s (0:04:56)
+
+  $ uv run --with ruff ruff check src/buyerintel/intake/normalize.py \
+      src/buyerintel/intake/classify.py src/buyerintel/intake/core.py \
+      src/buyerintel/resolve/countries.py tests/test_intake.py
+  All checks passed!
+  ```
+
+  Library verification (rule 2): email_validator 2.3.0 (`validate_email(v, check_deliverability=False).normalized`), phonenumbers 9.0.43 (`parse/format_number E164`, `is_valid_number`), IDNA encoding probed via `"müller.de".encode("idna")`; the existing title normalizer chain confirmed before use (`score/matching.py::normalize` + `enrich/people/seniority.py::classify_title`/`is_decision_maker`, exactly as s5.2.6 requires - no second normalizer written); `normalize_name("Bio Handels GesmbH")` probed to confirm GesmbH is NOT stripped, so the grey-zone pair really has distinct canonical names.
+
+- [ ] **M9.2.1** `imports/reader.py` (header detection, multi-sheet, hyperlinks) + the ten fixtures of 9.6. Proof: per-fixture test of sheet, header row, column count.
 
 M9.2 Door C (files):
 

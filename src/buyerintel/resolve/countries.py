@@ -197,3 +197,55 @@ def normalize_country(text: str | None) -> str | None:
     if not text:
         return None
     return _ALIASES.get(_key(text))
+
+
+# Canonical full name -> ISO-3166 alpha-2. NOT part of the alias lookup
+# (alpha-2 codes are refused as input on purpose); used as the phonenumbers
+# region hint when parsing phone numbers (s5.2 item 4).
+_ISO2: dict[str, str] = {
+    "Germany": "DE", "France": "FR", "Italy": "IT", "Spain": "ES",
+    "Portugal": "PT", "Netherlands": "NL", "Belgium": "BE", "Luxembourg": "LU",
+    "Austria": "AT", "Switzerland": "CH", "Ireland": "IE",
+    "United Kingdom": "GB", "Denmark": "DK", "Sweden": "SE", "Norway": "NO",
+    "Finland": "FI", "Iceland": "IS", "Poland": "PL", "Czechia": "CZ",
+    "Slovakia": "SK", "Hungary": "HU", "Romania": "RO", "Bulgaria": "BG",
+    "Greece": "GR", "Croatia": "HR", "Slovenia": "SI", "Serbia": "RS",
+    "Bosnia and Herzegovina": "BA", "North Macedonia": "MK",
+    "Montenegro": "ME", "Albania": "AL", "Estonia": "EE", "Latvia": "LV",
+    "Lithuania": "LT", "Belarus": "BY", "Ukraine": "UA", "Moldova": "MD",
+    "Malta": "MT", "Cyprus": "CY", "Russia": "RU", "Turkiye": "TR",
+    "Georgia": "GE", "Armenia": "AM", "Azerbaijan": "AZ",
+    "United States": "US", "Canada": "CA", "Mexico": "MX", "Brazil": "BR",
+    "Argentina": "AR", "Chile": "CL", "Peru": "PE", "Colombia": "CO",
+    "Ecuador": "EC", "Venezuela": "VE", "Uruguay": "UY", "Paraguay": "PY",
+    "Bolivia": "BO", "Dominican Republic": "DO", "Costa Rica": "CR",
+    "Panama": "PA", "Guatemala": "GT", "Honduras": "HN", "Nicaragua": "NI",
+    "El Salvador": "SV", "Cuba": "CU", "Jamaica": "JM",
+    "China": "CN", "Hong Kong": "HK", "Taiwan": "TW", "Japan": "JP",
+    "South Korea": "KR", "North Korea": "KP", "India": "IN",
+    "Pakistan": "PK", "Bangladesh": "BD", "Sri Lanka": "LK", "Nepal": "NP",
+    "Vietnam": "VN", "Thailand": "TH", "Indonesia": "ID", "Malaysia": "MY",
+    "Singapore": "SG", "Philippines": "PH", "Myanmar": "MM", "Cambodia": "KH",
+    "Laos": "LA", "United Arab Emirates": "AE", "Saudi Arabia": "SA",
+    "Qatar": "QA", "Kuwait": "KW", "Oman": "OM", "Bahrain": "BH",
+    "Jordan": "JO", "Lebanon": "LB", "Israel": "IL", "Syria": "SY",
+    "Iraq": "IQ", "Iran": "IR", "Afghanistan": "AF", "Kazakhstan": "KZ",
+    "Uzbekistan": "UZ", "Turkmenistan": "TM", "Kyrgyzstan": "KG",
+    "Tajikistan": "TJ", "Egypt": "EG", "Morocco": "MA", "Tunisia": "TN",
+    "Algeria": "DZ", "Libya": "LY", "South Africa": "ZA", "Nigeria": "NG",
+    "Ghana": "GH", "Kenya": "KE", "Ethiopia": "ET", "Tanzania": "TZ",
+    "Uganda": "UG", "Senegal": "SN", "Cote d'Ivoire": "CI",
+    "Cameroon": "CM", "Mozambique": "MZ", "Zimbabwe": "ZW", "Zambia": "ZM",
+    "Rwanda": "RW", "Australia": "AU", "New Zealand": "NZ",
+}
+
+
+def country_to_iso2(name: str | None) -> str | None:
+    """ISO-3166 alpha-2 for a canonical (or aliased) country name, or None."""
+    if not name:
+        return None
+    canonical = normalize_country(name) or name
+    return _ISO2_BY_KEY.get(_key(canonical))
+
+
+_ISO2_BY_KEY: dict[str, str] = {_key(name): code for name, code in _ISO2.items()}
