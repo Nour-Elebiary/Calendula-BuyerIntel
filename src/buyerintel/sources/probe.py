@@ -153,15 +153,16 @@ def _write_run(
 
 
 def _run_dry(
-    session: Session, url: str, html: str, *, render, cfg, ladder_config
+    session: Session, url: str, html: str, *, render, cfg, ladder_config,
+    recipe: dict | None = None,
 ) -> tuple[LadderReport, PageContext]:
     """The scenario ladder in dry-run mode (s7.3 step 4: no intake)."""
     ctx = PageContext(
         url=url, html=html, fetch=_ladder_fetch(session, ladder_config),
-        render=render)
+        render=render, recipe=recipe)
     report = run_ladder(
         ctx, min_rows=cfg.min_rows, max_pages=cfg.max_pages_probe,
-        max_scroll_rounds=cfg.max_scroll_rounds)
+        max_scroll_rounds=cfg.max_scroll_rounds, recipe=recipe)
     return report, ctx
 
 
@@ -171,13 +172,19 @@ def probe_source(
     *,
     render=None,
     ladder_config: dict | None = None,
+    sites_dir=None,
 ) -> ProbeReport:
     """SOURCE_PROBE (s7.3): fetch, classify, find the list page, dry-run
     the ladder, write the scrape_run and decide the status. Returns the
     report; `report.mine` tells the caller to enqueue MINE_SOURCE."""
+    from buyerintel.sources.recipes import load_recipe
+
     cfg = load_sources_config()
     started = utcnow()
     notes: list[str] = []
+    recipe, recipe_path = load_recipe(source, sites_dir=sites_dir)
+    if recipe is not None:
+        notes.append(f"recipe: {recipe_path.name}")
 
     html, rung, error_class, fetch_notes = _load_page(
         session, source.url, ladder_config=ladder_config, render=render)
@@ -192,7 +199,8 @@ def probe_source(
                 source.kind = classified
 
         report, _ctx = _run_dry(session, source.url, html, render=render,
-                                cfg=cfg, ladder_config=ladder_config)
+                                cfg=cfg, ladder_config=ladder_config,
+                                recipe=recipe)
         list_page, strategy = source.url, report.winner
 
         # s7.3 step 3: the start page is not a list - follow up to 3
@@ -209,7 +217,7 @@ def probe_source(
                     continue
                 cand_report, _ctx2 = _run_dry(
                     session, cand_url, cand_html, render=render, cfg=cfg,
-                    ladder_config=ladder_config)
+                    ladder_config=ladder_config, recipe=recipe)
                 report.attempts.extend(cand_report.attempts)
                 if len(cand_report.result.rows) > len(report.result.rows):
                     report = cand_report
@@ -253,13 +261,37 @@ def mine_source(
     year: int | None = None,
     render=None,
     ladder_config: dict | None = None,
+    sites_dir=None,
 ) -> dict:
     """MINE_SOURCE (s6.2): the scenario ladder for real, rows into
     intake (`door='A'`), a scrape_run, and the source bookkeeping.
-    `expo_id` (+ optional year) links an edition and creates appearances."""
+    `expo_id` (+ optional year) links an edition and creates appearances.
+
+    s7.5 learning: a successful ladder on a source WITHOUT a recipe writes
+    `config/sites/_learned/<host>.yaml` (winning scenario + parameters);
+    the next mine tries that scenario first; a learned run returning less
+    than half of `source.last_rows` deletes the file and falls back to the
+    full ladder."""
+    from urllib.parse import urlsplit
+
+    from buyerintel.sources.recipes import (
+        LEARNED_DIR_NAME,
+        delete_learned,
+        learned_path,
+        load_recipe,
+        write_learned,
+    )
+
     cfg = load_sources_config()
     started = utcnow()
     notes: list[str] = []
+    prev_last_rows = source.last_rows
+
+    recipe, recipe_path = load_recipe(source, sites_dir=sites_dir)
+    learned = (recipe_path is not None
+               and recipe_path.parent.name == LEARNED_DIR_NAME)
+    if recipe is not None:
+        notes.append(f"recipe: {recipe_path.name}")
 
     html, rung, error_class, fetch_notes = _load_page(
         session, source.url, ladder_config=ladder_config, render=render)
@@ -281,14 +313,39 @@ def mine_source(
     else:
         ctx = PageContext(
             url=source.url, html=html,
-            fetch=_ladder_fetch(session, ladder_config), render=render)
+            fetch=_ladder_fetch(session, ladder_config), render=render,
+            recipe=recipe)
         report = run_ladder(
             ctx, min_rows=cfg.min_rows, max_pages=cfg.max_pages_mine,
-            max_scroll_rounds=cfg.max_scroll_rounds)
+            max_scroll_rounds=cfg.max_scroll_rounds, recipe=recipe)
+        # s7.5 relearn: the learned scenario returned less than half of the
+        # last successful mine - delete the file, run the full ladder
+        if (learned and prev_last_rows
+                and (report.winner is None
+                     or len(report.result.rows) < prev_last_rows / 2)):
+            host = urlsplit(source.url or "").hostname or ""
+            delete_learned(host, sites_dir=sites_dir)
+            recipe = None
+            notes.append(
+                f"learned recipe dropped (under half of {prev_last_rows} "
+                "rows) - full ladder")
+            report = run_ladder(
+                ctx, min_rows=cfg.min_rows, max_pages=cfg.max_pages_mine,
+                max_scroll_rounds=cfg.max_scroll_rounds, recipe=None)
         if report.winner is not None:
             intake_result = intake_rows(
                 session, report.result.rows, source=_intake_label(source),
                 door="A", expo=(expo.name, year) if expo else None)
+            # s7.5 learning: a success on a source without a (hand) recipe
+            if getattr(source, "recipe", None) is None \
+                    and not learned_path(
+                        urlsplit(source.url or "").hostname or "",
+                        sites_dir=sites_dir).exists():
+                write_learned(
+                    urlsplit(source.url or "").hostname or "",
+                    report.winner, scroll_rounds=cfg.max_scroll_rounds,
+                    sites_dir=sites_dir)
+                notes.append(f"learned recipe written: {report.winner}")
         else:
             error_class = report.error_class or error_class or "parse_empty"
             notes.extend(report.result.notes)

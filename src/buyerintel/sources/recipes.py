@@ -1,0 +1,128 @@
+"""Site recipes (04_M9 s7.5, task M9.3.6).
+
+Hand recipes live in `config/sites/<host>.yaml` (host with dots replaced
+by underscores) and are data - adding one never needs a Python change.
+Learned recipes live in `config/sites/_learned/<host>.yaml` and are
+written by mine_source only (never edited by hand).
+
+Loading rules (s7.5): a hand recipe requires `host`, `verified_on` and
+`fixture`; a recipe without them is IGNORED (a note, never fatal). An
+explicit `source.recipe` stem wins over the learned file. The learned
+file requires `learned_on`.
+"""
+from __future__ import annotations
+
+import logging
+from datetime import date
+from pathlib import Path
+
+import yaml
+from pydantic import BaseModel, ConfigDict, ValidationError
+
+from buyerintel.config import CONFIG_DIR
+from buyerintel.timeutil import utcnow
+
+log = logging.getLogger(__name__)
+
+DEFAULT_SITES_DIR = CONFIG_DIR / "sites"
+LEARNED_DIR_NAME = "_learned"
+
+
+class SiteRecipe(BaseModel):
+    """One recipe file (s7.5 shape; unknown keys reject - fail loudly)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    host: str
+    kind: str | None = None
+    verified_on: date | None = None
+    learned_on: date | None = None
+    fixture: str | None = None
+    list_url: str | None = None
+    scenario: str | None = None        # learned files: the winning id
+    scenarios: list[str] = []
+    item_selector: str | None = None
+    fields: dict[str, str] = {}
+    pagination: dict | None = None
+    api: dict | None = None
+    detail: dict | None = None
+    notes: str | None = None
+    scroll_rounds: int | None = None
+
+
+def learned_path(host: str, sites_dir: Path | None = None) -> Path:
+    stem = (host or "").lower().replace(".", "_") or "unknown"
+    return ((sites_dir or DEFAULT_SITES_DIR) / LEARNED_DIR_NAME
+            / f"{stem}.yaml")
+
+
+def _load_file(path: Path) -> SiteRecipe | None:
+    """Parse + validate one recipe file; invalid means IGNORED (s7.5)."""
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        return SiteRecipe.model_validate(data)
+    except FileNotFoundError:
+        return None
+    except (ValidationError, yaml.YAMLError, OSError) as exc:
+        log.warning("recipe %s ignored: %s", path, exc)
+        return None
+
+
+def load_recipe(
+    source, sites_dir: Path | None = None
+) -> tuple[dict | None, Path | None]:
+    """The recipe for one source (s7.5): the explicit `source.recipe` stem
+    in config/sites/ first, else the learned file for the source's host.
+
+    Returns (recipe dict, path) or (None, None). Hand recipes must carry
+    `verified_on` AND `fixture`; learned files must carry `learned_on`;
+    anything else is ignored."""
+    from urllib.parse import urlsplit
+
+    explicit = getattr(source, "recipe", None)
+    if explicit:
+        path = (sites_dir or DEFAULT_SITES_DIR) / f"{explicit}.yaml"
+        recipe = _load_file(path)
+        if recipe is not None:
+            if recipe.verified_on is None or not recipe.fixture:
+                log.warning("recipe %s ignored: needs verified_on + fixture",
+                            path)
+            else:
+                return recipe.model_dump(), path
+    host = urlsplit(source.url or "").hostname or ""
+    path = learned_path(host, sites_dir)
+    recipe = _load_file(path)
+    if recipe is not None:
+        if recipe.learned_on is None:
+            log.warning("learned recipe %s ignored: no learned_on", path)
+            return None, None
+        return recipe.model_dump(), path
+    return None, None
+
+
+def write_learned(
+    host: str, scenario_id: str, *, scroll_rounds: int | None = None,
+    sites_dir: Path | None = None,
+) -> Path:
+    """Write the learned recipe (s7.5): ONLY the winning scenario id, its
+    parameters (the ladder's scroll rounds; pagination/API templates come
+    with L8's replay) and learned_on. Never edited by hand."""
+    data: dict = {"host": host, "scenario": scenario_id,
+                  "scenarios": [scenario_id]}
+    if scroll_rounds is not None:
+        data["scroll_rounds"] = scroll_rounds
+    data["learned_on"] = utcnow().date().isoformat()
+    path = learned_path(host, sites_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        yaml.safe_dump(data, sort_keys=False), encoding="utf-8", newline="\n")
+    return path
+
+
+def delete_learned(host: str, sites_dir: Path | None = None) -> bool:
+    """Delete the learned recipe (s7.5 relearn rule). True when it existed."""
+    path = learned_path(host, sites_dir)
+    if path.exists():
+        path.unlink()
+        return True
+    return False

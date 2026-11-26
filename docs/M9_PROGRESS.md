@@ -6,9 +6,9 @@ Spec: `docs/04_M9_PIPELINE.md`. Read order at session start: `01_SPEC.md`, `02_W
 
 ## Current
 
-- Task: none in progress (M9.3.5 done and committed; see the Completed list).
-- Files touched in M9.3.5: `src/buyerintel/sources/probe.py` (new: `probe_source`, `mine_source`, `_load_page` fetch-level error classes, `_classify_kind`, status transitions, `scrape_run` writing), `src/buyerintel/sources/scenarios.py` (`visible_text`/`is_js_shell`/`JS_SHELL_CHARS`+`JS_SHELL_SCRIPTS` public; `SCENARIOS` tuple; `LadderReport`; `run_ladder`), `src/buyerintel/pipeline/jobs/` (new package: `door_a.py` registers `SOURCE_PROBE` + `MINE_SOURCE`), `src/buyerintel/pipeline/worker.py` (imports the jobs package), `src/buyerintel/intake/core.py` (`_create_company` now stores `intake_door`), `tests/test_probe_mine.py` (new, 11 tests, local `http.server` fixture), plus this file and `docs/DECISIONS.md`.
-- Next exact step: start M9.3.6 (s7.5 recipe loader, `tests/test_recipes.py`, learned recipes written after a first successful mine and used first on the second; proof: a learned recipe is written after a first successful mine and used first on the second).
+- Task: none in progress (M9.3.6 done and committed; see the Completed list).
+- Files touched in M9.3.6: `src/buyerintel/sources/recipes.py` (new: `SiteRecipe` pydantic loader, `load_recipe` (explicit stem > learned file; invalid = ignored), `write_learned`/`delete_learned`), `src/buyerintel/sources/probe.py` (probe loads recipes for ordering; mine_source learns after a successful mine on a recipe-less source and applies the s7.5 relearn rule - under half of `last_rows` -> delete + full-ladder fallback in the same run), `src/buyerintel/sources/registry.py` (`upsert_source` gained the `recipe` kwarg), `tests/test_recipes.py` (new, 7 tests), plus this file and `docs/DECISIONS.md`. No hand recipes exist yet (written from saved fixtures as sites get verified).
+- Next exact step: start M9.3.7 (s7.6 `EXPO_REFRESH` job: dates/venue/list-URL extraction - fixtures for JSON-LD `Event` and plain-text dates - `next_check_at` rules, new-edition detection; proof: upcoming 7d, later 30d, past 90d, changed list URL enqueues `MINE_SOURCE`).
 
 ## Completed (task, date, proof)
 
@@ -598,8 +598,21 @@ M9.3 Door A (websites, sources, scenarios):
 
   Acceptance detail: `test_worker_runs_probe_then_mine_end_to_end` (SOURCE_PROBE enqueued -> worker -> MINE_SOURCE via next_jobs -> companies with `intake_door='A'`, two scrape_runs) and `test_mine_with_expo_creates_appearances` (MINE with the seeded BIOFACH expo_id + year 2026 -> >= 5 companies + >= 5 ExpoAppearances on one edition); `no_list` (empty page, dormant, no mine enqueued), `needs_js` (D3/shell.html with render=None; note carries `scrapling install`), `blocked` (403 route) all via the http.server thread with rungs 2+ disabled in the test ladder config.
 
-- [ ] **M9.3.6** Recipe loader, `tests/test_recipes.py`, learned recipes + relearn rule. Proof: learned recipe written after a first mine, used first on the second.
-- [ ] **M9.3.6** Recipe loader, `tests/test_recipes.py`, learned recipes + relearn rule. Proof: learned recipe written after a first mine, used first on the second.
+- [x] **M9.3.6** (2026-11-27) **`sources/recipes.py`** (new, s7.5): `SiteRecipe` pydantic loader (`extra="forbid"`, house style) covering the full s7.5 shape (host/kind/verified_on/fixture/list_url/scenarios/item_selector/fields/pagination/api/detail/notes + the learned keys `scenario`/`learned_on`/`scroll_rounds`); `load_recipe(source)` - the explicit `source.recipe` stem in `config/sites/` first, else the learned file `config/sites/_learned/<host>.yaml`; a hand recipe without `verified_on` or `fixture` is IGNORED (warning, never fatal); a learned file without `learned_on` is ignored; `write_learned(host, scenario_id, scroll_rounds=...)` writes ONLY the winning id (+ `scenarios: [id]`, `scroll_rounds`, `learned_on`) and `delete_learned(host)`. **Wiring**: both probe and mine load the recipe and pass it to `run_ladder` (order override, s7.4); **learning happens in `mine_source` only** - after a successful ladder on a source without a hand recipe, the learned file is written; the relearn rule: `prev_last_rows` captured before the mine, and a learned run returning less than half of it deletes the file and re-runs the FULL ladder in the same mine (the fallback result is the one used; a successful fallback writes a fresh learned file). `upsert_source` gained the `recipe` kwarg (fill-empty-on-collision) - the `Source.recipe` column existed since 0002 but was unreachable. Acceptance: a learned recipe is written after a first successful mine and used first on the second (proved with a spy on `probe.run_ladder`: first mine -> recipe None, second mine -> `{'scenarios': ['L1']}`). Proof:
+
+  ```text
+  $ uv run pytest tests/test_recipes.py -q --junitxml=...
+  7 passed, 0 failed
+  $ uv run pytest tests/test_recipes.py tests/test_probe_mine.py tests/test_scenarios.py tests/test_sources_registry.py --junitxml=...
+  tests=73 failures=0 errors=0
+  $ uv run ruff check src/buyerintel/sources/recipes.py src/buyerintel/sources/probe.py src/buyerintel/sources/registry.py tests/test_recipes.py
+  All checks passed!
+  $ uv run pytest --tb=short -q --junitxml=...   # full suite, AFTER the last ruff pass
+  EXIT=0
+  tests=801 failures=0 errors=0 skipped=0    (794 before + 7 new)
+  ```
+
+  Test details: the relearn test swaps the served page (mutable http.server routes) AND clears `search_cache` (the ladder caches 7 days, so a changed page needs a cache bust); the kept test proves the learned file survives when rows hold (6 >= 6/2); the hand-recipe test proves missing `verified_on`/`fixture` is ignored; `test_every_recipe_runs_on_its_fixture_with_five_named_rows` loops the REAL `config/sites/*.yaml` (none exist yet - vacuous until the first recipe; the machinery is proven by the tmp-dir tests).
 - [ ] **M9.3.7** `EXPO_REFRESH` (dates, venue, list URL, `next_check_at`, new edition). Proof: upcoming 7d, later 30d, past 90d; changed list URL enqueues `MINE_SOURCE`.
 - [ ] **M9.3.8** `PROFILE_FOLLOW` and `URL_CLASSIFY` jobs. Proof: profile-only row becomes a company with website and email from a fixture profile page.
 

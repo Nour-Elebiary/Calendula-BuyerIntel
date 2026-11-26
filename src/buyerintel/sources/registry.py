@@ -59,14 +59,15 @@ def upsert_source(
     kind: str | None = None,
     name: str | None = None,
     country: str | None = None,
+    recipe: str | None = None,
     discovered_via: str = "manual",
 ) -> Source:
     """Upsert one registry row by normalized URL (s7.2) and return it.
 
     The second call for the same URL returns the existing row; only EMPTY
-    fields (kind/name/country) are filled from the new values, and the
-    first `discovered_via`/`discovered_at` stay (a source keeps the story
-    of how it was first found).
+    fields (kind/name/country/recipe) are filled from the new values, and
+    the first `discovered_via`/`discovered_at` stay (a source keeps the
+    story of how it was first found). `recipe` is a config/sites/ stem.
     """
     if kind is not None and kind not in KINDS:
         raise ValueError(f"unknown source kind: {kind!r} (one of {KINDS})")
@@ -82,6 +83,8 @@ def upsert_source(
             existing.name = name.strip()
         if not (existing.country or "").strip() and (country or "").strip():
             existing.country = country.strip()
+        if not (existing.recipe or "").strip() and (recipe or "").strip():
+            existing.recipe = recipe.strip()
         session.flush()
         return existing
     row = Source(
@@ -90,6 +93,7 @@ def upsert_source(
         url=normalized,
         host=host,
         country=country,
+        recipe=(recipe or "").strip() or None,
         status="new",
         discovered_via=discovered_via,
         discovered_at=utcnow(),
