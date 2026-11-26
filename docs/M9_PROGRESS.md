@@ -6,9 +6,9 @@ Spec: `docs/04_M9_PIPELINE.md`. Read order at session start: `01_SPEC.md`, `02_W
 
 ## Current
 
-- Task: none in progress (M9.2.4 done and committed; see the Completed list).
-- Files touched in M9.2.4: `src/buyerintel/imports/batch.py` (new: safe_name, create_batch, prepare_import, run_import_batch, the registered IMPORT_FILE handler), `src/buyerintel/cli.py` (new `buyerintel import` command + `_echo_preview`; `work` imports the batch module so a worker processes queued IMPORT_FILE jobs), `src/buyerintel/imports/rows.py` (`_mapping_columns` also accepts the nested stored shape), `tests/test_imports_batch.py` (new, 15 tests), `tests/fixtures/imports/messy_headers.csv` (new, the 2.3 reproduction), plus this file and `docs/DECISIONS.md`.
-- Next exact step: M9.2 ends with M9.2.4; start M9.3.1 (`sources/scenarios.py` interface and `PageContext`; wrap existing `exhibitors/auto.py` as L2, L4, L5, L8, L12 unchanged; proof: `uv run pytest tests/test_exhibitors_auto.py -q` still passes).
+- Task: none in progress (M9.3.1 done and committed; see the Completed list).
+- Files touched in M9.3.1: `src/buyerintel/sources/scenarios.py` (new: RenderResult, ScenarioResult, PageContext, Scenario protocol, L2/L4/L5/L8/L12 wrappers, _extract_all/_collect helpers), `tests/test_scenarios.py` (new, 20 tests), plus this file and `docs/DECISIONS.md`.
+- Next exact step: start M9.3.2 (new scenarios L1, L3, L6, L7, L9, L10, L11, L13 and detail scenarios D1-D3; fixtures under `tests/fixtures/sites/<scenario>/`; entry in `config/scenario_status.yaml`; proof: `uv run pytest tests/test_scenarios.py -q`).
 
 ## Completed (task, date, proof)
 
@@ -508,7 +508,27 @@ M9.2 Door C (files):
 
 M9.3 Door A (websites, sources, scenarios):
 
-- [ ] **M9.3.1** `sources/scenarios.py` interface and `PageContext`; wrap existing `exhibitors/auto.py` as L2, L4, L5, L8, L12 unchanged. Proof: `uv run pytest tests/test_exhibitors_auto.py -q` still passes.
+- [x] **M9.3.1** (2026-11-26) `sources/scenarios.py`: `RenderResult(html, json_payloads, final_url)` (s7.8 shape, needed by `PageContext.render`'s signature), `ScenarioResult` (ok/rows/pages/notes/error_class/http_status, s7.4), `PageContext` (url/html/lazy scrapling `Selector`/fetch/render/recipe/seen, s7.4), the `@runtime_checkable Scenario` protocol (id, applies, run), and the five wrappers around the EXISTING `exhibitors/auto.py` functions unchanged: L2 (`exhibitors_from_cards`; applies = `find_similar` on card candidates yields >= 8 similar elements each with a link or heading), L4 (`exhibitors_from_json`; applies = `detect_embeds` next_data/nuxt/ldjson), L5 (the params strategy of `extract_with_ladder` reusing `param_variants`; rows only claimed when a parameter page ADDS new names), L8 (`exhibitors_from_payload_json` over `RenderResult.json_payloads`; applies = JavaScript shell: visible text < 500 chars with >= 3 scripts; without a browser it reports `needs_js`), L12 (`detect_embeds`; runs the inner extraction on the embed src and reports the embed host in `notes`). Dict rows convert to `IntakeRow` (name/website/country/city, the rest verbatim in extra, `source_url` = the row's page) de-duplicated on `ctx.seen`. Acceptance: `uv run pytest tests/test_exhibitors_auto.py -q` still passes unchanged. Proof:
+
+  ```text
+  $ uv run pytest tests/test_exhibitors_auto.py -q
+  26 passed, 0 failed (junitxml: tests=26 failures=0 errors=0)
+
+  $ uv run pytest tests/test_scenarios.py -q
+  ....................                                                    [100%]
+  20 passed
+
+  $ uv run pytest --tb=no -q              # full suite; this console drops
+  EXIT=0                                  # pytest's summary line, so counts
+                                          # via --junitxml:
+  tests=743 failures=0 errors=0 skipped=0   (723 before + 20 new)
+
+  $ uv run ruff check src/buyerintel/sources/scenarios.py tests/test_scenarios.py
+  All checks passed!
+  ```
+
+  Library verification (rule 2): scrapling `Selector.find_similar(similarity_threshold=0.2, ignore_attributes=('href','src'), match_text=False)` probed - it returns the sibling cards EXCLUDING the element itself (9 for a 10-card grid), so the s7.4 "8 or more similar elements" check is `len(similar) >= 8` over the returned siblings; `Selector.css`/`attrib`/`text` confirmed on 3.1.5-era scrapling; no other new library calls.
+
 - [ ] **M9.3.2** Scenarios L1, L3, L6, L7, L9, L10, L11, L13 and D1-D3, each with a fixture and `config/scenario_status.yaml`. Proof: `uv run pytest tests/test_scenarios.py -q`.
 - [ ] **M9.3.3** `PageContext.render` + browser rung + scroll/click loops; `FetchLadder.fetch(min_visible_chars=...)` JS-shell escalation. Proof: stub `page_action` test stops the scroll loop after 2 stable rounds; 200-shell test gets `needs_js`.
 - [ ] **M9.3.4** `sources/registry.py::upsert_source`, `sources-add`, `sources-list`, `sources-seed` (expo rows from `config/expo_maps` stems). Proof: same URL twice (tracking query, different case) creates one row.
