@@ -49,9 +49,11 @@ class RowResult:
 
 
 def _mapping_columns(mapping) -> tuple[dict[str, dict], list[str]]:
-    """Accept a MappingProposal or its to_storage() dict."""
+    """Accept a MappingProposal or a stored mapping dict (flat or nested)."""
     if hasattr(mapping, "columns"):
         return dict(mapping.columns), list(mapping.unmapped)
+    if isinstance(mapping.get("columns"), dict):
+        return dict(mapping["columns"]), list(mapping.get("unmapped") or [])
     columns = {
         k: v
         for k, v in mapping.items()

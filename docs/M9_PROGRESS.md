@@ -6,9 +6,9 @@ Spec: `docs/04_M9_PIPELINE.md`. Read order at session start: `01_SPEC.md`, `02_W
 
 ## Current
 
-- Task: none in progress (M9.2.3 done and committed; see the Completed list).
-- Files touched in M9.2.3: `src/buyerintel/imports/rows.py` (new: RowResult, rows_from_part with the s9.4 rules), `tests/test_imports_rows.py` (new, 17 tests), `tests/fixtures/imports/{profile_links,mixed_contact,hall_sections}.expected.json` (expected_intake added), plus this file and `docs/DECISIONS.md`.
-- Next exact step: start M9.2.4 (`IMPORT_FILE` job, `buyerintel import`, `--mapping`, `rows_done` bookkeeping; proof: the 2.3 reproduction creates domain+country+email+person, queues `ENRICH_LIGHT`; second run changes nothing).
+- Task: none in progress (M9.2.4 done and committed; see the Completed list).
+- Files touched in M9.2.4: `src/buyerintel/imports/batch.py` (new: safe_name, create_batch, prepare_import, run_import_batch, the registered IMPORT_FILE handler), `src/buyerintel/cli.py` (new `buyerintel import` command + `_echo_preview`; `work` imports the batch module so a worker processes queued IMPORT_FILE jobs), `src/buyerintel/imports/rows.py` (`_mapping_columns` also accepts the nested stored shape), `tests/test_imports_batch.py` (new, 15 tests), `tests/fixtures/imports/messy_headers.csv` (new, the 2.3 reproduction), plus this file and `docs/DECISIONS.md`.
+- Next exact step: M9.2 ends with M9.2.4; start M9.3.1 (`sources/scenarios.py` interface and `PageContext`; wrap existing `exhibitors/auto.py` as L2, L4, L5, L8, L12 unchanged; proof: `uv run pytest tests/test_exhibitors_auto.py -q` still passes).
 
 ## Completed (task, date, proof)
 
@@ -470,7 +470,41 @@ M9.2 Door C (files):
 
   Library verification (rule 2): no new third-party calls - `re` (stdlib), plus the already-verified intake normalizers (`normalize_email`, `normalize_phone`, `normalize_country` from M9.1.4/M9.1.7) and detect's own `_is_url`/`_HOSTISH_RE` (exercised by the M9.2.2 tests); every rule is covered by a named test including the golden-driven fixtures 7-9.
 
-- [ ] **M9.2.4** `IMPORT_FILE` job, `buyerintel import`, `--mapping`, `rows_done` bookkeeping. Proof: the 2.3 reproduction creates domain+country+email+person, queues `ENRICH_LIGHT`; second run changes nothing.
+- [x] **M9.2.4** (2026-11-26) `imports/batch.py` + the CLI (s9.1, s9.5, task M9.2.4): `create_batch` stages the file to `data/imports/<sha256-prefix>_<safe-name>` (base name only, `.`, `..` and empty rejected; same sha reuses the copy) and creates the `import_batch` row with status `parsed`; `prepare_import` reads + detects (9.2/9.3, optional `--sheet` filter) and stores `{"parts": [{sheet, header_row, label, mapping: {columns, unmapped, warnings, confidence}}]}` on the batch; `run_import_batch` converts rows (9.4) and calls `intake_rows` in chunks of 500 with a commit per chunk, updating `rows_done`/counts/`richness_counts` per chunk, resuming from `rows_done` on re-run, finishing with status `done`/`failed` and `error_rows` (conversion + intake errors, first 50); the `@register("IMPORT_FILE")` handler runs the batch from `entity_id` (payload `{}` per s6.2; missing batch raises ValueError -> dead-letter). CLI `buyerintel import FILE`: `--yes`, `--dry-run` (parse + report only), `--sheet`, `--label`, `--expo/--year`, `--no-enqueue`, and `--mapping FILE.yaml` which calls the old `connectors/importer.py::import_workbook` path unchanged; without `--yes` it auto-confirms when every part's confidence >= `import.auto_confirm_threshold` (0.85) and a name column was found, else prints the preview. Acceptance: the 2.3 reproduction. Proof:
+
+  ```text
+  $ uv run buyerintel import tests/fixtures/imports/messy_headers.csv --yes
+      (BUYERINTEL_DB_URL pointed at a temp database so the owner's real
+       data/buyerintel.db stays untouched; detection lines shown)
+    Company -> name (1.00, evidence)
+    Website URL -> website (0.99, evidence)
+    Country/Region -> country (1.00, evidence)
+    E-mail -> email (1.00, evidence)
+    Contact Person -> person_name (1.00, evidence)
+    Booth -> booth (1.00, evidence)
+    confidence 1.00
+  rows=3 created=3 merged=0 skipped=0 errors=0 enqueued=3
+
+  $ uv run buyerintel import tests/fixtures/imports/messy_headers.csv --yes   # second run
+  rows=3 created=0 merged=0 skipped=3 errors=0 enqueued=0
+
+  $ uv run pytest tests/test_imports_batch.py --junitxml=...
+  tests=15 failures=0 errors=0            (3 companies, domain+country+email
+                                           contact, 1 person, 3 ENRICH_LIGHT;
+                                           twice-changes-nothing; chunk
+                                           resume keeps earlier chunks)
+
+  $ uv run pytest --tb=no -q              # full suite; this console drops
+  EXIT=0                                  # pytest's summary line, so counts
+                                          # via --junitxml:
+  tests=723 failures=0 errors=0 skipped=0   (708 before + 15 new)
+
+  $ uv run ruff check src/buyerintel/imports/batch.py src/buyerintel/imports/rows.py \
+      src/buyerintel/cli.py tests/test_imports_batch.py
+  All checks passed!
+  ```
+
+  Library verification (rule 2): no new third-party calls - `hashlib`/`shutil`/`pathlib` (stdlib), Typer options in the documented parameter-default style (B008 exemption from M9.0.6), `CliRunner` env pattern from `tests/test_cli_smoke.py` (BUYERINTEL_DB_URL + db_engine cache reset); `intake_rows` confirmed flush-only (core.py:469) so the batch commits per chunk itself.
 
 M9.3 Door A (websites, sources, scenarios):
 

@@ -2,6 +2,7 @@
 
 Commands are small, testable wrappers around library functions.
 """
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -494,8 +495,9 @@ def backup() -> None:
 def work(
     once: bool = typer.Option(False, "--once", help="Drain the queue once, then exit."),
     max_jobs: int = typer.Option(None, "--max-jobs", help="Stop after N jobs."),
-    max_idle: int = typer.Option(None, "--max-idle",
-                                 help="Exit after SECONDS without claimable work."),
+    max_idle: int = typer.Option(
+        None, "--max-idle", help="Exit after SECONDS without claimable work."
+    ),
     types: str = typer.Option(None, "--types", help="Comma-separated job types."),
     concurrency: int = typer.Option(1, "--concurrency", help="Worker threads."),
 ) -> None:
@@ -503,6 +505,7 @@ def work(
 
     Without --once the worker polls every 2 seconds until stopped.
     """
+    import buyerintel.imports.batch  # noqa: F401 - registers IMPORT_FILE
     from buyerintel.config import load_settings
     from buyerintel.db.engine import get_engine, get_session, init_db
     from buyerintel.pipeline.worker import default_worker_id, run_worker
@@ -522,6 +525,96 @@ def work(
         f"worker finished: processed={stats['processed']} done={stats['done']} "
         f"retried={stats['retried']} dead={stats['dead']}"
     )
+
+
+@app.command("import")
+def import_file(
+    file: Path = typer.Argument(
+        ..., exists=True, readable=True, help="csv, tsv, txt, xlsx or xlsm file"
+    ),
+    yes: bool = typer.Option(False, "--yes", help="Skip the confirmation step."),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Parse and report only; import nothing."),
+    sheet: str | None = typer.Option(None, "--sheet", help="Only process this sheet (xlsx)."),
+    label: str | None = typer.Option(None, "--label", help="A label for the batch."),
+    expo_name: str | None = typer.Option(None, "--expo", help="Register rows under this expo."),
+    expo_year: int | None = typer.Option(None, "--year", help="Expo edition year."),
+    mapping: Path | None = typer.Option(
+        None, "--mapping", help="Legacy YAML mapping: use the M0 importer path unchanged."
+    ),
+    no_enqueue: bool = typer.Option(False, "--no-enqueue", help="Import without queueing jobs."),
+) -> None:
+    """Import a user-chosen file through Door C (04_M9 s9.1, task M9.2.4)."""
+    from buyerintel.config import load_settings
+    from buyerintel.db.audit import install_audit
+    from buyerintel.db.engine import get_engine, get_session, init_db
+
+    settings = load_settings()
+    init_db(get_engine(settings.db_url))
+    session = get_session(settings.db_url)
+    install_audit(type(session))
+    session.info["audit_source"] = "import"
+    try:
+        if mapping is not None:
+            from buyerintel.connectors.importer import import_workbook
+
+            stats = import_workbook(
+                session, file, mapping, expo_name=expo_name, expo_year=expo_year
+            )
+            session.commit()
+            typer.echo(stats.summary())
+            return
+        from buyerintel.imports.batch import prepare_import, run_import_batch
+        from buyerintel.intake.config import load_intake_config
+
+        config = load_intake_config()
+        prep = prepare_import(session, file, label=label, sheet=sheet, config=config)
+        _echo_preview(prep)
+        if dry_run:
+            session.commit()  # keep the parsed batch bookkeeping
+            typer.echo("dry run: nothing imported")
+            return
+        confirmed = yes or (
+            prep.confidence >= config.import_config.auto_confirm_threshold and prep.has_name
+        )
+        if not confirmed:
+            session.commit()
+            typer.echo(
+                f"confidence {prep.confidence:.2f} is below the auto-confirm "
+                "threshold or no name column was found; check the preview "
+                "above and re-run with --yes to import anyway"
+            )
+            return
+        expo = (expo_name, expo_year) if expo_name else None
+        result = run_import_batch(
+            session, prep.batch, expo=expo, config=config, enqueue=not no_enqueue
+        )
+        typer.echo(
+            f"rows={result['rows']} created={result['created']} "
+            f"merged={result['merged']} skipped={result['skipped']} "
+            f"errors={result['errors']} enqueued={result['enqueued']}"
+        )
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
+
+
+def _echo_preview(prep) -> None:
+    """The s9.5-style preview: per-part mapping, roles and confidence."""
+    from buyerintel.cli import typer
+
+    for part, proposal in zip(prep.parts, prep.proposals, strict=False):
+        typer.echo(f"{part.label}: header row {part.header_row}, {len(part.rows)} rows")
+        for header in part.header:
+            entry = proposal.columns.get(header)
+            if entry is not None:
+                typer.echo(
+                    f"  {header} -> {entry['role']} ({entry['score']:.2f}, {entry['method']})"
+                )
+            else:
+                typer.echo(f"  {header} -> unmapped")
+        typer.echo(f"  confidence {proposal.confidence:.2f}")
 
 
 @app.command("pipeline-status")
@@ -626,9 +719,17 @@ def jobs_import(
 
     with open(file, encoding="utf-8-sig") as fh:
         rows = list(csv.DictReader(fh))
-    specs = [{"id": r["id"], "cron": r.get("cron"), "task": r.get("task"),
-              "enabled": str(r.get("enabled", "true")).lower() != "false",
-              "retries": int(r.get("retries") or 0)} for r in rows if r.get("id")]
+    specs = [
+        {
+            "id": r["id"],
+            "cron": r.get("cron"),
+            "task": r.get("task"),
+            "enabled": str(r.get("enabled", "true")).lower() != "false",
+            "retries": int(r.get("retries") or 0),
+        }
+        for r in rows
+        if r.get("id")
+    ]
     s = load_settings()
     init_db(get_engine(s.db_url))
     session = get_session(s.db_url)
@@ -665,8 +766,7 @@ def run(job_id: str = typer.Argument(..., help="Job id from config/schedules.yam
             raise typer.Exit(1)
         job_run = runner.run_job(session, job)
         session.commit()
-        typer.echo(f"{job_id}: {job_run.status}"
-                   + (f" - {job_run.error}" if job_run.error else ""))
+        typer.echo(f"{job_id}: {job_run.status}" + (f" - {job_run.error}" if job_run.error else ""))
         if job_run.status == "error":
             raise typer.Exit(1)
     finally:
@@ -725,10 +825,17 @@ def serve(host: str = typer.Option("127.0.0.1"), port: int = typer.Option(8501))
 
     app_path = Path(__file__).parent / "ui" / "app.py"
     cmd = [
-        sys.executable, "-m", "streamlit", "run", str(app_path),
-        "--server.address", host,
-        "--server.port", str(port),
-        "--server.headless", "true",
+        sys.executable,
+        "-m",
+        "streamlit",
+        "run",
+        str(app_path),
+        "--server.address",
+        host,
+        "--server.port",
+        str(port),
+        "--server.headless",
+        "true",
     ]
     typer.echo(f"UI starting on http://{host}:{port} (Ctrl+C to stop)")
     raise typer.Exit(subprocess.call(cmd))
@@ -765,14 +872,18 @@ def score_run(
         else:
             from buyerintel.score.scoring import pending_companies
 
-            companies = pending_companies(session, limit=limit,
-                                          tiers=[tier] if tier is not None else None)
+            companies = pending_companies(
+                session, limit=limit, tiers=[tier] if tier is not None else None
+            )
             if rescore:
                 query = _select(Company)
                 if tier is not None:
                     query = query.where(Company.tier == tier)
-                companies = list(session.scalars(query).all())[:limit] if limit else \
-                    list(session.scalars(query).all())
+                companies = (
+                    list(session.scalars(query).all())[:limit]
+                    if limit
+                    else list(session.scalars(query).all())
+                )
         counts: dict[str, int] = {}
         for company in companies:
             result = score_rules.run_rule_chain(session, company, ctx)
@@ -783,9 +894,11 @@ def score_run(
         for state, count in sorted(counts.items()):
             typer.echo(f"  {state}: {count}")
         for company in companies[:20]:
-            typer.echo(f"  #{company.id} {company.canonical_name}: "
-                       f"tier={company.tier} score={company.score} state={company.state}"
-                       f"({company.state_reason})")
+            typer.echo(
+                f"  #{company.id} {company.canonical_name}: "
+                f"tier={company.tier} score={company.score} state={company.state}"
+                f"({company.state_reason})"
+            )
     except Exception:
         session.rollback()
         raise
@@ -810,15 +923,16 @@ def score_show(company_id: int = typer.Argument(..., help="Company id")) -> None
             typer.echo(f"no company {company_id}")
             raise typer.Exit(1)
         run = session.scalar(
-            _select(ScoreRun).where(ScoreRun.company_id == company_id)
-            .order_by(ScoreRun.id.desc())
+            _select(ScoreRun).where(ScoreRun.company_id == company_id).order_by(ScoreRun.id.desc())
         )
         if run is None:
             typer.echo(f"company {company_id} has no score run")
             raise typer.Exit(1)
         components = (run.components or {}).get("components", {})
-        typer.echo(f"{company.canonical_name}: total={run.total} tier={run.tier} "
-                   f"weights=v{run.weights_version} state={company.state}({company.state_reason})")
+        typer.echo(
+            f"{company.canonical_name}: total={run.total} tier={run.tier} "
+            f"weights=v{run.weights_version} state={company.state}({company.state_reason})"
+        )
         for name, points in components.items():
             typer.echo(f"  {name}: {points}")
         detail = (run.components or {}).get("detail", {})
@@ -853,8 +967,9 @@ def score_tune() -> None:
 @app.command("people-list")
 def people_list(
     company_id: int | None = typer.Option(None, help="Only this company"),
-    decision_makers_only: bool = typer.Option(False, "--decision-makers",
-                                              help="Only decision-makers"),
+    decision_makers_only: bool = typer.Option(
+        False, "--decision-makers", help="Only decision-makers"
+    ),
 ) -> None:
     """List people with seniority, decision-maker flag and contacts (M6)."""
     from sqlalchemy import select as _select
@@ -878,8 +993,9 @@ def people_list(
         companies = {c.id: c.canonical_name for c in session.scalars(_select(Company)).all()}
         for person in people:
             contacts = session.scalars(
-                _select(ContactPoint).where(ContactPoint.owner_type == "person",
-                                            ContactPoint.owner_id == person.id)
+                _select(ContactPoint).where(
+                    ContactPoint.owner_type == "person", ContactPoint.owner_id == person.id
+                )
             ).all()
             contact_text = "; ".join(f"{c.kind}:{c.value}" for c in contacts) or "-"
             typer.echo(
@@ -907,14 +1023,17 @@ def paid_gate_status() -> None:
         gate = PaidToolGate(session)
         used = credits_used_this_month(session)
         budget = float(gate.gate_cfg.get("monthly_credit_budget", 10.0))
-        typer.echo(f"enabled={gate.gate_cfg.get('enabled', False)} "
-                   f"min_score={gate.gate_cfg.get('min_score')} "
-                   f"credits={used}/{budget} budget_left={gate.budget_left():g}")
+        typer.echo(
+            f"enabled={gate.gate_cfg.get('enabled', False)} "
+            f"min_score={gate.gate_cfg.get('min_score')} "
+            f"credits={used}/{budget} budget_left={gate.budget_left():g}"
+        )
         for company in session.scalars(_select(Company)).all():
             eligible, reason = gate.eligibility(company)
             if eligible:
-                typer.echo(f"  ELIGIBLE #{company.id} {company.canonical_name} "
-                           f"(score={company.score})")
+                typer.echo(
+                    f"  ELIGIBLE #{company.id} {company.canonical_name} (score={company.score})"
+                )
     finally:
         session.close()
 
@@ -1029,9 +1148,15 @@ def outreach_log(
 
     session = _open_session()
     try:
-        event = log_outreach(session, company_id=company_id, channel=channel,
-                             direction=direction, outcome=outcome,
-                             subject=subject, notes=notes)
+        event = log_outreach(
+            session,
+            company_id=company_id,
+            channel=channel,
+            direction=direction,
+            outcome=outcome,
+            subject=subject,
+            notes=notes,
+        )
         session.commit()
         typer.echo(f"logged #{event.id} {direction} {channel} for company {company_id}")
     finally:
@@ -1051,16 +1176,18 @@ def outreach_next(
         rows = next_actions(session, tiers=[tier] if tier else None, limit=limit)
         for row in rows:
             channel = f" via {row['channel']}" if row.get("channel") else ""
-            typer.echo(f"#{row['company_id']} {row['name']}: "
-                       f"{row['action']}{channel} ({row['reason']})")
+            typer.echo(
+                f"#{row['company_id']} {row['name']}: {row['action']}{channel} ({row['reason']})"
+            )
     finally:
         session.close()
 
 
 @app.command("outreach-list")
 def outreach_list(
-    never_contacted: bool = typer.Option(False, "--never-contacted",
-                                         help="Companies never contacted"),
+    never_contacted: bool = typer.Option(
+        False, "--never-contacted", help="Companies never contacted"
+    ),
     company_id: int | None = typer.Option(None, help="History for one company"),
 ) -> None:
     """Outreach filters: --never-contacted, or one company's history."""
@@ -1082,8 +1209,10 @@ def outreach_list(
         if event is None:
             typer.echo(f"#{company_id}: never contacted")
             return
-        typer.echo(f"#{company_id} last: {event.ts:%Y-%m-%d %H:%M} "
-                   f"{event.direction} {event.channel} ({event.outcome or '?'})")
+        typer.echo(
+            f"#{company_id} last: {event.ts:%Y-%m-%d %H:%M} "
+            f"{event.direction} {event.channel} ({event.outcome or '?'})"
+        )
     finally:
         session.close()
 
@@ -1142,8 +1271,14 @@ def quote_log(
 
     session = _open_session()
     try:
-        quote = log_quote(session, company_id=company_id, price=price,
-                          currency=currency, incoterm=incoterm, qty=qty)
+        quote = log_quote(
+            session,
+            company_id=company_id,
+            price=price,
+            currency=currency,
+            incoterm=incoterm,
+            qty=qty,
+        )
         session.commit()
         typer.echo(f"quote #{quote.id} {price} {currency} {incoterm} for company {company_id}")
         if hs:
@@ -1172,8 +1307,10 @@ def channel_test(
             raise typer.Exit(1)
         for row in recommend(session, company):
             observed = f"{row['observed']:.2f}" if row["observed"] is not None else "-"
-            typer.echo(f"{row['channel']}: score={row['score']} "
-                       f"(prior={row['prior']} observed={observed} src={row['source']})")
+            typer.echo(
+                f"{row['channel']}: score={row['score']} "
+                f"(prior={row['prior']} observed={observed} src={row['source']})"
+            )
     finally:
         session.close()
 
@@ -1189,8 +1326,7 @@ def content_draft(
     session = _open_session()
     try:
         if subject:
-            item = content_mod.draft_content(session, subject=subject,
-                                             trend_index=trend_index)
+            item = content_mod.draft_content(session, subject=subject, trend_index=trend_index)
             session.commit()
             typer.echo(f"draft #{item.id}: {item.title}")
         else:
@@ -1222,11 +1358,12 @@ def content_suggest(
             raise typer.Exit(1)
         rows = content_mod.suggest_recipients(session, item)
         session.commit()
-        names = {c.id: c.canonical_name
-                 for c in session.scalars(_select(Company)).all()}
+        names = {c.id: c.canonical_name for c in session.scalars(_select(Company)).all()}
         for row in rows:
-            typer.echo(f"{row.decision.upper()}: {names.get(row.company_id, row.company_id)} "
-                       f"- {row.reason}")
+            typer.echo(
+                f"{row.decision.upper()}: {names.get(row.company_id, row.company_id)} "
+                f"- {row.reason}"
+            )
     finally:
         session.close()
 
@@ -1241,8 +1378,7 @@ def export(
 
     session = _open_session()
     try:
-        path = out or str(Path("data") /
-                          f"buyerintel_{to_local(utcnow()):%Y%m%d_%H%M}.xlsx")
+        path = out or str(Path("data") / f"buyerintel_{to_local(utcnow()):%Y%m%d_%H%M}.xlsx")
         written = export_workbook(session, path)
         typer.echo(f"workbook written: {written}")
     finally:
