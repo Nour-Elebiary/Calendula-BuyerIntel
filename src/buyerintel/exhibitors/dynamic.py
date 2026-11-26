@@ -19,6 +19,7 @@ from __future__ import annotations
 import logging
 import re
 import time
+from collections.abc import Callable
 
 
 class DynamicUnavailable(Exception):
@@ -42,11 +43,15 @@ def scrapling_available() -> bool:
         return False
 
 
-def _scrapling_scenario(url: str, *, scrolls: int = 4,
-                        settle_seconds: float = 1.0,
-                        captured: list[str] | None = None) -> str:
-    """Scrapling StealthyFetcher (Playwright Chromium): scroll the page a
-    few times and click visible load-more buttons, then return the DOM.
+def _stealthy_scenario(url: str, *, scrolls: int = 4,
+                       settle_seconds: float = 1.0,
+                       captured: list[str] | None = None,
+                       actions: Callable | None = None,
+                       wait_selector: str | None = None) -> tuple[str, str | None]:
+    """Scrapling StealthyFetcher (Playwright Chromium) with the generic
+    page_action: wire the JSON capture (when `captured` is a list), then run
+    `actions` - the caller's scroll/click loops, s7.8 - or the default
+    scroll-and-click rounds. Returns (final DOM, final URL after redirects).
 
     When `captured` is a list, JSON responses the page fetches while
     rendering (Algolia/GraphQL/API exhibitor payloads) are collected into
@@ -83,6 +88,9 @@ def _scrapling_scenario(url: str, *, scrolls: int = 4,
                 page.reload(wait_until="networkidle")
             except Exception as exc:  # noqa: BLE001 - reload is best-effort
                 log.warning("dynamic reload failed for %s: %s", url, exc)
+        if actions is not None:
+            actions(page)  # the caller owns the loops (s7.8)
+            return
         for _ in range(max(1, scrolls)):
             page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
             page.wait_for_timeout(int(settle_seconds * 1000))
@@ -101,16 +109,47 @@ def _scrapling_scenario(url: str, *, scrolls: int = 4,
 
     try:
         response = StealthyFetcher.fetch(
-            url, headless=True, network_idle=True,
+            url, headless=True, network_idle=True, wait_selector=wait_selector,
             page_action=action, timeout=90000)
         html = response.html_content
         if not html:
             raise DynamicUnavailable("scrapling scenario returned empty DOM")
-        return html
+        final_url = getattr(response, "url", None)
+        return html, (str(final_url) if final_url else None)
     except DynamicUnavailable:
         raise
     except Exception as exc:  # noqa: BLE001 - any playwright failure degrades
         raise DynamicUnavailable(f"scrapling scenario failed: {exc}") from exc
+
+
+def _scrapling_scenario(url: str, *, scrolls: int = 4,
+                        settle_seconds: float = 1.0,
+                        captured: list[str] | None = None) -> str:
+    """Scrapling StealthyFetcher: scroll the page a few times and click
+    visible load-more buttons, then return the DOM (see _stealthy_scenario)."""
+    html, _final_url = _stealthy_scenario(
+        url, scrolls=scrolls, settle_seconds=settle_seconds, captured=captured)
+    return html
+
+
+def render_browser(url: str, *, actions: Callable | None = None, scrolls: int = 4,
+                   settle_seconds: float = 1.5,
+                   wait_selector: str | None = None) -> tuple[str, list[str], str | None]:
+    """The real browser render (s7.8, rung 3): StealthyFetcher with the JSON
+    capture wiring; `actions` (a callable taking the Playwright page) runs as
+    page_action - the caller's scroll/click loops - or the default
+    scroll-and-click loops run. Returns (final_html, json_payloads,
+    final_url). Raises DynamicUnavailable when no browser is installed or
+    the render fails; the message carries the `uv run scrapling install`
+    hint (s7.8), so callers can map it to `needs_js`."""
+    if not scrapling_available():
+        raise DynamicUnavailable(
+            "browser unavailable; run: uv run scrapling install")
+    payloads: list[str] = []
+    html, final_url = _stealthy_scenario(
+        url, scrolls=scrolls, settle_seconds=settle_seconds,
+        captured=payloads, actions=actions, wait_selector=wait_selector)
+    return html, payloads, final_url
 
 
 def render_dynamic(url: str, *, scrolls: int = 4,

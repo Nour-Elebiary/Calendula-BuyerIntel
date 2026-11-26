@@ -6,9 +6,9 @@ Spec: `docs/04_M9_PIPELINE.md`. Read order at session start: `01_SPEC.md`, `02_W
 
 ## Current
 
-- Task: none in progress (M9.3.2 done and committed; see the Completed list).
-- Files touched in M9.3.2: `src/buyerintel/sources/scenarios.py` (new classes L1, L3, L6, L7, L9, L10, L11, L13, D1, D2, D3 + `_run_inner`/`_el_text`/`_visible_text` helpers; PageContext gained `fetch_bytes`), `config/scenario_status.yaml` (new, all 16 scenarios `synthetic` 2026-11-26), `tests/test_scenarios.py` (20 new tests, 40 total), `tests/fixtures/sites/` (new, 25 files), plus this file and `docs/DECISIONS.md`.
-- Next exact step: start M9.3.3 (`PageContext.render` + browser rung + scroll/click loops; `FetchLadder.fetch(min_visible_chars=...)` JS-shell escalation; proof: stub `page_action` test stops the scroll loop after 2 stable rounds; 200-shell test gets `needs_js`).
+- Task: none in progress (M9.3.3 done and committed; see the Completed list).
+- Files touched in M9.3.3: `src/buyerintel/enrich/fetch.py` (`_visible_chars` + `FetchLadder.fetch(min_visible_chars=...)` escalating rungs 1-2), `src/buyerintel/exhibitors/dynamic.py` (`_stealthy_scenario` now returns `(html, final_url)` and accepts `actions`/`wait_selector`; `_scrapling_scenario` kept as a thin wrapper; new `render_browser`), `src/buyerintel/sources/scenarios.py` (new `make_render` factory), `tests/test_enrich_fetch.py` (5 new escalation tests), `tests/test_scenarios.py` (4 new render tests), plus this file and `docs/DECISIONS.md`.
+- Next exact step: start M9.3.4 (per the task list in `docs/04_M9_PIPELINE.md` line ~868).
 
 ## Completed (task, date, proof)
 
@@ -546,7 +546,23 @@ M9.3 Door A (websites, sources, scenarios):
 
   Library verification (rule 2): scrapling probed - `el.text` misses nested markup, `el.xpath("string(.)")` returns text handlers (used as `_el_text`); `phonenumbers.PhoneNumberMatcher(text, region)` probed working; pypdf probed NOT installed (so L11's PDF path reports `unverified` without adding a dependency); `uv run scrapling --help` confirms `install` is the right sub-command for the s7.8 note.
 
-- [ ] **M9.3.3** `PageContext.render` + browser rung + scroll/click loops; `FetchLadder.fetch(min_visible_chars=...)` JS-shell escalation. Proof: stub `page_action` test stops the scroll loop after 2 stable rounds; 200-shell test gets `needs_js`.
+- [x] **M9.3.3** (2026-11-26) **JS-shell escalation** (`enrich/fetch.py`): new `_visible_chars` (comments/scripts/styles/tags stripped, whitespace collapsed) and an optional `FetchLadder.fetch(min_visible_chars=...)` (default None, so every existing caller behaves as before): when given and a **rung-1 or rung-2** response is a 200 page with fewer visible chars, it raises `BlockedError` so the next rung - the rung-3 browser - runs (rung 3 IS the browser, never escalated past). **Real render** (`exhibitors/dynamic.py` + `sources/scenarios.py`): `_scrapling_scenario` refactored into `_stealthy_scenario(url, *, scrolls, settle_seconds, captured, actions, wait_selector) -> (html, final_url)` (the JSON capture + reload wiring unchanged; `actions` - the caller's scroll/click loops - run as page_action when given, else the existing default scroll-and-click rounds; `wait_selector` passed through to `StealthyFetcher.fetch`, verified via inspect); `_scrapling_scenario` kept as a thin str wrapper (`render_dynamic_capture` unchanged); new `render_browser(url, *, actions, scrolls, settle_seconds, wait_selector) -> (html, payloads, final_url)` raising `DynamicUnavailable("browser unavailable; run: uv run scrapling install")` when no browser; new `sources/scenarios.py::make_render(*, scrolls, settle_seconds, wait_selector)` returning the `render(url, *, actions) -> RenderResult(html, json_payloads, final_url)` callable, or **None** when `scrapling_available()` is false (the runner attaches nothing and the scenarios report `needs_js`). Response `.url` attribute verified via inspect for `final_url`. Acceptance: stub-`page_action` runner test (stubbed `_stealthy_scenario` runs the caller's loop) verifies L7's scroll loop stops after 2 stable rounds through the REAL render wiring. Proof:
+
+  ```text
+  $ uv run pytest tests/test_scenarios.py tests/test_enrich_fetch.py -q --junitxml=...
+  tests=58 failures=0 errors=0 skipped=0    (40 scenarios + 5 escalation + 4 render)
+  $ uv run pytest tests/test_exhibitors_auto.py tests/test_enrich_fetch.py --junitxml=...
+  tests=40 failures=0 errors=0              (26 auto wrappers unchanged)
+  $ uv run ruff check src/buyerintel/enrich/fetch.py src/buyerintel/exhibitors/dynamic.py src/buyerintel/sources/scenarios.py tests/test_enrich_fetch.py tests/test_scenarios.py
+  All checks passed!
+  $ uv run pytest --tb=short -q --junitxml=...   # full suite, AFTER the last ruff pass
+  EXIT=0
+  tests=772 failures=0 errors=0 skipped=0    (763 before + 9 new)
+  ```
+
+  Library verification (rule 2): `inspect.signature(StealthyFetcher.fetch)` - kwargs include `page_action`, `wait_selector`, `disable_resources`, `solve_cloudflare` (scrapling 0.5.1); the Response class exposes `.url`/`.status`/`.html_content` (used for `final_url`); `playwright.sync_api.Page` has evaluate/wait_for_timeout/locator/click/on/reload.
+
+- [ ] **M9.3.4** (7.2 method 1 and 5, 4.3) `sources/registry.py::upsert_source`, CLI `buyerintel sources-add URL...`, `sources-list`, `sources-seed`. Acceptance: adding the same URL twice (tracking query + different case) creates one row.
 - [ ] **M9.3.4** `sources/registry.py::upsert_source`, `sources-add`, `sources-list`, `sources-seed` (expo rows from `config/expo_maps` stems). Proof: same URL twice (tracking query, different case) creates one row.
 - [ ] **M9.3.5** `sources/probe.py`, `SOURCE_PROBE`, `MINE_SOURCE`, `scrape_run`, error-class table, local `http.server` tests. Proof: `tests/test_probe_mine.py` shows active+intake+appearances, `no_list`, `needs_js`, `blocked`.
 - [ ] **M9.3.6** Recipe loader, `tests/test_recipes.py`, learned recipes + relearn rule. Proof: learned recipe written after a first mine, used first on the second.

@@ -82,6 +82,36 @@ class Scenario(Protocol):
     def run(self, ctx: PageContext, *, max_pages: int) -> ScenarioResult: ...
 
 
+def make_render(
+    *, scrolls: int = 4, settle_seconds: float = 1.5,
+    wait_selector: str | None = None
+) -> Callable[..., RenderResult] | None:
+    """The real PageContext.render (s7.8): a callable `render(url, *,
+    actions)` wrapping the rung-3 StealthyFetcher call - JSON capture wired,
+    `actions` (the caller's scroll/click loops) run as page_action, or the
+    default scroll-and-click loops when no actions are given.
+
+    Returns None when no browser stack is installed (s7.8): the runner
+    attaches nothing and the scenarios report `needs_js` with the
+    `browser unavailable; run: uv run scrapling install` note. A render that
+    fails at runtime raises DynamicUnavailable (same note) - the ladder
+    runner maps that to `needs_js`.
+    """
+    from buyerintel.exhibitors import dynamic
+
+    if not dynamic.scrapling_available():
+        return None
+
+    def render(url: str, *, actions: Callable | None = None) -> RenderResult:
+        html, payloads, final_url = dynamic.render_browser(
+            url, actions=actions, scrolls=scrolls,
+            settle_seconds=settle_seconds, wait_selector=wait_selector)
+        return RenderResult(html=html, json_payloads=payloads,
+                            final_url=final_url)
+
+    return render
+
+
 def _visible_text(html: str) -> str:
     """Rough visible text: scripts and tags stripped (s7.7 shell check)."""
     return _TAG_RE.sub("", _SCRIPT_RE.sub("", html or ""))

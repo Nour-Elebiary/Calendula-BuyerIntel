@@ -33,6 +33,7 @@ from buyerintel.sources.scenarios import (
     PageContext,
     RenderResult,
     ScenarioResult,
+    make_render,
 )
 
 FIXTURES = Path(__file__).parent / "fixtures" / "imports"
@@ -647,3 +648,86 @@ def test_d3_without_browser_reports_needs_js():
     result = D3().run(ctx, max_pages=1)
     assert not result.ok
     assert result.error_class == "needs_js"
+
+
+# ------------------------------------------------- M9.3.3: real render (s7.8)
+
+
+def test_make_render_returns_none_without_browser(monkeypatch):
+    """s7.8: when no browser is installed, make_render gives None - the
+    runner attaches nothing and the scenarios report needs_js."""
+    import buyerintel.exhibitors.dynamic as dynamic
+
+    monkeypatch.setattr(dynamic, "scrapling_available", lambda: False)
+    assert make_render() is None
+
+
+def test_make_render_runs_actions_through_stub_page_action_runner(monkeypatch):
+    """Acceptance (M9.3.3): with a stub page_action runner (the stealthy
+    scenario stubbed), the caller's scroll/click loop - L7's - stops when
+    the count stays stable for 2 rounds, through the REAL render wiring."""
+    import buyerintel.exhibitors.dynamic as dynamic
+
+    monkeypatch.setattr(dynamic, "scrapling_available", lambda: True)
+
+    page = FakePlaywrightPage([3, 6, 9, 9, 9, 9])
+    seen: dict = {}
+
+    def stub_runner(url, *, scrolls=4, settle_seconds=1.0, captured=None,
+                    actions=None, wait_selector=None):
+        seen["url"] = url
+        seen["actions"] = actions
+        captured.append('[{"exhibitors": [1, 2]}]')  # JSON payload wiring
+        actions(page)  # the stub RUNS the page_action, like the browser
+        return ("<html><body><ul>"
+                + "".join(f"<li><a href='/p/{i}'>Card {i}</a></li>"
+                          for i in range(9))
+                + "</ul></body></html>"), url
+
+    monkeypatch.setattr(dynamic, "_stealthy_scenario", stub_runner)
+    ctx = _site_ctx("L7", "load_more.html")
+    ctx.render = make_render()
+    result = L7().run(ctx, max_pages=1)
+    assert seen["url"] == ctx.url
+    assert seen["actions"] is not None
+    # stable at 9 for 2 rounds -> the loop stopped (reads 3,6,9,9,9)
+    assert page.reads == 5
+    assert len(page.clicks) == 4
+    assert result.ok
+    assert len(result.rows) >= 5
+
+
+def test_render_result_carries_payloads_and_final_url(monkeypatch):
+    import buyerintel.exhibitors.dynamic as dynamic
+
+    monkeypatch.setattr(dynamic, "scrapling_available", lambda: True)
+
+    def stub_runner(url, *, captured=None, actions=None, **kwargs):
+        captured.append('{"a": 1}')
+        return ("<html><body>rendered</body></html>",
+                "https://final.example/list")
+
+    monkeypatch.setattr(dynamic, "_stealthy_scenario", stub_runner)
+    out = make_render()("https://start.example/list")
+    assert isinstance(out, RenderResult)
+    assert out.html == "<html><body>rendered</body></html>"
+    assert out.json_payloads == ['{"a": 1}']
+    assert out.final_url == "https://final.example/list"
+
+
+def test_make_render_forwards_tuning_kwargs(monkeypatch):
+    import buyerintel.exhibitors.dynamic as dynamic
+
+    monkeypatch.setattr(dynamic, "scrapling_available", lambda: True)
+    seen: dict = {}
+
+    def stub_runner(url, *, scrolls=4, settle_seconds=1.0, captured=None,
+                    actions=None, wait_selector=None):
+        seen.update(scrolls=scrolls, settle_seconds=settle_seconds,
+                    wait_selector=wait_selector)
+        return "<html></html>", url
+
+    monkeypatch.setattr(dynamic, "_stealthy_scenario", stub_runner)
+    render = make_render(scrolls=2, settle_seconds=0.5, wait_selector=".grid")
+    render("https://tuned.example/")
+    assert seen == {"scrolls": 2, "settle_seconds": 0.5, "wait_selector": ".grid"}

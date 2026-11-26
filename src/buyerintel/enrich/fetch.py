@@ -13,6 +13,7 @@ the rung that produced it.
 from __future__ import annotations
 
 import hashlib
+import re
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -37,6 +38,18 @@ CHALLENGE_MARKERS = [
 ]
 
 CACHE_TTL_HOURS = 24 * 7  # fetched pages stay cached for a week
+
+_COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
+_SCRIPT_STYLE_RE = re.compile(r"<(script|style)\b.*?</\1>", re.I | re.S)
+_TAG_RE = re.compile(r"<[^>]+>")
+
+
+def _visible_chars(html: str) -> int:
+    """Length of the rough visible text: comments, scripts, styles and tags
+    stripped, whitespace collapsed (M9.3.3: the 200-JavaScript-shell check).
+    """
+    text = _TAG_RE.sub("", _SCRIPT_STYLE_RE.sub("", _COMMENT_RE.sub("", html or "")))
+    return len(" ".join(text.split()))
 
 
 class BlockedError(Exception):
@@ -224,12 +237,20 @@ class FetchLadder:
         flag = RUNGS[rung][1]
         return bool(self.ladder.get(flag, False))
 
-    def fetch(self, url: str) -> FetchResult:
+    def fetch(self, url: str, *,
+              min_visible_chars: int | None = None) -> FetchResult:
         """Cache-first, then rungs in order; a rung runs only after a block.
 
         Every rung raises `BlockedError` for a block, challenge page, or
         unavailability - that is the signal for the next rung. Config-flagged
         rungs (4-6 off by default) are skipped, not fatal.
+
+        `min_visible_chars` (M9.3.3, default None so every existing caller
+        behaves as before): when given and a rung-1 or rung-2 response is a
+        200 page whose visible text is shorter, raise BlockedError so the
+        next rung - the rung-3 browser - runs (s7.8: a 200 JavaScript shell
+        must not end the ladder). Rung 3 IS the browser; it is never
+        escalated past.
         """
         cached = _cache_get(self.session, url)
         if cached is not None:
@@ -243,6 +264,11 @@ class FetchLadder:
                 break  # spec: a rung runs only after the previous one was blocked
             try:
                 html = self._run_rung(rung, url)
+                if (min_visible_chars is not None and rung <= 2
+                        and _visible_chars(html) < min_visible_chars):
+                    raise BlockedError(
+                        rung, f"200 shell: {_visible_chars(html)} visible chars "
+                              f"< {min_visible_chars} - escalating to the browser")
             except BlockedError as exc:
                 if exc.permanent:
                     raise  # page does not exist - escalating cannot help

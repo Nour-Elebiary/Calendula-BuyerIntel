@@ -199,3 +199,60 @@ def test_cache_ttl_expiry(session, monkeypatch):
     second = ladder.fetch("https://example.com")
     assert calls == ["https://example.com", "https://example.com"]
     assert not second.from_cache
+
+# ------------------------------------------------- M9.3.3: JS-shell escalation
+
+_SHELL = "<html><head>" + "".join(
+    f"<script src='/s{i}.js'></script>" for i in range(5)) + \
+    "</head><body><div id='root'></div></body></html>"
+_RICH = "<html><body><p>" + "real content " * 100 + "</p></body></html>"
+
+
+def test_visible_chars_strips_scripts_and_tags():
+    html = "<html><head><script>var x=1;</script><style>.a{}</style>" \
+           "</head><body><p>hello world</p></body></html>"
+    assert fetch_mod._visible_chars(html) == len("hello world")
+
+
+def test_min_visible_chars_default_keeps_old_behavior(ladder, monkeypatch):
+    """Without min_visible_chars a 200 shell is a successful rung-1 fetch,
+    exactly as before (every existing caller unchanged)."""
+    monkeypatch.setattr(fetch_mod, "_rung1_direct", lambda url, timeout: _SHELL)
+    result = ladder.fetch("https://shell.example/")
+    ladder.session.commit()
+    assert result.rung == 1
+    assert result.html == _SHELL
+
+
+def test_min_visible_chars_escalates_past_rung1_shell(ladder, monkeypatch):
+    """The acceptance: a fake rung 1 returning a 200 empty shell escalates
+    (BlockedError) so the next rung runs."""
+    monkeypatch.setattr(fetch_mod, "_rung1_direct", lambda url, timeout: _SHELL)
+    monkeypatch.setattr(fetch_mod, "_rung2_scrapling_stealth",
+                        lambda url: _RICH)
+    result = ladder.fetch("https://shell.example/", min_visible_chars=500)
+    ladder.session.commit()
+    assert result.rung == 2
+    assert result.html == _RICH
+
+
+def test_min_visible_chars_escalates_past_rung2_shell(ladder, monkeypatch):
+    """A rung-2 200 shell must also escalate - otherwise a JS shell from
+    curl_cffi would end the ladder before the browser rung."""
+    monkeypatch.setattr(fetch_mod, "_rung1_direct",
+                        lambda url, timeout: (_ for _ in ()).throw(
+                            BlockedError(1, "blocked")))
+    monkeypatch.setattr(fetch_mod, "_rung2_scrapling_stealth",
+                        lambda url: _SHELL)
+    monkeypatch.setattr(fetch_mod, "_rung3_scrapling_dynamic",
+                        lambda url: _RICH)
+    result = ladder.fetch("https://shell.example/", min_visible_chars=500)
+    ladder.session.commit()
+    assert result.rung == 3
+
+
+def test_min_visible_chars_rich_page_not_escalated(ladder, monkeypatch):
+    monkeypatch.setattr(fetch_mod, "_rung1_direct", lambda url, timeout: _RICH)
+    result = ladder.fetch("https://rich.example/", min_visible_chars=500)
+    ladder.session.commit()
+    assert result.rung == 1
