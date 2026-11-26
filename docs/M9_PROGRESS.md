@@ -6,9 +6,9 @@ Spec: `docs/04_M9_PIPELINE.md`. Read order at session start: `01_SPEC.md`, `02_W
 
 ## Current
 
-- Task: none in progress (M9.3.4 done and committed; see the Completed list).
-- Files touched in M9.3.4: `src/buyerintel/sources/registry.py` (new: `normalize_source_url`, `upsert_source`, `KINDS`), `migrations/versions/0005_seed_sources.py` (new: one expo row per `config/expo_maps` stem, `status='unknown'`, no URL), `src/buyerintel/cli.py` (new commands `sources-add`, `sources-list`, `sources-seed`), `tests/test_sources_registry.py` (new, 11 tests), plus necessary-consequence updates to `tests/test_migrations.py` (HEAD constant + pending-revisions list), `tests/test_expos.py`, `tests/test_score_matching.py`, `tests/test_score_scoring.py`, `tests/test_exhibitors_auto.py` (reuse/count around the seeded expo rows) and this file + `docs/DECISIONS.md`. Real DB upgraded to `0005_seed_sources` (`buyerintel db-upgrade`, then `sources-seed`: 8 expo rows).
-- Next exact step: start M9.3.5 (`sources/probe.py`, the `SOURCE_PROBE` and `MINE_SOURCE` jobs, `scrape_run` writing, the s7.7 error-class decision table; tests serve fixtures over a local `http.server` thread; proof: good list -> `active` + intake rows with door='A', empty -> `no_list`, JS shell -> `needs_js` without a browser, 403 -> `blocked`).
+- Task: none in progress (M9.3.5 done and committed; see the Completed list).
+- Files touched in M9.3.5: `src/buyerintel/sources/probe.py` (new: `probe_source`, `mine_source`, `_load_page` fetch-level error classes, `_classify_kind`, status transitions, `scrape_run` writing), `src/buyerintel/sources/scenarios.py` (`visible_text`/`is_js_shell`/`JS_SHELL_CHARS`+`JS_SHELL_SCRIPTS` public; `SCENARIOS` tuple; `LadderReport`; `run_ladder`), `src/buyerintel/pipeline/jobs/` (new package: `door_a.py` registers `SOURCE_PROBE` + `MINE_SOURCE`), `src/buyerintel/pipeline/worker.py` (imports the jobs package), `src/buyerintel/intake/core.py` (`_create_company` now stores `intake_door`), `tests/test_probe_mine.py` (new, 11 tests, local `http.server` fixture), plus this file and `docs/DECISIONS.md`.
+- Next exact step: start M9.3.6 (s7.5 recipe loader, `tests/test_recipes.py`, learned recipes written after a first successful mine and used first on the second; proof: a learned recipe is written after a first successful mine and used first on the second).
 
 ## Completed (task, date, proof)
 
@@ -582,7 +582,23 @@ M9.3 Door A (websites, sources, scenarios):
   ```
 
   Necessary-consequence test updates (logged in DECISIONS): `tests/test_migrations.py` HEAD constant -> `0005_seed_sources` (+ the pending-revisions list); the seeded expo rows now exist in every fresh test DB, so `tests/test_expos.py` counts the ingested expo by name, `tests/test_score_matching.py`/`test_score_scoring.py` reuse the seeded `Anuga` row (unique name collision), and `tests/test_exhibitors_auto.py::test_auto_mine_end_to_end_static` asserts the mine creates exactly one expo via a before/after count.
-- [ ] **M9.3.5** `sources/probe.py`, `SOURCE_PROBE`, `MINE_SOURCE`, `scrape_run`, error-class table, local `http.server` tests. Proof: `tests/test_probe_mine.py` shows active+intake+appearances, `no_list`, `needs_js`, `blocked`.
+- [x] **M9.3.5** (2026-11-26) **`sources/probe.py`** (new): `probe_source(session, source, *, render, ladder_config)` - s7.3: fetch through `FetchLadder` (rung recorded), classify the kind from `sources.yaml` keywords (stored only when other/unset), run the ladder **dry** with `max_pages_probe` (2), follow up to **3** candidate list pages from `find_list_pages` when the start page is not a list (keep the most rows), write the `scrape_run` (attempts + first-5 sample), and decide the status: rows >= `min_rows` -> `active`, `fail_count=0`, `next_check_at=+7d`, MINE_SOURCE next; else `dormant` (`fail_count+=1`, `+30d`; 3 failed probes -> `failing`). `mine_source(..., expo_id, year)` - the ladder for real with `max_pages_mine` (50), rows into `intake_rows(door='A')` (+ `expo=(name, year)` -> editions/appearances), source bookkeeping (`last_mined_at`, `last_rows`, `total_rows`), scrape_run. **Fetch-level error classes first** (s7.7 first-match, in the order the steps happen): BlockedError -> `blocked`; JS shell (visible < 500 chars AND >= 3 scripts - the s7.4/L8 formulation) -> browser render if available else `needs_js`; other fetch failure -> `network`. **Ladder runner** (`scenarios.py`): `SCENARIOS` tuple (L1..L13), `run_ladder(ctx, *, min_rows, max_pages, max_scroll_rounds, recipe, scenarios) -> LadderReport(winner, result, attempts, error_class, applied)` - applies() for every scenario, descending score with a cheap-first cost order (DOM-only < sub-page fetches < downloads < browser), stops at the first scenario with >= min_rows rows; recipe `scenarios:` list overrides the order; s7.7 class by the table's own precedence (blocked > needs_js > network > timeout > no_list > parse_empty); `winner` only set when min_rows was reached. **Jobs** (`pipeline/jobs/door_a.py`, registered by importing `pipeline.jobs` from the worker): `SOURCE_PROBE` -> `JobOutcome(next_jobs=[MINE_SOURCE])` when a list was found (s6.1: gates never enqueue directly); `MINE_SOURCE` payload `{expo_id?, year?}` (unknown expo_id -> ValueError -> dead); handlers never commit (the worker owns the transaction). **Intake fix**: `_create_company` now actually stores `intake_door` (the door param was dead - even Door C rows had NULL). Acceptance (all four classes over a local `http.server`): proof:
+
+  ```text
+  $ uv run pytest tests/test_probe_mine.py -q --junitxml=...
+  tests=11 failures=0 errors=0
+  $ uv run pytest tests/test_probe_mine.py tests/test_scenarios.py --junitxml=...
+  tests=55 failures=0 errors=0
+  $ uv run ruff check src/buyerintel/sources/scenarios.py src/buyerintel/sources/probe.py src/buyerintel/pipeline/jobs src/buyerintel/pipeline/worker.py src/buyerintel/intake/core.py tests/test_probe_mine.py
+  All checks passed!
+  $ uv run pytest --tb=short -q --junitxml=...   # full suite, AFTER the last ruff pass
+  EXIT=0
+  tests=794 failures=0 errors=0 skipped=0    (783 before + 11 new)
+  ```
+
+  Acceptance detail: `test_worker_runs_probe_then_mine_end_to_end` (SOURCE_PROBE enqueued -> worker -> MINE_SOURCE via next_jobs -> companies with `intake_door='A'`, two scrape_runs) and `test_mine_with_expo_creates_appearances` (MINE with the seeded BIOFACH expo_id + year 2026 -> >= 5 companies + >= 5 ExpoAppearances on one edition); `no_list` (empty page, dormant, no mine enqueued), `needs_js` (D3/shell.html with render=None; note carries `scrapling install`), `blocked` (403 route) all via the http.server thread with rungs 2+ disabled in the test ladder config.
+
+- [ ] **M9.3.6** Recipe loader, `tests/test_recipes.py`, learned recipes + relearn rule. Proof: learned recipe written after a first mine, used first on the second.
 - [ ] **M9.3.6** Recipe loader, `tests/test_recipes.py`, learned recipes + relearn rule. Proof: learned recipe written after a first mine, used first on the second.
 - [ ] **M9.3.7** `EXPO_REFRESH` (dates, venue, list URL, `next_check_at`, new edition). Proof: upcoming 7d, later 30d, past 90d; changed list URL enqueues `MINE_SOURCE`.
 - [ ] **M9.3.8** `PROFILE_FOLLOW` and `URL_CLASSIFY` jobs. Proof: profile-only row becomes a company with website and email from a fixture profile page.

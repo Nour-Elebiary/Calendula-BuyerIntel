@@ -303,6 +303,7 @@ def _create_company(session: Session, normalized: NormalizedRow,
         city=normalized.city,
         address=normalized.address,
         legal_name=normalized.legal_name,
+        intake_door=door,
         confidence=0.5 if normalized.domain_from_email else 0.0,
     )
     for column, value in extra_registries.items():

@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from sqlalchemy.orm import Session, sessionmaker
 
 from buyerintel.db.models import WorkerHeartbeat, WorkItem
+from buyerintel.pipeline import jobs  # noqa: F401 - registers the real handlers
 from buyerintel.pipeline.queue import claim, complete, enqueue, fail, recover_stale_locks
 from buyerintel.pipeline.registry import REGISTRY
 from buyerintel.timeutil import utcnow

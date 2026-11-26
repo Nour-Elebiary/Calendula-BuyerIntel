@@ -1,0 +1,6 @@
+"""Real pipeline job handlers (04_M9 s6.2).
+
+One module per job-type family; importing the package registers all of
+them in `pipeline.registry.REGISTRY` (the worker imports the package).
+"""
+from buyerintel.pipeline.jobs import door_a  # noqa: F401 - registers on import

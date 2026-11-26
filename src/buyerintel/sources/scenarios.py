@@ -22,7 +22,6 @@ log = logging.getLogger(__name__)
 
 MAX_ROWS = 5000  # s7.4 ladder safety cap
 
-_JS_SHELL_CHARS = 500  # s7.7: visible text under 500 chars
 _SCRIPT_RE = re.compile(r"<script\b.*?</script>", re.I | re.S)
 _TAG_RE = re.compile(r"<[^>]+>")
 
@@ -112,9 +111,21 @@ def make_render(
     return render
 
 
-def _visible_text(html: str) -> str:
+def visible_text(html: str) -> str:
     """Rough visible text: scripts and tags stripped (s7.7 shell check)."""
     return _TAG_RE.sub("", _SCRIPT_RE.sub("", html or ""))
+
+
+# s7.4 L8 / s7.7: a page whose visible text is under 500 characters AND
+# that carries many scripts is a JavaScript shell (a short static page is not)
+JS_SHELL_CHARS = 500
+JS_SHELL_SCRIPTS = 3
+
+
+def is_js_shell(html: str) -> bool:
+    """s7.7: static fetch returned a JavaScript shell."""
+    return (len(visible_text(html or "").strip()) < JS_SHELL_CHARS
+            and len(_SCRIPT_RE.findall(html or "")) >= JS_SHELL_SCRIPTS)
 
 
 def _to_intake_row(row: dict, source_url: str, ctx: PageContext) -> IntakeRow:
@@ -307,9 +318,7 @@ class L8(_AutoScenario):
     id = "L8"
 
     def applies(self, ctx: PageContext) -> float:
-        text = _visible_text(ctx.html)
-        scripts = len(_SCRIPT_RE.findall(ctx.html or ""))
-        if len(text) < _JS_SHELL_CHARS and scripts >= 3:
+        if is_js_shell(ctx.html):
             return 1.0
         return 0.0
 
@@ -1122,3 +1131,121 @@ class D3(_AutoScenario):
             notes=["render produced no mappable JSON payloads"],
             error_class="parse_empty",
         )
+
+
+# ------------------------------------------------------- s7.4 the ladder
+
+
+# Cheap-scenario cost (ties in applies() run cheap, HTTP-only scenarios first):
+# DOM-only < sub-page fetches < downloads < browser rungs.
+_SCENARIO_COST = {
+    "L1": 0, "L3": 1, "L2": 2, "L4": 3, "L12": 4,
+    "L5": 5, "L6": 6, "L9": 7, "L10": 8, "L11": 9,
+    "L7": 10, "L8": 11, "L13": 12,
+}
+
+SCENARIOS: tuple[Scenario, ...] = (
+    L1(), L3(), L2(), L4(), L12(), L5(), L6(), L9(), L10(), L11(), L7(), L8(), L13(),
+)
+
+_APPLY_THRESHOLD = 0.2  # s7.7 no_list: no scenario scored ABOVE 0.2
+
+
+@dataclass
+class LadderReport:
+    """What one ladder run returns (s7.4)."""
+
+    winner: str | None               # the scenario id that produced the rows
+    result: ScenarioResult           # the winner's, or the best partial
+    attempts: list[dict]             # scrape_run.attempts entries
+    error_class: str | None = None   # s7.7 class when nothing won
+    applied: int = 0                 # scenarios that ran (applies > 0.2)
+
+
+def run_ladder(
+    ctx: PageContext,
+    *,
+    min_rows: int = 5,
+    max_pages: int = 50,
+    max_scroll_rounds: int = 40,
+    recipe: dict | None = None,
+    scenarios: tuple[Scenario, ...] | None = None,
+) -> LadderReport:
+    """Run the list-page scenarios (s7.4): `applies()` for every scenario,
+    then run them in descending score order - cheap, HTTP-only scenarios
+    first when scores tie - stopping at the first scenario that returns at
+    least `min_rows` rows. A recipe's `scenarios:` list overrides the
+    order (those run first, in the listed order). Every attempt is
+    recorded for `scrape_run.attempts`; when nothing wins, the best
+    partial result (most rows) is kept and the s7.7 error class is set
+    (first match in the table's order: blocked, needs_js, network,
+    timeout, no_list, parse_empty)."""
+    import time as _time
+
+    pool = list(scenarios if scenarios is not None else SCENARIOS)
+    if recipe and recipe.get("scenarios"):
+        wanted = [str(s).upper() for s in recipe["scenarios"]]
+        pool = ([s for s in pool if s.id in wanted]
+                + [s for s in pool if s.id not in wanted])
+
+    scored = []
+    for scenario in pool:
+        try:
+            score = float(scenario.applies(ctx) or 0.0)
+        except Exception as exc:  # noqa: BLE001 - detection never raises
+            log.warning("scenario %s applies() failed: %s",
+                        getattr(scenario, "id", "?"), exc)
+            score = 0.0
+        scored.append((-score, _SCENARIO_COST.get(scenario.id, 99),
+                       scenario.id, scenario, score))
+    scored.sort(key=lambda entry: (entry[0], entry[1]))
+
+    attempts: list[dict] = []
+    classes: list[str] = []
+    best: ScenarioResult | None = None
+    applied = 0
+    for _neg, _cost, sid, scenario, score in scored:
+        if score <= _APPLY_THRESHOLD:
+            continue
+        applied += 1
+        started = _time.monotonic()
+        try:
+            if sid == "L7":
+                result = scenario.run(ctx, max_pages=max_pages,
+                                      max_scroll_rounds=max_scroll_rounds)
+            else:
+                result = scenario.run(ctx, max_pages=max_pages)
+        except Exception as exc:  # noqa: BLE001 - one scenario never stops the ladder
+            log.exception("scenario %s crashed on %s", sid, ctx.url)
+            result = ScenarioResult(
+                ok=False, rows=[], pages=1,
+                notes=[f"{type(exc).__name__}: {exc}"], error_class="unknown")
+        attempts.append({
+            "scenario": sid, "ok": result.ok, "rows": len(result.rows),
+            "ms": int((_time.monotonic() - started) * 1000),
+            "http_status": result.http_status,
+            "error": (result.error_class
+                      or ("; ".join(result.notes) if result.notes else "")) or "",
+        })
+        if result.error_class and result.error_class not in classes:
+            classes.append(result.error_class)
+        if len(result.rows) >= min_rows:
+            return LadderReport(winner=sid, result=result, attempts=attempts,
+                                error_class=None, applied=applied)
+        if best is None or len(result.rows) > len(best.rows):
+            best = result
+
+    error_class = None
+    for candidate in ("blocked", "needs_js", "network", "timeout"):
+        if candidate in classes:
+            error_class = candidate
+            break
+    if error_class is None:
+        error_class = "no_list" if applied == 0 else "parse_empty"
+    if best is None:
+        best = ScenarioResult(ok=False, rows=[], pages=0,
+                              notes=["no scenario applied"],
+                              error_class=error_class)
+    # winner=None: nothing reached min_rows - best holds the best partial
+    return LadderReport(winner=None, result=best, attempts=attempts,
+                        error_class=error_class, applied=applied)
