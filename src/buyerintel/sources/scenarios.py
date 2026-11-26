@@ -9,15 +9,16 @@ The scenario interface: `ScenarioResult`, the `Scenario` protocol and
 
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
+from pathlib import Path
+from typing import Any, Protocol, runtime_checkable
 
 from buyerintel.intake.core import IntakeRow
 
-if TYPE_CHECKING:
-    pass
+log = logging.getLogger(__name__)
 
 MAX_ROWS = 5000  # s7.4 ladder safety cap
 
@@ -54,6 +55,7 @@ class PageContext:
     url: str
     html: str
     fetch: Callable[[str], str] | None = None
+    fetch_bytes: Callable[[str], bytes] | None = None  # L11 downloads
     render: Callable[..., RenderResult] | None = None
     recipe: dict | None = None
     seen: set[str] = field(default_factory=set)  # normalized names
@@ -347,3 +349,746 @@ class L12(_AutoScenario):
             if rows:
                 return ScenarioResult(ok=True, rows=rows, pages=1, notes=notes)
         return ScenarioResult(ok=False, rows=[], pages=1, notes=notes, error_class="parse_empty")
+
+
+# ==================================================================
+# M9.3.2: the new scenarios (L1, L3, L6, L7, L9, L10, L11, L13, D1-D3)
+# ==================================================================
+
+
+# scenarios the index/iteration scenarios (L6, L9, L13) run on a sub-page:
+# the spec says "run L1 to L5 on each" - L1-L4 are available, L5 recursion
+# is skipped (a sub-page does not restart pagination); a function because
+# the classes are defined below
+def _inner_scenarios() -> tuple:
+    return (L1, L2, L3, L4)
+
+
+def _run_inner(ctx: PageContext, html: str, url: str, *, max_pages: int) -> list[IntakeRow]:
+    """Run the L1-L4 scenarios on a sub-page; the first with rows wins."""
+    sub = PageContext(
+        url=url,
+        html=html,
+        fetch=ctx.fetch,
+        fetch_bytes=ctx.fetch_bytes,
+        render=ctx.render,
+        recipe=ctx.recipe,
+        seen=ctx.seen,
+    )
+    for cls in _inner_scenarios():
+        scenario = cls()
+        try:
+            if scenario.applies(sub) < 0.2:
+                continue
+            result = scenario.run(sub, max_pages=max_pages)
+        except Exception as exc:  # noqa: BLE001 - one inner failure is not fatal
+            log.warning("inner scenario %s failed on %s: %s", cls.id, url, exc)
+            continue
+        if result.ok and result.rows:
+            return result.rows
+    return []
+
+
+def _el_text(el) -> str:
+    """Full text of an element incl. nested markup (scrapling xpath)."""
+    try:
+        parts = el.xpath("string(.)")
+    except Exception:  # noqa: BLE001 - parser quirk
+        return (el.text or "").strip()
+    return " ".join(str(p) for p in parts).strip() if parts else (el.text or "").strip()
+
+
+class L1(_AutoScenario):
+    """Static table (s7.4): >= 1 <table> with >= 5 body rows and a
+    name/company/exhibitor header cell; header cells map to fields with
+    the SAME role detector as Door C (detect_columns + rows_from_part)."""
+
+    id = "L1"
+    _NAME_HEADER_RE = re.compile(
+        r"name|company|exhibitor|firma|unternehmen"
+        r"|firm|supplier|aussteller",
+        re.I,
+    )
+
+    def _tables(self, ctx: PageContext) -> list[tuple]:
+        """(header_cells, body_rows) per table, or [] - via detect."""
+        tables = []
+        for table in ctx.selector.css("table"):
+            trs = table.css("tr")
+            if len(trs) < 6:  # header + >= 5 body rows
+                continue
+            header = [_el_text(c) for c in trs[0].css("th,td")]
+            if not any(self._NAME_HEADER_RE.search(h or "") for h in header):
+                continue
+            body = [[_el_text(c) for c in tr.css("th,td")] for tr in trs[1:]]
+            tables.append((header, body))
+        return tables
+
+    def applies(self, ctx: PageContext) -> float:
+        try:
+            return 1.0 if self._tables(ctx) else 0.0
+        except Exception:  # noqa: BLE001 - detection never raises
+            return 0.0
+
+    def run(self, ctx: PageContext, *, max_pages: int) -> ScenarioResult:
+        from buyerintel.imports.detect import detect_columns
+        from buyerintel.imports.reader import SheetPart
+        from buyerintel.imports.rows import rows_from_part
+        from buyerintel.intake.config import load_intake_config
+
+        config = load_intake_config()
+        all_rows: list[IntakeRow] = []
+        for index, (header, body) in enumerate(self._tables(ctx)):
+            part = SheetPart(
+                sheet=f"table{index}",
+                label=f"{ctx.url}#table{index}",
+                header_row=1,
+                header=header,
+                rows=body,
+            )
+            proposal = detect_columns(part, config=config)
+            result = rows_from_part(part, proposal)
+            all_rows.extend(result.rows)
+        return ScenarioResult(ok=bool(all_rows), rows=all_rows, pages=1)
+
+
+class L3(_AutoScenario):
+    """Plain list (s7.4): <ul>/<ol> with >= 8 <li> of short text and links;
+    the <li> text is the name, the link is the profile."""
+
+    id = "L3"
+
+    def applies(self, ctx: PageContext) -> float:
+        try:
+            items = ctx.selector.css("li")
+        except Exception:  # noqa: BLE001 - detection never raises
+            return 0.0
+        short_linked = [li for li in items if 0 < len(_el_text(li)) <= 80 and li.css("a")]
+        return 1.0 if len(short_linked) >= 8 else 0.0
+
+    def run(self, ctx: PageContext, *, max_pages: int) -> ScenarioResult:
+        from urllib.parse import urljoin
+
+        rows: list[IntakeRow] = []
+        for li in ctx.selector.css("li"):
+            text = _el_text(li)
+            if not (0 < len(text) <= 80):
+                continue
+            link = li.css("a[href]")
+            profile = urljoin(ctx.url, link[0].attrib.get("href", "")) if link else None
+            if not text or text.strip().casefold() in ctx.seen:
+                continue
+            ctx.seen.add(text.strip().casefold())
+            rows.append(IntakeRow(name=text.strip(), profile_url=profile, source_url=ctx.url))
+        return ScenarioResult(ok=bool(rows), rows=rows, pages=1)
+
+
+class L6(_AutoScenario):
+    """Alphabet or category index (s7.4): a row of single letters A-Z (or
+    0-9) as links, or category links; every link is visited and L1-L5 run
+    on each."""
+
+    id = "L6"
+    _LETTER_RE = re.compile(r"^[a-z0-9]$", re.I)
+
+    def applies(self, ctx: PageContext) -> float:
+        try:
+            links = ctx.selector.css("a[href]")
+        except Exception:  # noqa: BLE001 - detection never raises
+            return 0.0
+        letters = [a for a in links if self._LETTER_RE.match(_el_text(a) or "")]
+        if len(letters) >= 10:
+            return 1.0
+        return 0.0
+
+    def run(self, ctx: PageContext, *, max_pages: int) -> ScenarioResult:
+        from urllib.parse import urljoin
+
+        if ctx.fetch is None:
+            return ScenarioResult(
+                ok=False, rows=[], pages=1, notes=["no fetch callable"], error_class="network"
+            )
+        notes: list[str] = []
+        all_rows: list[IntakeRow] = []
+        visited = 0
+        links = [
+            urljoin(ctx.url, a.attrib.get("href", ""))
+            for a in ctx.selector.css("a[href]")
+            if self._LETTER_RE.match(_el_text(a) or "")
+        ]
+        for url in links:
+            try:
+                page_html = ctx.fetch(url)
+            except Exception as exc:  # noqa: BLE001 - one letter failing
+                notes.append(f"{url}: {exc}")
+                continue
+            visited += 1
+            if not page_html:
+                continue
+            all_rows.extend(_run_inner(ctx, page_html, url, max_pages=max_pages))
+        if not all_rows:
+            notes.append("letter pages produced no rows")
+            return ScenarioResult(
+                ok=False, rows=[], pages=visited, notes=notes, error_class="parse_empty"
+            )
+        return ScenarioResult(ok=True, rows=all_rows, pages=visited, notes=notes)
+
+
+class L7(_AutoScenario):
+    """Infinite scroll or Load more (s7.4): < 10 candidates and a button
+    matching load more/show more/mehr/voir plus. The browser rung scrolls
+    to the bottom and clicks until the item count stays stable for 2
+    rounds or `max_scroll_rounds`; the loop lives in the page_action
+    callable (s7.8), tested with a fake page - the real browser wiring is
+    M9.3.3."""
+
+    id = "L7"
+    _BUTTON_RE = re.compile(r"load more|show more|mehr|voir plus|more", re.I)
+    _DEFAULT_COUNT = "document.querySelectorAll('.card,.item,.ex-card,li').length"
+    _DEFAULT_BUTTON = "button"
+
+    def _buttons(self, ctx: PageContext) -> list:
+        try:
+            return [
+                b
+                for b in ctx.selector.css("button,a[role=button]")
+                if self._BUTTON_RE.search(_el_text(b) or "")
+            ]
+        except Exception:  # noqa: BLE001 - detection never raises
+            return []
+
+    def applies(self, ctx: PageContext) -> float:
+        if not self._buttons(ctx):
+            return 0.0
+        candidates = len(ctx.selector.css(".card,.item,.ex-card,li"))
+        return 1.0 if candidates < 10 else 0.0
+
+    def run(
+        self, ctx: PageContext, *, max_pages: int, max_scroll_rounds: int = 40
+    ) -> ScenarioResult:
+        if ctx.render is None:
+            return ScenarioResult(
+                ok=False,
+                rows=[],
+                pages=1,
+                notes=["browser unavailable; run: uv run scrapling install"],
+                error_class="needs_js",
+            )
+        buttons = self._buttons(ctx)
+        button_selector = "button" if buttons else self._DEFAULT_BUTTON
+
+        def action(page):
+            stable = 0
+            last = -1
+            for _ in range(max_scroll_rounds):
+                count = int(page.evaluate(self._DEFAULT_COUNT) or 0)
+                if count == last:
+                    stable += 1
+                    if stable >= 2:
+                        break
+                else:
+                    stable = 0
+                last = count
+                page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+                try:
+                    page.click(button_selector)
+                except Exception:  # noqa: BLE001 - button gone: done
+                    break
+
+        out = ctx.render(ctx.url, actions=action)
+        rows = _run_inner(ctx, out.html, out.final_url or ctx.url, max_pages=max_pages)
+        if not rows:
+            rows = _collect(_extract_all(out.html, out.final_url or ctx.url), ctx)
+        return ScenarioResult(
+            ok=bool(rows), rows=rows, pages=1, notes=["scroll/click loop finished"]
+        )
+
+
+class L9(_AutoScenario):
+    """Filter iteration (s7.4): country/category filter links with a
+    result-cap notice; filter values are visited one at a time (country
+    first) and L1-L8 run per value; rows are unioned."""
+
+    id = "L9"
+    _CAP_RE = re.compile(
+        r"showing (the )?first \d+|of \d+,?\d* results"
+        r"|\d+,?\d* results",
+        re.I,
+    )
+    _FILTER_RE = re.compile(r"[?&](country|category|industry|sector)=")
+
+    def _filter_links(self, ctx: PageContext) -> list[tuple[str, str]]:
+        """(dimension, absolute url) pairs; country first."""
+        from urllib.parse import urljoin
+
+        pairs: list[tuple[str, str]] = []
+        for a in ctx.selector.css("a[href]"):
+            href = a.attrib.get("href", "")
+            match = self._FILTER_RE.search(href)
+            if match:
+                pairs.append((match.group(1).lower(), urljoin(ctx.url, href)))
+        pairs.sort(key=lambda pair: 0 if pair[0] == "country" else 1)
+        return pairs
+
+    def applies(self, ctx: PageContext) -> float:
+        if not self._filter_links(ctx):
+            return 0.0
+        return 1.0 if self._CAP_RE.search(ctx.html or "") else 0.0
+
+    def run(self, ctx: PageContext, *, max_pages: int) -> ScenarioResult:
+        from buyerintel.exhibitors.auto import exhibitors_from_payload_json
+
+        if ctx.fetch is None:
+            return ScenarioResult(
+                ok=False, rows=[], pages=1, notes=["no fetch callable"], error_class="network"
+            )
+        all_rows: list[IntakeRow] = []
+        for _dimension, url in self._filter_links(ctx):
+            try:
+                page_html = ctx.fetch(url)
+            except Exception as exc:  # noqa: BLE001 - one value failing
+                log.warning("filter page %s failed: %s", url, exc)
+                continue
+            if not page_html:
+                continue
+            rows = _run_inner(ctx, page_html, url, max_pages=max_pages)
+            if not rows:
+                # an XHR-fed filter page: try payload mapping on the html
+                payload_rows = exhibitors_from_payload_json(page_html)
+                rows = _collect(payload_rows, ctx, source_url=url)
+            all_rows.extend(rows)
+        return ScenarioResult(ok=bool(all_rows), rows=all_rows, pages=1)
+
+
+class L10(_AutoScenario):
+    """Sitemap-driven profiles (s7.4): a sitemap (or sitemap index) with
+    >= 20 profile URLs; one thin IntakeRow per URL so the router sends
+    them to PROFILE_FOLLOW; up to `max_profiles` per run."""
+
+    id = "L10"
+    _PROFILE_RE = re.compile(r"company|exhibitor|member|profile|supplier", re.I)
+
+    def _sitemap_urls(self, ctx: PageContext) -> list[str]:
+        return re.findall(r"<loc>\s*([^<\s]+)\s*</loc>", ctx.html or "", re.I)
+
+    def applies(self, ctx: PageContext) -> float:
+        urls = self._sitemap_urls(ctx)
+        if "<urlset" in (ctx.html or "").lower() or "<sitemapindex" in (ctx.html or "").lower():
+            return 1.0 if len(urls) >= 20 else 0.0
+        return 0.0
+
+    def run(self, ctx: PageContext, *, max_pages: int, max_profiles: int = 5000) -> ScenarioResult:
+        urls = [u for u in self._sitemap_urls(ctx) if self._PROFILE_RE.search(u)]
+        if len(urls) < 20:
+            return ScenarioResult(
+                ok=False,
+                rows=[],
+                pages=1,
+                notes=["fewer than 20 profile URLs"],
+                error_class="no_list",
+            )
+        rows: list[IntakeRow] = []
+        for url in urls[:max_profiles]:
+            slug = url.rstrip("/").rsplit("/", 1)[-1]
+            name = re.sub(r"[-_]+", " ", slug).strip().title()
+            if not name or name.casefold() in ctx.seen:
+                continue
+            ctx.seen.add(name.casefold())
+            rows.append(IntakeRow(name=name, profile_url=url, source_url=ctx.url))
+        return ScenarioResult(ok=bool(rows), rows=rows, pages=1)
+
+
+class L11(_AutoScenario):
+    """Downloadable list (s7.4): a link to .xlsx/.xls/.csv (or a PDF whose
+    text contains Exhibitor/Member/Directory); .csv/.xlsx are handed to
+    Door C's parser with label `file-link:<host>`; a PDF needs a text
+    extractor (pypdf/pdftotext) - without one the result is `unverified`
+    and skipped."""
+
+    id = "L11"
+    _FILE_RE = re.compile(r"\.(csv|xlsx|xls|pdf)([?#]|$)", re.I)
+
+    def _file_links(self, ctx: PageContext) -> list[str]:
+        from urllib.parse import urljoin
+
+        return [
+            urljoin(ctx.url, a.attrib.get("href", ""))
+            for a in ctx.selector.css("a[href]")
+            if self._FILE_RE.search(a.attrib.get("href", ""))
+        ]
+
+    def applies(self, ctx: PageContext) -> float:
+        try:
+            return 1.0 if self._file_links(ctx) else 0.0
+        except Exception:  # noqa: BLE001 - detection never raises
+            return 0.0
+
+    def run(
+        self, ctx: PageContext, *, max_pages: int, max_bytes: int = 25 * 1024 * 1024
+    ) -> ScenarioResult:
+        from buyerintel.imports.detect import detect_columns
+        from buyerintel.imports.reader import read_file
+        from buyerintel.imports.rows import rows_from_part
+        from buyerintel.intake.config import load_intake_config
+
+        if ctx.fetch_bytes is None:
+            return ScenarioResult(
+                ok=False, rows=[], pages=1, notes=["no download callable"], error_class="network"
+            )
+        config = load_intake_config()
+        host = ctx.url.split("://", 1)[-1].split("/", 1)[0]
+        for url in self._file_links(ctx)[:5]:
+            suffix = url.split("?", 1)[0].rsplit(".", 1)[-1].lower()
+            try:
+                data = ctx.fetch_bytes(url)
+            except Exception as exc:  # noqa: BLE001 - one file failing
+                log.warning("download %s failed: %s", url, exc)
+                continue
+            if not data or len(data) > max_bytes:
+                continue
+            if suffix == "pdf":
+                import importlib.util
+
+                if importlib.util.find_spec("pypdf") is None:
+                    return ScenarioResult(
+                        ok=False,
+                        rows=[],
+                        pages=1,
+                        notes=["pdf text extraction unavailable - unverified"],
+                    )
+                return ScenarioResult(
+                    ok=False, rows=[], pages=1, notes=["pdf parsing not implemented - unverified"]
+                )
+            # .csv/.xlsx: Door C's parser (section 9)
+            import tempfile
+
+            with tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / f"download.{suffix}"
+                path.write_bytes(data)
+                parts = read_file(path)
+                rows: list[IntakeRow] = []
+                for part in parts:
+                    part.label = f"file-link:{host}"
+                    proposal = detect_columns(part, config=config)
+                    result = rows_from_part(part, proposal)
+                    rows.extend(result.rows)
+            if rows:
+                return ScenarioResult(ok=True, rows=rows, pages=1, notes=[f"parsed {url}"])
+        return ScenarioResult(
+            ok=False,
+            rows=[],
+            pages=1,
+            notes=["no downloadable list parsed"],
+            error_class="parse_empty",
+        )
+
+
+class L13(_AutoScenario):
+    """Shadow DOM or iframe content (s7.4): the cards exist only inside an
+    iframe (or a shadow root, browser rung M9.3.3 with pierce_shadow); for
+    an iframe the src is taken and the ladder runs on that URL."""
+
+    id = "L13"
+
+    def _iframes(self, ctx: PageContext) -> list[str]:
+        from buyerintel.exhibitors.auto import detect_embeds
+
+        return detect_embeds(ctx.html)["iframes"]
+
+    def applies(self, ctx: PageContext) -> float:
+        try:
+            iframes = self._iframes(ctx)
+        except Exception:  # noqa: BLE001 - detection never raises
+            return 0.0
+        if not iframes:
+            return 0.0
+        # the cards must NOT be visible in the main document
+        candidates = len(ctx.selector.css(".card,.item,.ex-card,li"))
+        return 1.0 if candidates < 10 else 0.0
+
+    def run(self, ctx: PageContext, *, max_pages: int) -> ScenarioResult:
+        if ctx.fetch is None:
+            return ScenarioResult(
+                ok=False, rows=[], pages=1, notes=["no fetch callable"], error_class="network"
+            )
+        for src in self._iframes(ctx)[:5]:
+            try:
+                embed_html = ctx.fetch(src)
+            except Exception as exc:  # noqa: BLE001 - one iframe failing
+                log.warning("iframe %s failed: %s", src, exc)
+                continue
+            if not embed_html:
+                continue
+            rows = _run_inner(ctx, embed_html, src, max_pages=max_pages)
+            if rows:
+                return ScenarioResult(ok=True, rows=rows, pages=1)
+        return ScenarioResult(
+            ok=False,
+            rows=[],
+            pages=1,
+            notes=["iframe content produced no rows"],
+            error_class="parse_empty",
+        )
+
+
+# ---------------------------------------------------- detail-page scenarios
+
+
+class D1(_AutoScenario):
+    """Generic profile page (s7.4)."""
+
+    id = "D1"
+    _WEBSITE_LABEL_RE = re.compile(r"website|web|homepage|url|www", re.I)
+    _ADDRESS_LABEL_RE = re.compile(
+        r"address|anschrift|adresse|location"
+        r"|ort",
+        re.I,
+    )
+    _PRODUCTS_HEADING_RE = re.compile(
+        r"products|categories|range|produkte"
+        r"|sortiment",
+        re.I,
+    )
+    _SOCIAL_RE = re.compile(
+        r"linkedin\.com|facebook\.com|instagram\.com"
+        r"|x\.com|twitter\.com|youtube\.com|tiktok\.com",
+        re.I,
+    )
+    _EMAIL_RE = re.compile(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[A-Za-z]{2,}")
+    _PHONE_RE = re.compile(r"tel:\+?[\d\s()+-]{7,}")
+    _DOMAIN_TEXT_RE = re.compile(r"^[a-z0-9-]+(\.[a-z0-9-]+)+$", re.I)
+
+    def applies(self, ctx: PageContext) -> float:
+        try:
+            if not ctx.selector.css("h1"):
+                return 0.0
+        except Exception:  # noqa: BLE001 - detection never raises
+            return 0.0
+        html = ctx.html or ""
+        return (
+            1.0
+            if (self._WEBSITE_LABEL_RE.search(html) or "mailto:" in html or "tel:" in html)
+            else 0.0
+        )
+
+    def run(self, ctx: PageContext, *, max_pages: int) -> ScenarioResult:
+        from buyerintel.intake.normalize import normalize_website
+
+        sel = ctx.selector
+        source_host = ctx.url.split("://", 1)[-1].split("/", 1)[0].removeprefix("www.")
+        row = IntakeRow(name="")
+        headings = sel.css("h1")
+        row.name = _el_text(headings[0]) if headings else ""
+        if not row.name and sel.css("title"):
+            row.name = _el_text(sel.css("title")[0])
+
+        non_company = {
+            "facebook.com",
+            "linkedin.com",
+            "instagram.com",
+            "x.com",
+            "twitter.com",
+            "youtube.com",
+            "tiktok.com",
+        }
+        for block in sel.css("div,section,footer,aside,p,td"):
+            text = _el_text(block)
+            if not self._WEBSITE_LABEL_RE.search(text):
+                continue
+            for a in block.css("a[href]"):
+                href = a.attrib.get("href", "")
+                if href.startswith(("mailto:", "tel:")):
+                    continue
+                host = (
+                    href.split("://", 1)[-1].split("/", 1)[0].removeprefix("www.")
+                    if "://" in href
+                    else ""
+                )
+                anchor = _el_text(a)
+                if not host:
+                    if self._DOMAIN_TEXT_RE.match(anchor or ""):
+                        host = anchor
+                    else:
+                        continue
+                if host == source_host or host in non_company:
+                    continue
+                domain, full_url, _ = normalize_website(
+                    href if "://" in href else f"https://{host}", non_company
+                )
+                if domain:
+                    row.website = full_url
+                    break
+            if row.website:
+                break
+
+        row.emails = [
+            href.split(":", 1)[1]
+            for href in [a.attrib.get("href", "") for a in sel.css("a[href]")]
+            if href.startswith("mailto:")
+        ]
+        if not row.emails:
+            row.emails = self._EMAIL_RE.findall(
+                sel.css("body")[0] and _el_text(sel.css("body")[0]) or ""
+            )
+        row.phones = [
+            href.split(":", 1)[1]
+            for href in [a.attrib.get("href", "") for a in sel.css("a[href]")]
+            if href.startswith("tel:")
+        ]
+        if not row.phones:
+            import phonenumbers
+
+            body_text = _el_text(sel.css("body")[0]) if sel.css("body") else ""
+            for match in phonenumbers.PhoneNumberMatcher(body_text, None):
+                digits = re.sub(r"\D", "", str(match.number.national_number))
+                if len(digits) >= 7:
+                    row.phones.append(str(match.number.national_number))
+
+        _ADDRESS_VALUE_RE = re.compile(
+            r"(?:address|anschrift|adresse|location|ort)\s*[:\-]?\s*"
+            r"([^\n]{5,160})",
+            re.I,
+        )
+        _ADDRESS_STOP_RE = re.compile(
+            r"https?://|www\.|linkedin\.com|facebook\.com|instagram\.com"
+            r"|youtube\.com|tiktok\.com|x\.com|twitter\.com|[\w.+-]+@"
+            r"|\bproducts\b|\bcategories\b|\brange\b",
+            re.I,
+        )
+        body = sel.css("body")
+        body_text = _el_text(body[0]) if body else ""
+        match = _ADDRESS_VALUE_RE.search(body_text)
+        if match:
+            candidate = _ADDRESS_STOP_RE.split(match.group(1))[0]
+            candidate = candidate.strip(" ,.-")
+            if len(candidate) >= 5 and any(ch.isdigit() for ch in candidate):
+                row.address = candidate
+
+        for heading in sel.css("h1,h2,h3,h4"):
+            if self._PRODUCTS_HEADING_RE.search(_el_text(heading) or ""):
+                products = []
+                for sibling in heading.xpath("following-sibling::ul//li"):
+                    products.append(_el_text(sibling))
+                if products:
+                    row.products_text = ", ".join(products)
+                    break
+
+        for a in sel.css("a[href]"):
+            href = a.attrib.get("href", "")
+            if self._SOCIAL_RE.search(href):
+                row.social_urls.append(href)
+
+        if not row.name:
+            return ScenarioResult(
+                ok=False,
+                rows=[],
+                pages=1,
+                notes=["no name on the profile page"],
+                error_class="parse_empty",
+            )
+        return ScenarioResult(ok=True, rows=[row], pages=1)
+
+
+class D2(_AutoScenario):
+    """Detail page with JSON-LD (s7.4): Organization/LocalBusiness first
+    (name, url, telephone, email, address, sameAs), D1 fallback."""
+
+    id = "D2"
+
+    def applies(self, ctx: PageContext) -> float:
+        from buyerintel.exhibitors.auto import detect_embeds
+
+        return 1.0 if detect_embeds(ctx.html)["ldjson"] else 0.0
+
+    def run(self, ctx: PageContext, *, max_pages: int) -> ScenarioResult:
+        result = D1().run(ctx, max_pages=max_pages)
+        row = result.rows[0] if result.rows else IntakeRow(name="")
+        import json as _json
+
+        for script in ctx.selector.css("script[type='application/ld+json']"):
+            try:
+                data = _json.loads(_el_text(script))
+            except ValueError:
+                continue
+            if not isinstance(data, dict):
+                continue
+            if data.get("@type") not in ("Organization", "LocalBusiness", "Corporation"):
+                continue
+            if data.get("name"):
+                row.name = str(data["name"]).strip()
+            if data.get("url"):
+                row.website = str(data["url"])
+            if data.get("telephone"):
+                row.phones.insert(0, str(data["telephone"]))
+            if data.get("email"):
+                row.emails.insert(0, str(data["email"]))
+            address = data.get("address")
+            if isinstance(address, dict):
+                row.address = (
+                    ", ".join(
+                        str(address.get(k))
+                        for k in ("streetAddress", "postalCode")
+                        if address.get(k)
+                    )
+                    or None
+                )
+                row.city = address.get("addressLocality")
+            elif isinstance(address, str):
+                row.address = address
+            for social in data.get("sameAs") or []:
+                if social not in row.social_urls:
+                    row.social_urls.append(str(social))
+            return ScenarioResult(ok=bool(row.name), rows=[row], pages=1)
+        return result
+
+
+class D3(_AutoScenario):
+    """Detail page loaded by XHR (s7.4): browser rung, capture JSON as in
+    L8, map the object with the same field detector."""
+
+    id = "D3"
+
+    def applies(self, ctx: PageContext) -> float:
+        return L8().applies(ctx)
+
+    def run(self, ctx: PageContext, *, max_pages: int) -> ScenarioResult:
+        from buyerintel.exhibitors.auto import exhibitors_from_payload_json
+
+        if ctx.render is None:
+            return ScenarioResult(
+                ok=False,
+                rows=[],
+                pages=1,
+                notes=["browser unavailable; run: uv run scrapling install"],
+                error_class="needs_js",
+            )
+        out = ctx.render(ctx.url)
+        for payload in out.json_payloads:
+            found = exhibitors_from_payload_json(payload)
+            if not found:
+                continue
+            # the same field detector as Door C on the extracted dict
+            from buyerintel.imports.detect import detect_columns
+            from buyerintel.imports.reader import SheetPart
+            from buyerintel.imports.rows import rows_from_part
+            from buyerintel.intake.config import load_intake_config
+
+            headers = list(found[0].keys())
+            body = [[str(d.get(h) or "") for h in headers] for d in found]
+            part = SheetPart(
+                sheet="payload", label=ctx.url, header_row=1, header=headers, rows=body
+            )
+            proposal = detect_columns(part, config=load_intake_config())
+            result = rows_from_part(part, proposal)
+            rows = result.rows or [_to_intake_row(d, ctx.url, ctx) for d in found]
+            for r in rows:
+                if r.source_url is None:
+                    r.source_url = out.final_url or ctx.url
+            return ScenarioResult(ok=bool(rows), rows=rows, pages=1)
+        return ScenarioResult(
+            ok=False,
+            rows=[],
+            pages=1,
+            notes=["render produced no mappable JSON payloads"],
+            error_class="parse_empty",
+        )

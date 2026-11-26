@@ -1,0 +1,21 @@
+# Scenario verification status (04_M9 s7.4, task M9.3.2).
+# verified: live    - the fixture was saved from a real site
+#           synthetic - the fixture was written by hand (the UI shows this)
+version: 1
+scenarios:
+  L1: {verified: synthetic, date: 2026-11-26}
+  L2: {verified: synthetic, date: 2026-11-26}
+  L3: {verified: synthetic, date: 2026-11-26}
+  L4: {verified: synthetic, date: 2026-11-26}
+  L5: {verified: synthetic, date: 2026-11-26}
+  L6: {verified: synthetic, date: 2026-11-26}
+  L7: {verified: synthetic, date: 2026-11-26}
+  L8: {verified: synthetic, date: 2026-11-26}
+  L9: {verified: synthetic, date: 2026-11-26}
+  L10: {verified: synthetic, date: 2026-11-26}
+  L11: {verified: synthetic, date: 2026-11-26}
+  L12: {verified: synthetic, date: 2026-11-26}
+  L13: {verified: synthetic, date: 2026-11-26}
+  D1: {verified: synthetic, date: 2026-11-26}
+  D2: {verified: synthetic, date: 2026-11-26}
+  D3: {verified: synthetic, date: 2026-11-26}

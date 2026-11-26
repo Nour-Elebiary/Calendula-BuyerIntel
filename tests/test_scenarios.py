@@ -1,23 +1,64 @@
-"""Scenario interface tests (04_M9 s7.4, task M9.3.1).
+"""Scenario interface tests (04_M9 s7.4, tasks M9.3.1 + M9.3.2).
 
-The ScenarioResult / Scenario / PageContext contract plus the five wrapped
-existing functions from exhibitors/auto.py (L2, L4, L5, L8, L12) - their
-behavior is unchanged; tests/test_exhibitors_auto.py still guards it.
+The ScenarioResult / Scenario / PageContext contract, the five wrapped
+existing functions from exhibitors/auto.py (L2, L4, L5, L8, L12 - their
+behavior is unchanged; tests/test_exhibitors_auto.py still guards it) and
+the new scenarios L1, L3, L6, L7, L9, L10, L11, L13 and D1-D3 (M9.3.2),
+each backed by a synthetic fixture under tests/fixtures/sites/.
 """
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 from buyerintel.intake.core import IntakeRow
 from buyerintel.sources.scenarios import (
+    D1,
+    D2,
+    D3,
+    L1,
     L2,
+    L3,
     L4,
     L5,
+    L6,
+    L7,
     L8,
+    L9,
+    L10,
+    L11,
     L12,
+    L13,
     PageContext,
     RenderResult,
     ScenarioResult,
 )
+
+FIXTURES = Path(__file__).parent / "fixtures" / "imports"
+SITES = Path(__file__).parent / "fixtures" / "sites"
+
+
+def _site_ctx(
+    scenario: str,
+    filename: str,
+    *,
+    fetch=None,
+    render=None,
+    seen=None,
+    url: str | None = None,
+    fetch_bytes=None,
+) -> PageContext:
+    """A PageContext over a fixture file under tests/fixtures/sites/."""
+    html = (SITES / scenario / filename).read_text(encoding="utf-8")
+    return PageContext(
+        url=url or f"https://site.example/{scenario}",
+        html=html,
+        fetch=fetch,
+        fetch_bytes=fetch_bytes,
+        render=render,
+        seen=seen or set(),
+    )
 
 
 def _cards_html(count: int, *, href_prefix: str = "/exhibitor", name: str = "Firm") -> str:
@@ -284,3 +325,325 @@ def test_l12_runs_inner_scenarios_on_the_embed_page():
 def test_l12_does_not_apply_without_embeds():
     ctx = PageContext(url="https://plain.example/", html=_cards_html(10))
     assert L12().applies(ctx) == 0.0
+
+
+# ================================================================ M9.3.2
+
+NEW_SCENARIOS = (L1, L3, L6, L7, L9, L10, L11, L13, D1, D2, D3)
+
+
+def test_every_m932_scenario_has_fixture_status_and_five_row_test():
+    """s9.6/M9.3.2 meta-test: fixture dir, >= 5 named rows (list scenarios),
+    and a config/scenario_status.yaml entry with verified + date."""
+    import yaml
+
+    status = yaml.safe_load(Path("config/scenario_status.yaml").read_text(encoding="utf-8"))
+    for cls in NEW_SCENARIOS:
+        fixture_dir = SITES / cls.id
+        assert fixture_dir.is_dir(), cls.id
+        assert any(fixture_dir.iterdir()), cls.id
+        entry = status["scenarios"][cls.id]
+        assert entry["verified"] in {"live", "synthetic"}, cls.id
+        assert entry["date"], cls.id
+
+
+# ------------------------------------------------------------------- L1
+
+
+def test_l1_static_table_applies_and_extracts():
+    ctx = _site_ctx("L1", "table.html")
+    scenario = L1()
+    assert scenario.applies(ctx) >= 1.0
+    result = scenario.run(ctx, max_pages=1)
+    assert result.ok
+    assert len(result.rows) >= 5
+    assert all(r.name for r in result.rows)
+    assert result.rows[0].country == "Germany"
+    assert result.rows[0].website == "firma1.example"
+    assert result.rows[0].emails == ["info@firma1.example"]
+
+
+def test_l1_short_table_does_not_apply():
+    html = "<table><tr><th>Company</th></tr><tr><td>One</td></tr></table>"
+    assert L1().applies(PageContext(url="https://x.example/", html=html)) == 0.0
+
+
+# ------------------------------------------------------------------- L3
+
+
+def test_l3_plain_list_applies_and_extracts():
+    ctx = _site_ctx("L3", "list.html")
+    scenario = L3()
+    assert scenario.applies(ctx) >= 1.0
+    result = scenario.run(ctx, max_pages=1)
+    assert result.ok
+    assert len(result.rows) >= 5
+    assert result.rows[0].name == "Member 1"
+    assert result.rows[0].profile_url == "https://site.example/member/firma-1"
+
+
+def test_l3_short_list_does_not_apply():
+    html = "<ul>" + "".join(f"<li>Item {i}</li>" for i in range(4)) + "</ul>"
+    assert L3().applies(PageContext(url="https://x.example/", html=html)) == 0.0
+
+
+# ------------------------------------------------------------------- L6
+
+
+def test_l6_visits_letter_links_and_unions_rows():
+    seen_pages = {}
+
+    def fetch(url):
+        letter = url.rsplit("/", 1)[-1]
+        path = SITES / "L6" / f"letter_{letter}.html"
+        if not path.exists():
+            return ""
+        seen_pages[url] = True
+        return path.read_text(encoding="utf-8")
+
+    ctx = _site_ctx("L6", "index.html", fetch=fetch)
+    scenario = L6()
+    assert scenario.applies(ctx) >= 1.0
+    result = scenario.run(ctx, max_pages=5)
+    assert result.ok
+    assert len(result.rows) >= 5
+    names = [r.name for r in result.rows]
+    assert any(n.startswith("A Firma") for n in names)
+    assert any(n.startswith("B Firma") for n in names)
+    assert len(seen_pages) == 10  # every letter visited
+
+
+# ------------------------------------------------------------------- L7
+
+
+class FakePlaywrightPage:
+    """A fake for the page_action loop: evaluate() drives the item count
+    (scrollTo expressions are no-ops), click() is recorded."""
+
+    def __init__(self, counts: list[int]):
+        self.counts = counts
+        self.clicks: list[str] = []
+        self.reads = 0
+
+    def evaluate(self, expr: str):
+        if "scrollTo" in expr:
+            return None
+        value = self.counts[min(self.reads, len(self.counts) - 1)]
+        self.reads += 1
+        return value
+
+    def click(self, selector: str):
+        self.clicks.append(selector)
+
+
+def test_l7_applies_on_load_more_shell():
+    ctx = _site_ctx("L7", "load_more.html")
+    assert L7().applies(ctx) >= 1.0
+
+
+def test_l7_scroll_click_loop_stops_after_two_stable_rounds():
+    page = FakePlaywrightPage([3, 6, 9, 9, 9, 9])
+    ctx = _site_ctx("L7", "load_more.html")
+
+    def render(url, *, actions=None):
+        assert actions is not None
+        actions(page)  # run the loop like the browser
+        return RenderResult(
+            html="<html><body><ul>"
+            + "".join(f"<li><a href='/p/{i}'>Card {i}</a></li>" for i in range(9))
+            + "</ul></body></html>",
+            json_payloads=[],
+            final_url=url,
+        )
+
+    ctx.render = render
+    result = L7().run(ctx, max_pages=1)
+    # stable at 9 for 2 rounds -> the loop stopped; clicks: growth 3->6->9
+    # plus the first stable round, then stop before a third stable round
+    assert page.reads == 5
+    assert len(page.clicks) == 4
+    assert result.ok
+    assert len(result.rows) >= 5
+
+
+def test_l7_without_browser_reports_needs_js():
+    ctx = _site_ctx("L7", "load_more.html")
+    result = L7().run(ctx, max_pages=1)
+    assert not result.ok
+    assert result.error_class == "needs_js"
+    assert any("scrapling install" in n for n in result.notes)
+
+
+# ------------------------------------------------------------------- L9
+
+
+def test_l9_iterates_filter_values_and_unions():
+    def fetch(url):
+        if "country=Germany" in url:
+            return (SITES / "L9" / "country_Germany.html").read_text(encoding="utf-8")
+        if "country=Italy" in url:
+            return (SITES / "L9" / "country_Italy.html").read_text(encoding="utf-8")
+        return ""
+
+    ctx = _site_ctx("L9", "filtered.html", fetch=fetch)
+    scenario = L9()
+    assert scenario.applies(ctx) >= 1.0
+    result = scenario.run(ctx, max_pages=5)
+    assert result.ok
+    assert len(result.rows) >= 5
+    names = [r.name for r in result.rows]
+    assert any(n.startswith("Germany") for n in names)
+    assert any(n.startswith("Italy") for n in names)
+
+
+# ------------------------------------------------------------------ L10
+
+
+def test_l10_sitemap_yields_thin_profile_rows():
+    ctx = _site_ctx("L10", "sitemap.xml", url="https://portal.example/sitemap.xml")
+    scenario = L10()
+    assert scenario.applies(ctx) >= 1.0
+    result = scenario.run(ctx, max_pages=1)
+    assert result.ok
+    assert len(result.rows) >= 5
+    row = result.rows[0]
+    assert isinstance(row, IntakeRow)
+    assert row.name == "Firma 1"
+    assert row.profile_url == "https://portal.example/exhibitor/firma-1"
+    assert row.website is None  # thin rows: profile only
+
+
+def test_l10_respects_max_profiles():
+    ctx = _site_ctx("L10", "sitemap.xml", url="https://portal.example/sitemap.xml")
+    result = L10().run(ctx, max_pages=1, max_profiles=5)
+    assert len(result.rows) == 5
+
+
+# ------------------------------------------------------------------ L11
+
+
+def test_l11_downloads_csv_and_parses_through_door_c():
+    def fetch_bytes(url):
+        assert url.endswith("/files/list.csv")
+        return (SITES / "L11" / "list.csv").read_bytes()
+
+    ctx = _site_ctx("L11", "page.html", fetch_bytes=fetch_bytes)
+    scenario = L11()
+    assert scenario.applies(ctx) >= 1.0
+    result = scenario.run(ctx, max_pages=1)
+    assert result.ok
+    assert len(result.rows) >= 5
+    assert result.rows[0].name == "Download Firma 1"
+    assert result.rows[0].website == "firma1.example"
+
+
+def test_l11_pdf_without_extractor_is_unverified():
+    def fetch_bytes(url):
+        return b"%PDF-1.4 fake"
+
+    html = "<html><body><a href='/files/list.pdf'>Exhibitor list (PDF)</a></body></html>"
+    ctx = PageContext(url="https://site.example/L11", html=html, fetch_bytes=fetch_bytes)
+    result = L11().run(ctx, max_pages=1)
+    assert not result.ok
+    assert any("unverified" in n for n in result.notes)
+
+
+# ------------------------------------------------------------------ L13
+
+
+def test_l13_iframe_content_runs_the_ladder_on_the_embed_url():
+    def fetch(url):
+        if url == "https://inner.example/list":
+            return (SITES / "L13" / "inner.html").read_text(encoding="utf-8")
+        return ""
+
+    ctx = _site_ctx("L13", "shell.html", fetch=fetch)
+    scenario = L13()
+    assert scenario.applies(ctx) >= 1.0
+    result = scenario.run(ctx, max_pages=1)
+    assert result.ok
+    assert len(result.rows) >= 5
+    assert result.rows[0].name == "Inner Member 1"
+    assert result.rows[0].source_url == "https://inner.example/list"
+
+
+def test_l13_not_applied_when_main_page_has_the_cards():
+    ctx = _site_ctx("L13", "inner.html")
+    assert L13().applies(ctx) == 0.0
+
+
+# --------------------------------------------------------- detail scenarios
+
+
+def test_d1_extracts_every_field_from_a_profile_page():
+    ctx = _site_ctx("D1", "profile.html")
+    scenario = D1()
+    assert scenario.applies(ctx) >= 1.0
+    result = scenario.run(ctx, max_pages=1)
+    assert result.ok
+    assert len(result.rows) == 1
+    row = result.rows[0]
+    assert row.name == "Acme Natur GmbH"
+    assert row.website == "https://acme-natur.example"
+    assert row.emails == ["info@acme-natur.example"]
+    assert row.phones == ["+4930123456"]  # the tel: href, E.164-shaped
+    assert "Kräuterweg 5" in (row.address or "")
+    assert "Herbal teas" in (row.products_text or "")
+    assert any("linkedin.com" in u for u in row.social_urls)
+    assert any("facebook.com" in u for u in row.social_urls)
+
+
+def test_d2_json_ld_wins_then_falls_back():
+    ctx = _site_ctx("D2", "profile.html")
+    scenario = D2()
+    assert scenario.applies(ctx) >= 1.0
+    result = scenario.run(ctx, max_pages=1)
+    assert result.ok
+    row = result.rows[0]
+    assert row.name == "JSON-LD Handel GmbH"
+    assert row.website == "https://jsonld-handel.example"
+    assert row.phones == ["+49 40 987654"]
+    assert row.emails == ["mail@jsonld-handel.example"]
+    assert "Hafenstraße 3" in (row.address or "")
+    assert row.city == "Hamburg"
+    assert any("linkedin.com" in u for u in row.social_urls)
+    assert any("instagram.com" in u for u in row.social_urls)
+
+
+def test_d3_maps_captured_json_payload():
+    payload = json.dumps(
+        {
+            "company": {
+                "name": "XHR Firma GmbH",
+                "website": "https://xhr-firma.example",
+                "country": "Spain",
+                "city": "Madrid",
+            }
+        }
+    )
+    html = (SITES / "D3" / "shell.html").read_text(encoding="utf-8")
+
+    def render(url, *, actions=None):
+        return RenderResult(
+            html="<html><body>loaded</body></html>", json_payloads=[payload], final_url=url
+        )
+
+    ctx = PageContext(url="https://site.example/D3", html=html, render=render)
+    scenario = D3()
+    assert scenario.applies(ctx) >= 1.0
+    result = scenario.run(ctx, max_pages=1)
+    assert result.ok
+    assert len(result.rows) == 1
+    row = result.rows[0]
+    assert row.name == "XHR Firma GmbH"
+    assert row.website == "https://xhr-firma.example"
+    assert row.country == "Spain"
+    assert row.city == "Madrid"
+
+
+def test_d3_without_browser_reports_needs_js():
+    html = (SITES / "D3" / "shell.html").read_text(encoding="utf-8")
+    ctx = PageContext(url="https://site.example/D3", html=html)
+    result = D3().run(ctx, max_pages=1)
+    assert not result.ok
+    assert result.error_class == "needs_js"

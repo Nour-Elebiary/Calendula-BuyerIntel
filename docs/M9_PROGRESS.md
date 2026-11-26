@@ -6,9 +6,9 @@ Spec: `docs/04_M9_PIPELINE.md`. Read order at session start: `01_SPEC.md`, `02_W
 
 ## Current
 
-- Task: none in progress (M9.3.1 done and committed; see the Completed list).
-- Files touched in M9.3.1: `src/buyerintel/sources/scenarios.py` (new: RenderResult, ScenarioResult, PageContext, Scenario protocol, L2/L4/L5/L8/L12 wrappers, _extract_all/_collect helpers), `tests/test_scenarios.py` (new, 20 tests), plus this file and `docs/DECISIONS.md`.
-- Next exact step: start M9.3.2 (new scenarios L1, L3, L6, L7, L9, L10, L11, L13 and detail scenarios D1-D3; fixtures under `tests/fixtures/sites/<scenario>/`; entry in `config/scenario_status.yaml`; proof: `uv run pytest tests/test_scenarios.py -q`).
+- Task: none in progress (M9.3.2 done and committed; see the Completed list).
+- Files touched in M9.3.2: `src/buyerintel/sources/scenarios.py` (new classes L1, L3, L6, L7, L9, L10, L11, L13, D1, D2, D3 + `_run_inner`/`_el_text`/`_visible_text` helpers; PageContext gained `fetch_bytes`), `config/scenario_status.yaml` (new, all 16 scenarios `synthetic` 2026-11-26), `tests/test_scenarios.py` (20 new tests, 40 total), `tests/fixtures/sites/` (new, 25 files), plus this file and `docs/DECISIONS.md`.
+- Next exact step: start M9.3.3 (`PageContext.render` + browser rung + scroll/click loops; `FetchLadder.fetch(min_visible_chars=...)` JS-shell escalation; proof: stub `page_action` test stops the scroll loop after 2 stable rounds; 200-shell test gets `needs_js`).
 
 ## Completed (task, date, proof)
 
@@ -529,7 +529,23 @@ M9.3 Door A (websites, sources, scenarios):
 
   Library verification (rule 2): scrapling `Selector.find_similar(similarity_threshold=0.2, ignore_attributes=('href','src'), match_text=False)` probed - it returns the sibling cards EXCLUDING the element itself (9 for a 10-card grid), so the s7.4 "8 or more similar elements" check is `len(similar) >= 8` over the returned siblings; `Selector.css`/`attrib`/`text` confirmed on 3.1.5-era scrapling; no other new library calls.
 
-- [ ] **M9.3.2** Scenarios L1, L3, L6, L7, L9, L10, L11, L13 and D1-D3, each with a fixture and `config/scenario_status.yaml`. Proof: `uv run pytest tests/test_scenarios.py -q`.
+- [x] **M9.3.2** (2026-11-26) The eleven new scenarios (s7.4 table), each with a synthetic fixture under `tests/fixtures/sites/<id>/`, a test, and a `config/scenario_status.yaml` entry: **L1** static tables - >= 5 body rows and a name/company/exhibitor header cell; header cells map through the SAME Door C role detector (`detect_columns` + `rows_from_part` on a hand-built `SheetPart`). **L3** plain lists - >= 8 short linked `<li>`; text is the name, the link the resolved profile_url. **L6** alphabet/category index - >= 10 single-letter links; every letter page visited, L1-L4 run per page, rows unioned. **L7** load-more/infinite scroll - < 10 candidates plus a load-more/show-more/mehr/voir-plus button; the scroll-and-click loop lives in the page_action callable (s7.8) and stops after 2 stable rounds or `max_scroll_rounds` (40); without a render callable it reports `needs_js` with the verified note `browser unavailable; run: uv run scrapling install`. **L9** filter iteration - filter links (country first) + a result-cap notice; values visited one at a time, L1-L4 (plus payload mapping) per value, rows unioned. **L10** sitemap profiles - >= 20 URLs containing company/exhibitor/member/profile/supplier; one thin IntakeRow per URL (`name` from the slug, `profile_url`), capped at `max_profiles` (5000). **L11** downloadable lists - .csv/.xlsx handed to Door C's parser with label `file-link:<host>` (25 MB cap; `PageContext` gained `fetch_bytes`); PDF without a text extractor (pypdf NOT installed) is reported `unverified` and skipped, per spec. **L13** iframe/shadow-DOM content - iframe present AND < 10 candidates in the main document; runs the ladder on the iframe src. **D1** generic profile - website from a website-labelled block or bare-domain anchor text (external, non-company host), mailto:/tel: links + email/phone regexes (`PhoneNumberMatcher` with region None), address label regex over the body text (URL/email/social/heading stop markers), product lists under matching headings, social links. **D2** JSON-LD - Organization/LocalBusiness name/url/telephone/email/address/sameAs first, D1 fallback. **D3** XHR detail - captured payloads through `exhibitors_from_payload_json` + the Door C field detector; `needs_js` without a browser. Acceptance: `uv run pytest tests/test_scenarios.py -q`. Proof:
+
+  ```text
+  $ uv run pytest tests/test_scenarios.py -q
+  40 passed, 0 failed (junitxml: tests=40 failures=0 errors=0; 20 new)
+  $ uv run pytest tests/test_exhibitors_auto.py --junitxml=...
+  tests=26 failures=0 errors=0            (M9.3.1 wrappers unchanged)
+  $ uv run pytest --tb=no -q              # full suite; this console drops
+  EXIT=0                                  # pytest's summary line, so counts
+                                          # via --junitxml:
+  tests=763 failures=0 errors=0 skipped=0   (743 before + 20 new)
+  $ uv run ruff check src/buyerintel/sources/scenarios.py tests/test_scenarios.py
+  All checks passed!
+  ```
+
+  Library verification (rule 2): scrapling probed - `el.text` misses nested markup, `el.xpath("string(.)")` returns text handlers (used as `_el_text`); `phonenumbers.PhoneNumberMatcher(text, region)` probed working; pypdf probed NOT installed (so L11's PDF path reports `unverified` without adding a dependency); `uv run scrapling --help` confirms `install` is the right sub-command for the s7.8 note.
+
 - [ ] **M9.3.3** `PageContext.render` + browser rung + scroll/click loops; `FetchLadder.fetch(min_visible_chars=...)` JS-shell escalation. Proof: stub `page_action` test stops the scroll loop after 2 stable rounds; 200-shell test gets `needs_js`.
 - [ ] **M9.3.4** `sources/registry.py::upsert_source`, `sources-add`, `sources-list`, `sources-seed` (expo rows from `config/expo_maps` stems). Proof: same URL twice (tracking query, different case) creates one row.
 - [ ] **M9.3.5** `sources/probe.py`, `SOURCE_PROBE`, `MINE_SOURCE`, `scrape_run`, error-class table, local `http.server` tests. Proof: `tests/test_probe_mine.py` shows active+intake+appearances, `no_list`, `needs_js`, `blocked`.
