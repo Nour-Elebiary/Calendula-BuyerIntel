@@ -117,8 +117,11 @@ def test_strong_buyer_reaches_high_score(session):
                              value="https://linkedin.com/company/nile", confidence=0.8))
     session.add(EnrichCheckpoint(company_id=strong.id, stage="s4", status="done",
                                  detail={"pages": 6}))
-    expo = Expo(name="Anuga")
-    session.add(expo)
+    # migration 0005 seeds the expo maps' rows in fresh databases - reuse
+    expo = session.query(Expo).filter_by(name="Anuga").one_or_none()
+    if expo is None:
+        expo = Expo(name="Anuga")
+        session.add(expo)
     session.flush()
     edition = ExpoEdition(expo_id=expo.id, year=__import__("datetime").datetime.now().year)
     session.add(edition)

@@ -92,8 +92,11 @@ def test_match_is_idempotent(session):
 def test_profile_text_includes_expo_listed_products(session):
     from buyerintel.db.models import Company, Expo, ExpoAppearance, ExpoEdition
 
-    expo = Expo(name="Anuga")
-    session.add(expo)
+    # migration 0005 seeds the expo maps' rows in fresh databases - reuse
+    expo = session.query(Expo).filter_by(name="Anuga").one_or_none()
+    if expo is None:
+        expo = Expo(name="Anuga")
+        session.add(expo)
     session.flush()
     edition = ExpoEdition(expo_id=expo.id, year=2026)
     session.add(edition)

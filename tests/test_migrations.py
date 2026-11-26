@@ -21,7 +21,7 @@ from buyerintel.db.engine import (
 from buyerintel.db.models import Base, Company
 
 BASELINE = "0001_baseline"
-HEAD = "0004_backfill"
+HEAD = "0005_seed_sources"
 
 # Exactly the tables of 04_M9 s2.2 (the schema at commit b569d13).
 SPEC_2_2_TABLES = {
@@ -176,7 +176,8 @@ def test_db_status_and_db_upgrade_commands(tmp_path, monkeypatch):
 def test_pending_revisions_lists_everything_from_none(tmp_path):
     url = f"sqlite:///{tmp_path / 'pend.db'}"
     assert pending_revisions(url) == [
-        BASELINE, "0002_pipeline_tables", "0003_company_stage", "0004_backfill"]
+        BASELINE, "0002_pipeline_tables", "0003_company_stage", "0004_backfill",
+        "0005_seed_sources"]
     upgrade_head(url)
     assert pending_revisions(url) == []
 

@@ -6,9 +6,9 @@ Spec: `docs/04_M9_PIPELINE.md`. Read order at session start: `01_SPEC.md`, `02_W
 
 ## Current
 
-- Task: none in progress (M9.3.3 done and committed; see the Completed list).
-- Files touched in M9.3.3: `src/buyerintel/enrich/fetch.py` (`_visible_chars` + `FetchLadder.fetch(min_visible_chars=...)` escalating rungs 1-2), `src/buyerintel/exhibitors/dynamic.py` (`_stealthy_scenario` now returns `(html, final_url)` and accepts `actions`/`wait_selector`; `_scrapling_scenario` kept as a thin wrapper; new `render_browser`), `src/buyerintel/sources/scenarios.py` (new `make_render` factory), `tests/test_enrich_fetch.py` (5 new escalation tests), `tests/test_scenarios.py` (4 new render tests), plus this file and `docs/DECISIONS.md`.
-- Next exact step: start M9.3.4 (per the task list in `docs/04_M9_PIPELINE.md` line ~868).
+- Task: none in progress (M9.3.4 done and committed; see the Completed list).
+- Files touched in M9.3.4: `src/buyerintel/sources/registry.py` (new: `normalize_source_url`, `upsert_source`, `KINDS`), `migrations/versions/0005_seed_sources.py` (new: one expo row per `config/expo_maps` stem, `status='unknown'`, no URL), `src/buyerintel/cli.py` (new commands `sources-add`, `sources-list`, `sources-seed`), `tests/test_sources_registry.py` (new, 11 tests), plus necessary-consequence updates to `tests/test_migrations.py` (HEAD constant + pending-revisions list), `tests/test_expos.py`, `tests/test_score_matching.py`, `tests/test_score_scoring.py`, `tests/test_exhibitors_auto.py` (reuse/count around the seeded expo rows) and this file + `docs/DECISIONS.md`. Real DB upgraded to `0005_seed_sources` (`buyerintel db-upgrade`, then `sources-seed`: 8 expo rows).
+- Next exact step: start M9.3.5 (`sources/probe.py`, the `SOURCE_PROBE` and `MINE_SOURCE` jobs, `scrape_run` writing, the s7.7 error-class decision table; tests serve fixtures over a local `http.server` thread; proof: good list -> `active` + intake rows with door='A', empty -> `no_list`, JS shell -> `needs_js` without a browser, 403 -> `blocked`).
 
 ## Completed (task, date, proof)
 
@@ -562,8 +562,26 @@ M9.3 Door A (websites, sources, scenarios):
 
   Library verification (rule 2): `inspect.signature(StealthyFetcher.fetch)` - kwargs include `page_action`, `wait_selector`, `disable_resources`, `solve_cloudflare` (scrapling 0.5.1); the Response class exposes `.url`/`.status`/`.html_content` (used for `final_url`); `playwright.sync_api.Page` has evaluate/wait_for_timeout/locator/click/on/reload.
 
-- [ ] **M9.3.4** (7.2 method 1 and 5, 4.3) `sources/registry.py::upsert_source`, CLI `buyerintel sources-add URL...`, `sources-list`, `sources-seed`. Acceptance: adding the same URL twice (tracking query + different case) creates one row.
-- [ ] **M9.3.4** `sources/registry.py::upsert_source`, `sources-add`, `sources-list`, `sources-seed` (expo rows from `config/expo_maps` stems). Proof: same URL twice (tracking query, different case) creates one row.
+- [x] **M9.3.4** (2026-11-26) **`sources/registry.py`** (new): `normalize_source_url` (strip tracking params - all `utm_*` plus fbclid/gclid/msclkid/dclid/yclid/twclid/igshid/mc_cid/mc_eid/_hsenc/_hsmi/vero_id/wickedid - and fragments, lowercase host, keep path; a query with only tracking params is dropped, a clean query is kept verbatim; a bare domain gets `https://`); `upsert_source(session, url, *, kind=None, name=None, country=None, discovered_via='manual') -> Source` - looks up by `lower(url)` (the `uq_source_url_lower` index), returns the existing row on collision filling only EMPTY kind/name/country fields (first `discovered_via`/`discovered_at` win), `status='new'`, kind validated against the s7.1 kinds. **Migration `0005_seed_sources`**: one `expo` row per `config/expo_maps` stem (excluding `_generic`), `status='unknown'`, no URL, NAMED from the map's `expo:` key (fallback stem) so `import_workbook` - which get-or-creates by that exact name - reuses the seeded row; case-insensitive skip makes it idempotent; real downgrade (deletes exactly the seeded, untouched rows). **CLI** (s7.2 method 5): `buyerintel sources-add URL... [--kind] [--name] [--country]` (manual; prints created/updated per URL), `sources-list [--kind] [--status]`, `sources-seed` (runs `upgrade_head` = executes 0005 once, reports the revision + expo total; the search part is M9.5.7). Acceptance: same URL twice with a tracking query and different case -> one row (unit + CLI). Proof:
+
+  ```text
+  $ uv run pytest tests/test_sources_registry.py -q --junitxml=...
+  tests=11 failures=0 errors=0
+  $ uv run pytest tests/test_migrations.py tests/test_expos.py tests/test_cli_smoke.py tests/test_sources_registry.py --junitxml=...
+  tests=35 failures=0 errors=0
+  $ uv run ruff check src/buyerintel/sources/registry.py migrations/versions/0005_seed_sources.py src/buyerintel/cli.py tests/test_sources_registry.py tests/test_migrations.py tests/test_expos.py tests/test_score_matching.py tests/test_score_scoring.py tests/test_exhibitors_auto.py
+  All checks passed!
+  $ uv run pytest --tb=short -q --junitxml=...   # full suite, AFTER the last ruff pass
+  EXIT=0
+  tests=783 failures=0 errors=0 skipped=0    (772 before + 11 new)
+  $ uv run buyerintel db-upgrade
+  at revision: 0005_seed_sources
+  $ uv run buyerintel sources-seed
+  at revision: 0005_seed_sources
+  expo rows seeded from config/expo_maps; total: 8
+  ```
+
+  Necessary-consequence test updates (logged in DECISIONS): `tests/test_migrations.py` HEAD constant -> `0005_seed_sources` (+ the pending-revisions list); the seeded expo rows now exist in every fresh test DB, so `tests/test_expos.py` counts the ingested expo by name, `tests/test_score_matching.py`/`test_score_scoring.py` reuse the seeded `Anuga` row (unique name collision), and `tests/test_exhibitors_auto.py::test_auto_mine_end_to_end_static` asserts the mine creates exactly one expo via a before/after count.
 - [ ] **M9.3.5** `sources/probe.py`, `SOURCE_PROBE`, `MINE_SOURCE`, `scrape_run`, error-class table, local `http.server` tests. Proof: `tests/test_probe_mine.py` shows active+intake+appearances, `no_list`, `needs_js`, `blocked`.
 - [ ] **M9.3.6** Recipe loader, `tests/test_recipes.py`, learned recipes + relearn rule. Proof: learned recipe written after a first mine, used first on the second.
 - [ ] **M9.3.7** `EXPO_REFRESH` (dates, venue, list URL, `next_check_at`, new edition). Proof: upcoming 7d, later 30d, past 90d; changed list URL enqueues `MINE_SOURCE`.

@@ -617,6 +617,116 @@ def _echo_preview(prep) -> None:
         typer.echo(f"  confidence {proposal.confidence:.2f}")
 
 
+@app.command("sources-add")
+def sources_add(
+    urls: list[str] = typer.Argument(..., help="One URL or a list of URLs."),
+    kind: str | None = typer.Option(
+        None, "--kind", help="expo, directory, association, chamber, "
+        "marketplace or other (classified later when omitted)."),
+    name: str | None = typer.Option(None, "--name", help="A name for the source."),
+    country: str | None = typer.Option(None, "--country", help="Where known."),
+) -> None:
+    """Paste URLs into the registry manually (04_M9 s7.2 method 5, M9.3.4).
+
+    Adding the same URL twice (tracking query, different case) updates the
+    one existing row. Probing starts with M9.3.5 (SOURCE_PROBE).
+    """
+    from sqlalchemy import func, select
+
+    from buyerintel.config import load_settings
+    from buyerintel.db.audit import install_audit
+    from buyerintel.db.engine import get_engine, get_session, init_db
+    from buyerintel.db.models import Source
+    from buyerintel.sources.registry import KINDS, normalize_source_url, upsert_source
+
+    if kind is not None and kind not in KINDS:
+        raise typer.BadParameter(
+            f"kind must be one of: {', '.join(KINDS)}")
+    settings = load_settings()
+    init_db(get_engine(settings.db_url))
+    session = get_session(settings.db_url)
+    install_audit(type(session))
+    session.info["audit_source"] = "sources-add"
+    try:
+        existing_ids: dict[int, str] = {}
+        for raw in urls:
+            was_there = session.scalar(
+                select(Source).where(
+                    func.lower(Source.url)
+                    == normalize_source_url(raw).lower()))
+            row = upsert_source(session, raw, kind=kind, name=name,
+                                country=country, discovered_via="manual")
+            verb = "updated" if was_there is not None else "created"
+            existing_ids[row.id] = row.url
+            typer.echo(f"{verb} #{row.id} {row.url}")
+        session.commit()
+        typer.echo(f"sources: {len(existing_ids)} distinct URL(s)")
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
+
+
+@app.command("sources-list")
+def sources_list(
+    kind: str | None = typer.Option(None, "--kind", help="Filter by kind."),
+    status: str | None = typer.Option(None, "--status", help="Filter by status."),
+) -> None:
+    """List the source registry (04_M9 s7.2, M9.3.4)."""
+    from sqlalchemy import select
+
+    from buyerintel.config import load_settings
+    from buyerintel.db.engine import get_session
+    from buyerintel.db.models import Source
+
+    settings = load_settings()
+    session = get_session(settings.db_url)
+    try:
+        q = select(Source).order_by(Source.id)
+        if kind:
+            q = q.where(Source.kind == kind)
+        if status:
+            q = q.where(Source.status == status)
+        rows = session.scalars(q).all()
+        if not rows:
+            typer.echo("no sources (add some with: buyerintel sources-add URL...)")
+            return
+        typer.echo("id  status  kind  via  name  url")
+        for r in rows:
+            typer.echo(
+                f"{r.id}  {r.status or ''}  {r.kind or ''}  "
+                f"{r.discovered_via or ''}  {r.name or ''}  {r.url}")
+        typer.echo(f"total: {len(rows)}")
+    finally:
+        session.close()
+
+
+@app.command("sources-seed")
+def sources_seed() -> None:
+    """Seed the registry from existing knowledge (04_M9 s7.2 method 1).
+
+    Executes migration `0005_seed_sources` once: one `expo` row per
+    `config/expo_maps` stem, status='unknown', no URL. The search part
+    (finding each expo's official site) is M9.5.7.
+    """
+    from sqlalchemy import func, select
+
+    from buyerintel.config import load_settings
+    from buyerintel.db.engine import get_session, upgrade_head
+    from buyerintel.db.models import Expo
+
+    settings = load_settings()
+    revision = upgrade_head(settings.db_url)
+    session = get_session(settings.db_url)
+    try:
+        total = session.scalar(select(func.count()).select_from(Expo)) or 0
+        typer.echo(f"at revision: {revision or '(none)'}")
+        typer.echo(f"expo rows seeded from config/expo_maps; total: {total}")
+    finally:
+        session.close()
+
+
 @app.command("pipeline-status")
 def pipeline_status() -> None:
     """Counts per job type and status (04_M9 s11, task M9.1.6)."""

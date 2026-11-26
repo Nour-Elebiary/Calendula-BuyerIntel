@@ -47,7 +47,13 @@ def test_ingest_creates_expo_chain(session, tmp_path):
     session.commit()
     assert result["rows_new"] == 1
     assert result["appearances_created"] == 1
-    assert session.scalar(select(func.count()).select_from(Expo)) == 1
+    # migration 0005 seeds one expo row per config/expo_maps map (M9.3.4);
+    # ingest_expo reuses the seeded BIOFACH row instead of a second one
+    from buyerintel.discover import known_expos
+
+    biofach = known_expos()["biofach"]
+    assert session.scalar(
+        select(func.count()).select_from(Expo).where(Expo.name == biofach)) == 1
     assert session.scalar(select(func.count()).select_from(ExpoEdition)) == 1
     assert session.scalar(select(func.count()).select_from(ExpoAppearance)) == 1
     src = session.scalar(select(SourceRecord))

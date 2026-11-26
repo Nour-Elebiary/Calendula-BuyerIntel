@@ -399,6 +399,7 @@ def test_auto_mine_end_to_end_static(session):
         "https://biofach.example/": LANDING,
         "https://biofach.example/exhibitors-companies-2026": STATIC_LIST,
     })
+    expo_rows_before = session.query(Expo).count()  # 0005 seeds expo maps
     report = auto_mine_expo(session, "https://biofach.example/", fetch=fetch)
     assert report["status"] == "ok"
     assert report["strategy"] == "static"
@@ -409,7 +410,7 @@ def test_auto_mine_end_to_end_static(session):
     names = set(session.scalars(select(Company.canonical_name)).all())
     # import_workbook canonicalizes names (legal form stripped, lowercase)
     assert {"kräuter klang", "tea traders", "spice house"} <= names
-    assert session.query(Expo).count() == 1
+    assert session.query(Expo).count() == expo_rows_before + 1
     assert session.query(ExpoAppearance).count() == 3
     assert session.query(ExpoEdition).count() == 1
 
