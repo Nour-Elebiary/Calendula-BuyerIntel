@@ -11,7 +11,29 @@
       "expected_roles": {
         "Name": "name",
         "Country": "country"
-      }
+      },
+      "expected_intake": [
+        {
+          "name": "Profilo Uno",
+          "country": "Italy",
+          "profile_url": "https://expo-portal.example/exhibitor/2"
+        },
+        {
+          "name": "Profilo Dos",
+          "country": "Spain",
+          "profile_url": "https://expo-portal.example/exhibitor/3"
+        },
+        {
+          "name": "Profilo Tres",
+          "country": "France",
+          "profile_url": "https://expo-portal.example/exhibitor/4"
+        },
+        {
+          "name": "Profilo Quattro",
+          "country": "Austria",
+          "profile_url": "https://expo-portal.example/exhibitor/5"
+        }
+      ]
     },
     {
       "sheet": "",
@@ -24,7 +46,21 @@
       "expected_roles": {
         "Name": "name",
         "Profile URL": "profile_url"
-      }
+      },
+      "expected_intake": [
+        {
+          "name": "Profilo Uno",
+          "profile_url": "https://expo-portal.example/exhibitor/2"
+        },
+        {
+          "name": "Profilo Dos",
+          "profile_url": "https://expo-portal.example/exhibitor/3"
+        },
+        {
+          "name": "Profilo Tres",
+          "profile_url": "https://expo-portal.example/exhibitor/4"
+        }
+      ]
     }
   ],
   "hyperlink_rows": 4

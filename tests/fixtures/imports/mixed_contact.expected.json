@@ -11,7 +11,37 @@
       "expected_roles": {
         "Name": "name",
         "Contact": "person_name"
-      }
+      },
+      "expected_intake": [
+        {
+          "name": "Mix Handel GmbH",
+          "emails": [
+            "info@mixhandel.de"
+          ],
+          "phones": [
+            "+49 30 121314"
+          ]
+        },
+        {
+          "name": "Sudamérica Export",
+          "website": "https://sudamerica.example",
+          "emails": [
+            "ventas@sudamerica.example"
+          ]
+        },
+        {
+          "name": "Onlymail Ltd",
+          "emails": [
+            "office@onlymail.example"
+          ]
+        },
+        {
+          "name": "Telonly Co",
+          "phones": [
+            "+34 91 2345678"
+          ]
+        }
+      ]
     }
   ]
 }

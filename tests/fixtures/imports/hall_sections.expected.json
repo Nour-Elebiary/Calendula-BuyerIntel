@@ -11,7 +11,28 @@
       "expected_roles": {
         "Name": "name",
         "Booth": "booth"
-      }
+      },
+      "expected_intake": [
+        {
+          "name": "Alpha Natur GmbH",
+          "booth": "A1"
+        },
+        {
+          "name": "Beta Gewürz AG",
+          "booth": "B2",
+          "group": "Hall 3"
+        },
+        {
+          "name": "Gamma Herbs Ltd",
+          "booth": "C1",
+          "group": "Hall 3"
+        },
+        {
+          "name": "Delta Tea Co",
+          "booth": "D4",
+          "group": "Product group: Teas"
+        }
+      ]
     }
   ]
 }

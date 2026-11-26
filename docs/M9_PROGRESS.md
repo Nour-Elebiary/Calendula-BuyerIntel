@@ -6,9 +6,9 @@ Spec: `docs/04_M9_PIPELINE.md`. Read order at session start: `01_SPEC.md`, `02_W
 
 ## Current
 
-- Task: none in progress (M9.2.2 done and committed; see the Completed list).
-- Files touched in M9.2.2: `src/buyerintel/imports/detect.py` (new: ROLES, MappingProposal, memo_signature, detect_columns, load_memo/save_memo), `tests/test_imports_detect.py` (new, 28 tests), `tests/fixtures/imports/*.expected.json` (expected_roles added to the ten goldens), plus this file and `docs/DECISIONS.md`.
-- Next exact step: start M9.2.3 (`imports/rows.py`; proof: fixtures 7-9 produce expected rows, no company from a title/section/total row).
+- Task: none in progress (M9.2.3 done and committed; see the Completed list).
+- Files touched in M9.2.3: `src/buyerintel/imports/rows.py` (new: RowResult, rows_from_part with the s9.4 rules), `tests/test_imports_rows.py` (new, 17 tests), `tests/fixtures/imports/{profile_links,mixed_contact,hall_sections}.expected.json` (expected_intake added), plus this file and `docs/DECISIONS.md`.
+- Next exact step: start M9.2.4 (`IMPORT_FILE` job, `buyerintel import`, `--mapping`, `rows_done` bookkeeping; proof: the 2.3 reproduction creates domain+country+email+person, queues `ENRICH_LIGHT`; second run changes nothing).
 
 ## Completed (task, date, proof)
 
@@ -448,7 +448,28 @@ M9.2 Door C (files):
 
   Library verification (rule 2): `rapidfuzz.fuzz.token_set_ratio` probed ("detaljer"/"details" = 66.7 < 88 so no false profile_url header hit; "info" matches alias "more info" as a token-subset at 0.70 - observed, spec rule applied as written); `hashlib.sha256`/`unicodedata` NFKD (stdlib, standard usage); evidence reuses the intake normalizers exactly (`normalize_email`, `normalize_phone(value, country_hint)`, `normalize_country`, `normalize_website`'s host semantics) - no second normalizer written; the LLM seam is the house DI pattern (`llm=` parameter, `FakeLLM` as in `tests/test_score_matching.py`), `complete_json(prompt, *, schema, task, data_class)` verified against `llm/router.py:364`.
 
-- [ ] **M9.2.3** `imports/rows.py`. Proof: fixtures 7-9 produce expected rows, no company from a title/section/total row.
+- [x] **M9.2.3** (2026-11-26) `imports/rows.py` (s9.4): `rows_from_part(part, mapping)` -> `RowResult(rows, errors)`, accepting a `MappingProposal` or its `to_storage()` dict. Mixed contact cells split on `;` `,` newlines (and `/` + whitespace only for chunks that do not classify as a whole, so URLs and `+49 30 121314` survive) and every piece routed by value (email/phone/URL; a person_name cell keeps its text pieces and routes the rest); multi-value website cells keep the first URL, the rest go to `social_urls`; `Acme Ltd (UK)` moves the bracket to `country` when the bracket text normalizes and the row has no country yet; single-cell rows in the first/name column are group labels copied to `extra['group']` of the rows below until the next label; junk names (total/count/page, casefold), names under 2 characters, repeated header rows and missing names are skipped with `{row, reason}` errors (1-based sheet row numbers); name-cell hyperlinks become `profile_url` when >= 80 percent of the name-column targets share one host (source site), else `website` when the row has none, and never override a mapped `profile_url` column; roles without a dedicated IntakeRow field (description/registry_id/vat_id) land in `extra` under the role name, unmapped columns verbatim under the column header. Acceptance: fixtures 7-9 produce expected rows, no company from a title/section/total row. Proof:
+
+  ```text
+  $ uv run pytest tests/test_imports_rows.py -q
+  .................                                                       [100%]
+  17 passed
+
+  $ uv run pytest tests/test_imports_rows.py tests/test_imports_detect.py \
+      tests/test_imports_reader.py --junitxml=...
+  tests=69 failures=0 errors=0            (all of Door C)
+
+  $ uv run pytest --tb=no -q              # full suite; this console drops
+  EXIT=0                                  # pytest's summary line, so counts
+                                          # via --junitxml:
+  tests=708 failures=0 errors=0 skipped=0   (691 before + 17 new)
+
+  $ uv run ruff check src/buyerintel/imports/rows.py tests/test_imports_rows.py
+  All checks passed!
+  ```
+
+  Library verification (rule 2): no new third-party calls - `re` (stdlib), plus the already-verified intake normalizers (`normalize_email`, `normalize_phone`, `normalize_country` from M9.1.4/M9.1.7) and detect's own `_is_url`/`_HOSTISH_RE` (exercised by the M9.2.2 tests); every rule is covered by a named test including the golden-driven fixtures 7-9.
+
 - [ ] **M9.2.4** `IMPORT_FILE` job, `buyerintel import`, `--mapping`, `rows_done` bookkeeping. Proof: the 2.3 reproduction creates domain+country+email+person, queues `ENRICH_LIGHT`; second run changes nothing.
 
 M9.3 Door A (websites, sources, scenarios):
