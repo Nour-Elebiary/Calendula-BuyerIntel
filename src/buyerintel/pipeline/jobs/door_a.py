@@ -1,8 +1,10 @@
-"""Door A jobs: SOURCE_PROBE and MINE_SOURCE (04_M9 s6.2, task M9.3.5).
+"""Door A jobs: SOURCE_PROBE, MINE_SOURCE, EXPO_REFRESH, URL_CLASSIFY and
+PROFILE_FOLLOW (04_M9 s6.2, tasks M9.3.5-M9.3.8).
 
 The worker owns the transaction (`_execute` marks done, enqueues the
 next_jobs and commits) - handlers only flush; they never commit.
 """
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
@@ -37,15 +39,25 @@ def source_probe(session: Session, item: WorkItem) -> JobOutcome:
     report = probe_source(session, source, render=_make_render())
     next_jobs = []
     if report.mine:
-        next_jobs.append(NextJob(
-            job_type="MINE_SOURCE", entity_type="source",
-            entity_id=source.id, payload={}, priority=60))
+        next_jobs.append(
+            NextJob(
+                job_type="MINE_SOURCE",
+                entity_type="source",
+                entity_id=source.id,
+                payload={},
+                priority=60,
+            )
+        )
     return JobOutcome(
-        result={"ok": report.ok, "status": report.status,
-                "error_class": report.error_class,
-                "rows_found": report.rows_found,
-                "strategy": report.strategy},
-        next_jobs=next_jobs)
+        result={
+            "ok": report.ok,
+            "status": report.status,
+            "error_class": report.error_class,
+            "rows_found": report.rows_found,
+            "strategy": report.strategy,
+        },
+        next_jobs=next_jobs,
+    )
 
 
 @register("MINE_SOURCE")
@@ -63,8 +75,12 @@ def mine_source_job(session: Session, item: WorkItem) -> JobOutcome:
     if source is None:
         raise ValueError(f"MINE_SOURCE: source {item.entity_id} does not exist")
     summary = mine_source(
-        session, source, expo_id=payload.get("expo_id"),
-        year=payload.get("year"), render=_make_render())
+        session,
+        source,
+        expo_id=payload.get("expo_id"),
+        year=payload.get("year"),
+        render=_make_render(),
+    )
     return JobOutcome(result=summary)
 
 
@@ -84,9 +100,108 @@ def expo_refresh_job(session: Session, item: WorkItem) -> JobOutcome:
     summary = expo_refresh(session, expo)
     next_jobs = []
     if summary.get("ok") and summary.get("changes") and expo.source_id:
-        next_jobs.append(NextJob(
-            job_type="MINE_SOURCE", entity_type="source",
-            entity_id=expo.source_id,
-            payload={"expo_id": expo.id, "year": summary.get("trigger_year")},
-            priority=60))
+        next_jobs.append(
+            NextJob(
+                job_type="MINE_SOURCE",
+                entity_type="source",
+                entity_id=expo.source_id,
+                payload={"expo_id": expo.id, "year": summary.get("trigger_year")},
+                priority=60,
+            )
+        )
     return JobOutcome(result=summary, next_jobs=next_jobs)
+
+
+def _priority(base: int, company) -> int:
+    """s5.4: add 20 to any job for a company whose tier is 1."""
+    return base + 20 if getattr(company, "tier", None) == 1 else base
+
+
+@register("URL_CLASSIFY")
+def url_classify_job(session: Session, item: WorkItem) -> JobOutcome:
+    """Classify the company's only URL (s5.4): a company site ->
+    ENRICH_LIGHT; a non-company host -> PROFILE_FOLLOW; a marketplace
+    host additionally upserts a source -> SOURCE_PROBE on it.
+
+    Payload: `{}`; entity: company. An unknown company is a ValueError."""
+    from buyerintel.db.models import Company
+    from buyerintel.intake.classify import classify_company_url
+    from buyerintel.pipeline.worker import JobOutcome, NextJob
+
+    company = session.get(Company, item.entity_id)
+    if company is None:
+        raise ValueError(f"URL_CLASSIFY: company {item.entity_id} does not exist")
+    route = classify_company_url(session, company)
+    session.flush()
+    next_jobs = []
+    if route["route"] == "site_only":
+        next_jobs.append(
+            NextJob(
+                job_type="ENRICH_LIGHT",
+                entity_type="company",
+                entity_id=company.id,
+                priority=_priority(50, company),
+                dedupe_key=f"company:{company.id}",
+            )
+        )
+    elif route.get("source_id"):
+        next_jobs.append(
+            NextJob(
+                job_type="SOURCE_PROBE",
+                entity_type="source",
+                entity_id=route["source_id"],
+                priority=60,
+            )
+        )
+    else:
+        next_jobs.append(
+            NextJob(
+                job_type="PROFILE_FOLLOW",
+                entity_type="company",
+                entity_id=company.id,
+                priority=_priority(60, company),
+                dedupe_key=f"company:{company.id}",
+            )
+        )
+    return JobOutcome(
+        result={"ok": True, "route": route["route"], "source_id": route.get("source_id")},
+        next_jobs=next_jobs,
+    )
+
+
+@register("PROFILE_FOLLOW")
+def profile_follow_job(session: Session, item: WorkItem) -> JobOutcome:
+    """s5.6: follow the company's profile page and re-feed the enriched
+    row to intake (door A) - intake_rows then enqueues the router's first
+    job for the NEW richness class. Failure (no profile contact, blocked
+    fetch, nothing extracted -> []) routes to DOMAIN_FIND (s5.4; it
+    dead-letters until M9.4.3 implements it).
+
+    Payload: `{}`; entity: company. An unknown company is a ValueError."""
+    from urllib.parse import urlsplit
+
+    from buyerintel.db.models import Company
+    from buyerintel.intake.core import intake_rows
+    from buyerintel.intake.profile_follow import follow_profile
+    from buyerintel.pipeline.worker import JobOutcome, NextJob
+
+    company = session.get(Company, item.entity_id)
+    if company is None:
+        raise ValueError(f"PROFILE_FOLLOW: company {item.entity_id} does not exist")
+    rows = follow_profile(session, company, render=_make_render())
+    if not rows:
+        return JobOutcome(
+            result={"ok": False, "rows": 0},
+            next_jobs=[
+                NextJob(
+                    job_type="DOMAIN_FIND",
+                    entity_type="company",
+                    entity_id=company.id,
+                    priority=_priority(60, company),
+                    dedupe_key=f"company:{company.id}",
+                )
+            ],
+        )
+    source = urlsplit(rows[0].profile_url or "").hostname or "profile"
+    intake_rows(session, rows, source=source, door="A")
+    return JobOutcome(result={"ok": True, "rows": len(rows)})

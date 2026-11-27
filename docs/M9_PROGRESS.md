@@ -6,9 +6,9 @@ Spec: `docs/04_M9_PIPELINE.md`. Read order at session start: `01_SPEC.md`, `02_W
 
 ## Current
 
-- Task: none in progress (M9.3.7 done and committed; see the Completed list).
-- Files touched in M9.3.7: `src/buyerintel/sources/expo_refresh.py` (new: `expo_refresh` + JSON-LD Event walker, text-date windows after 'dates'/'when', title years, the s7.6 date-acceptance window, `next_check_days` rules), `src/buyerintel/pipeline/jobs/door_a.py` (`EXPO_REFRESH` handler -> `MINE_SOURCE` next-job on change when the expo has a source), `src/buyerintel/sources/probe.py` (mine with expo writes `expo_edition.exhibitor_count`/`mined_at` + `expo.last_mined_at`/`rows_last`, s7.6 item 4), `tests/fixtures/sites/expo_refresh/` (4 fixtures), `tests/test_expo_refresh.py` (new, 7 tests), plus this file and `docs/DECISIONS.md`.
-- Next exact step: start M9.3.8 (s5.6/s5.4: `PROFILE_FOLLOW` and `URL_CLASSIFY` jobs; proof: a profile-only row becomes a company with website and email from a fixture profile page).
+- Task: none in progress (M9.3.8 done and committed; see the Completed list).
+- Files touched in M9.3.8: `src/buyerintel/intake/profile_follow.py` (new: `follow_profile` - profile contact point -> source recipe -> D2 scenario -> IntakeRow(s)), `src/buyerintel/intake/classify.py` (`classify_company_url` - company site vs non-company/marketplace host), `src/buyerintel/pipeline/jobs/door_a.py` (`URL_CLASSIFY` + `PROFILE_FOLLOW` handlers + `_priority` tier-1 helper), `tests/test_profile_jobs.py` (new, 8 tests), plus this file and `docs/DECISIONS.md`.
+- Next exact step: start M9.4.1 (`run_stages(company, stages)`; jobs `ENRICH_LIGHT`, `ENRICH_DEEP`, `PEOPLE`, `PAID_GATE`, each writing `company_stage`; `name_guess` fix and `needs`; proof: existing enrichment tests pass, new per-job tests with fake search/fetch).
 
 ## Completed (task, date, proof)
 
@@ -629,7 +629,23 @@ M9.3 Door A (websites, sources, scenarios):
 
   Acceptance coverage: `soon` (+7d, JSON-LD fixture 68 days ahead, upcoming, venue/city/edition dates), `later` (+30d, plain-text fixture 400 days ahead, venue stays NULL), `past` (+90d, status past), and a changed list URL + new edition year both reported as changes with `trigger_year` 2028; the worker test (page built dynamically around the real today) proves `EXPO_REFRESH` -> `MINE_SOURCE` `{expo_id, year}` through the queue. Library verification (rule 2): `datetime.strptime` formats probed; the ISO regex trailing-`\b` bug (fails before "T" in `2027-02-03T09:00:00`) found by probe and fixed with `(?!\d)`.
 
-- [ ] **M9.3.8** `PROFILE_FOLLOW` and `URL_CLASSIFY` jobs. Proof: profile-only row becomes a company with website and email from a fixture profile page.
+- [x] **M9.3.8** (2026-11-27) **`intake/profile_follow.py`** (new, s5.6): `follow_profile(session, company, *, config, render, ladder_config, sites_dir) -> list[IntakeRow]` - reads the profile URL (the `contact_point(kind='profile')` written at intake, latest first), finds the `source` whose host matches (www-stripped, both variants) and loads its recipe (s7.5), fetches the page through `FetchLadder` (blocked / any fetch exception -> `[]`), a JS shell is rendered (injected render or `make_render`; no browser -> `[]`), then runs **D2** (JSON-LD Organization/LocalBusiness with the D1 fallback, `max_pages=1`) on a `PageContext` carrying the recipe. Empty return = failure signal.
+  **`intake/classify.py::classify_company_url`** (s5.4): `normalize_website(url, non_company_hosts)` decides - a company site (or bare domain) sets `company.domain` ONLY when empty (never overwrite) + the normalized website_url and removes 'domain' from `needs`, route `site_only`; a non-company host becomes a contact point with the same kind intake itself stores (network name for social hosts, else 'social'/'profile') and CLEARS `website_url`, route `profile_link`; a **marketplace** host additionally `upsert_source(kind="marketplace", discovered_via="link")` and reports `source_id`.
+  **Jobs** (`door_a.py`, payload `{}`, entity company): `URL_CLASSIFY` -> `ENRICH_LIGHT` (site_only, priority 50) / `SOURCE_PROBE` on the new source (marketplace) / `PROFILE_FOLLOW` (profile_link, priority 60); `PROFILE_FOLLOW` -> `follow_profile` rows re-fed through `intake_rows(source=<profile host>, door="A")` - intake's own `_FIRST_JOB` router then enqueues the first job for the NEW richness class (may be rich) - or failure -> `DOMAIN_FIND` (priority 60; dead-letters until M9.4.3 implements it). `_priority(base, company)` adds 20 for tier-1 companies (s5.4). Handlers never commit (worker owns the transaction); unknown entity -> ValueError -> dead. Proof:
+
+  ```text
+  $ uv run pytest tests/test_profile_jobs.py -q --junitxml=...
+  tests=8 failures=0 errors=0
+  $ uv run pytest tests/test_probe_mine.py tests/test_recipes.py tests/test_scenarios.py tests/test_intake.py tests/test_worker.py tests/test_cli_smoke.py --junitxml=...
+  tests=100 failures=0 errors=0
+  $ uv run ruff check src/buyerintel/intake/profile_follow.py src/buyerintel/intake/classify.py src/buyerintel/pipeline/jobs/door_a.py tests/test_profile_jobs.py
+  All checks passed!
+  $ uv run pytest --tb=short -q --junitxml=...   # full suite, AFTER the last ruff pass
+  EXIT=0
+  tests=816 failures=0 errors=0 skipped=0    (808 before + 8 new)
+  ```
+
+  Acceptance coverage: a profile-only row (name + profile link) becomes a company with `domain == "acme-natur.example"` and the `info@acme-natur.example` email after `PROFILE_FOLLOW` runs through the real worker against the D1 fixture profile page (merged, not duplicated; richness re-classified); no-profile-contact -> `[]`; blocked fetch -> `[]`; site_only / facebook / alibaba / never-overwrite classify rules; the handler routing (URL_CLASSIFY -> ENRICH_LIGHT, PROFILE_FOLLOW failure -> DOMAIN_FIND with `ok=False`). Library verification (rule 2): `normalize_website` probed - the non-company tuple kind is the NETWORK NAME for social hosts (`('facebook', url)`), not 'social', so the contact point stores exactly what intake stores.
 
 M9.4 Gates (enrichment, scoring, people, scheduler):
 
