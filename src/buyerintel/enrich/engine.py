@@ -177,6 +177,50 @@ def coverage(session: Session) -> list[dict]:
     return out
 
 
+# company_stage -> enrich_checkpoint stage id (the shim, s4.3/M9.4.4);
+# the reverse of the 0004 backfill's mapping
+_STAGE_TO_CHECKPOINT = {"light": "s2", "score": "s1", "deep": "s6", "people": "s5", "paid": "s7"}
+
+
+def sync_checkpoint(session: Session, company_id: int) -> EnrichCheckpoint | None:
+    """Compatibility shim (s4.3, task M9.4.4): keep `enrich_checkpoint`
+    updated FROM `company_stage` so the existing coverage meters
+    (`coverage()`, `buyerintel enrich-status`) stay correct while the
+    pipeline jobs write company_stage. The checkpoint is no longer used
+    to decide what is pending.
+
+    Rules: the deepest DONE stage wins (light->s2, score->s1, deep->s6,
+    people->s5, paid->s7); pending/skipped/failed stages never advance
+    it; the stage never moves backward (a CLI-era checkpoint may be
+    deeper); no checkpoint row is created until at least one stage is
+    done. The row's old detail keys survive; the observed stage statuses
+    are recorded under 'company_stage'.
+    """
+    rows = session.scalars(select(CompanyStage).where(CompanyStage.company_id == company_id)).all()
+    done = [_STAGE_TO_CHECKPOINT[r.stage] for r in rows if r.status == "done"]
+    if not done:
+        return None
+    deepest = max(done, key=STAGES.index)
+    detail_map = {r.stage: r.status for r in rows}
+    checkpoint = session.scalar(
+        select(EnrichCheckpoint).where(EnrichCheckpoint.company_id == company_id)
+    )
+    if checkpoint is None:
+        checkpoint = EnrichCheckpoint(company_id=company_id, stage=deepest, status="done")
+        session.add(checkpoint)
+    elif STAGES.index(checkpoint.stage or "s0") > STAGES.index(deepest):
+        # never move backward - annotate only
+        checkpoint.detail = {**(checkpoint.detail or {}), "company_stage": detail_map}
+        session.flush()
+        return checkpoint
+    else:
+        checkpoint.stage = deepest
+        checkpoint.status = "done"
+    checkpoint.detail = {**(checkpoint.detail or {}), "company_stage": detail_map}
+    session.flush()
+    return checkpoint
+
+
 def mark_stage(
     session: Session, company_id: int, stage: str, status: str, detail: dict | None = None
 ) -> CompanyStage:
@@ -185,6 +229,7 @@ def mark_stage(
     Intake creates the five pending rows only for NEW companies, so
     merged companies need the get-or-create. Stage names: light, score,
     deep, people, paid; status: pending|running|done|skipped|failed.
+    Every write also syncs the enrich_checkpoint shim (M9.4.4).
     """
     row = session.scalar(
         select(CompanyStage).where(
@@ -197,6 +242,7 @@ def mark_stage(
     row.status = status
     row.detail = detail
     session.flush()
+    sync_checkpoint(session, company_id)
     return row
 
 
