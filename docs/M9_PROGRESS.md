@@ -6,9 +6,9 @@ Spec: `docs/04_M9_PIPELINE.md`. Read order at session start: `01_SPEC.md`, `02_W
 
 ## Current
 
-- Task: none in progress (M9.4.2 done and committed; see the Completed list).
-- Files touched in M9.4.2: `src/buyerintel/pipeline/jobs/enrich.py` (`SCORE` job + `_load_context` / `_stage_status` seams), `tests/test_pipeline_tier_flow.py` (new, 5 tests - the s6.3 acceptance file), plus this file and `docs/DECISIONS.md`.
-- Next exact step: start M9.4.3 (s5.5: `intake/domain_find.py` + the `DOMAIN_FIND` job with fake search, fake fetch and fake LLM; acceptance: accept >= 0.75, LLM tie-break 0.55-0.75, below 0.55 sets `domain_unverified`, a directory host is never accepted, an existing domain is never overwritten).
+- Task: none in progress (M9.4.3 done and committed; see the Completed list).
+- Files touched in M9.4.3: `src/buyerintel/intake/domain_find.py` (new: `find_domain` + `DomainResult` - queries, candidate scoring, top-two verification, accept/review/below-review decision), `src/buyerintel/pipeline/jobs/door_a.py` (`DOMAIN_FIND` handler + `_make_search`/`_make_llm` seams), `tests/test_domain_find.py` (new, 8 tests), plus this file and `docs/DECISIONS.md`.
+- Next exact step: start M9.4.4 (the `enrich_checkpoint` compatibility shim from `company_stage`; proof: `buyerintel enrich-status` unchanged on a seeded DB).
 
 ## Completed (task, date, proof)
 
@@ -682,7 +682,23 @@ M9.4 Gates (enrichment, scoring, people, scheduler):
   Acceptance coverage (the s6.3 test, END TO END through the real worker): intake creates the company + five pending stages + ENRICH_LIGHT; the worker drains the whole chain - light (crawl stores the linkedin contact that satisfies the liveness rule), score assigns **Tier 1** (injected thresholds via the `_load_context` seam), PEOPLE created and run with a fake search router, PAID_GATE runs (no API keys -> `no_key`, no network); all five stages done, queue empty; re-scored to **Tier 3** -> tier changes, no further jobs appear, the done stages stay done. Plus per-tier routing (t1: ENRICH_DEEP 60 / PEOPLE 65 deep=True; t2: 40/45 deep=False; t3: deep only), promotion re-queues a skipped people stage, done stages never re-queued, and the score-stage detail.
 
 - [ ] **M9.4.2** `SCORE` job wrapping the existing rule chain, tier-based next jobs, re-queue on tier change. Proof: `tests/test_pipeline_tier_flow.py`.
-- [ ] **M9.4.3** `intake/domain_find.py` + `DOMAIN_FIND` job. Proof: accept >= 0.75; LLM tie-break 0.55-0.75; below 0.55 sets `domain_unverified`; directory host never accepted; existing domain never overwritten.
+- [x] **M9.4.3** (2026-11-27) **`intake/domain_find.py`** (new, s5.5): `find_domain(session, company, *, search, llm, config) -> DomainResult` - returns early (`domain_exists`) when a domain exists (never overwritten). Queries (s5.5 item 1): `"<name>" <country> official website`, `"<name>" [<city>] <country>`, `"<name>" <product terms | herbs spices>` (the product hint is the first `ExpoAppearance.listed_products` entry, expanded via `search/querygen.py::product_terms` - the spec's 'ontology.py' home for it), plus a legal-name variant of query 1 when the legal name differs; **stop early** once a candidate reaches `accept`. Up to `max_candidates` (8) results per query; hosts in `non_company_hosts` dropped; reduced to registrable domains via `domain_of`. **Scoring** (sum, cap 1.0): `fuzz.partial_ratio(normalized_name, domain_label)/100 * 0.35` (name tokens with legal suffixes dropped), title token coverage >= 60 % -> +0.20, snippet contains the city or country -> +0.10, ccTLD match (ISO2 from `country_to_iso2`) or `.com` -> +0.05, phone-digit fragment (last 6 digits of a stored phone) or street token (first alpha token >= 4 chars of the address) in the snippet -> +0.10, rank bonus `min(0.10, max(0, 6-rank)*0.02)`, same domain from two engines or two queries -> +0.10. **Verification** of the top two via `FetchLadder`: title-or-h1 coverage -> +0.15, page phone digits or street token -> +0.20, legal name -> +0.10 (fetch failures add nothing, are logged). **Decision**: >= accept (0.75) -> accept (domain + `website_url=https://{domain}`, `domain` removed from needs); between review (0.55) and accept -> ONE LLM call (`complete_json`, schema `{same_company, confidence, reason}`, task judging, data_class public) with the row, the URL, the title and a 600-char excerpt - accept when `same_company` and `confidence >= llm_min_confidence` (0.7); below review, an LLM rejection or any LLM error -> the best candidate stored as `contact_point(kind='website', confidence=<score>)` and `needs += ['domain_unverified']`; no candidates -> the need only. **Job** (`door_a.py::DOMAIN_FIND`, payload `{}`): accepted -> `ENRICH_LIGHT` (50, +20 tier-1); otherwise no next job. Proof:
+
+  ```text
+  $ uv run pytest tests/test_domain_find.py -q --junitxml=...
+  tests=8 failures=0 errors=0
+  $ uv run pytest tests/test_intake.py tests/test_profile_jobs.py tests/test_enrich_jobs.py tests/test_pipeline_tier_flow.py tests/test_worker.py tests/test_cli_smoke.py tests/test_normalize.py tests/test_discover.py --junitxml=...
+  tests=96 failures=0 errors=0
+  $ uv run ruff check src/buyerintel/intake/domain_find.py src/buyerintel/pipeline/jobs/door_a.py tests/test_domain_find.py
+  All checks passed!
+  $ uv run pytest --tb=short -q --junitxml=...   # full suite, AFTER the last ruff pass
+  EXIT=0
+  tests=837 failures=0 errors=0 skipped=0    (829 before + 8 new)
+  ```
+
+  Acceptance coverage: accept at >= 0.75 (a 0.715 candidate pushed over by the verification fetch's title bonus), LLM tie-break in the 0.55-0.75 band (accepted; asked exactly once), LLM rejection and below-review both store the website contact (confidence == score) and set `domain_unverified`, below-review never calls the LLM, an LLM error degrades to the unverified path, a directory host (europages.com, in `non_company_hosts`) is never accepted, an existing domain is never overwritten (not even searched), and the job routes ENRICH_LIGHT on accept / nothing otherwise. Bug found by the tests (rule 2 probe): `"" in snippet` is always True when city AND country are empty - the snippet-location check now requires a non-empty value.
+
+- [ ] **M9.4.4** `enrich_checkpoint` compatibility shim from `company_stage`. Proof: `buyerintel enrich-status` unchanged on a seeded DB.
 - [ ] **M9.4.4** `enrich_checkpoint` compatibility shim from `company_stage`. Proof: `buyerintel enrich-status` unchanged on a seeded DB.
 - [ ] **M9.4.5** `sched/tasks.py` rewritten to enqueue only (`pipeline_sweep`, `expo_refresh_enqueue`, `source_refresh`); `run_job` backoff + final rollback; old `expo_refresh`/`enrich_queue` deleted; `config/schedules.yaml` updated. Proof: `pipeline_sweep` enqueues pending stages only, capped at 500.
 - [ ] **M9.4.6** `buyerintel pipeline-kickstart [--limit N]`. Proof: seeded deadlock case, kickstart then `work` until empty creates people for the Tier 1 company.

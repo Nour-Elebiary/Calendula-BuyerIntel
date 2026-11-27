@@ -25,6 +25,20 @@ def _make_render():
     return make_render()
 
 
+def _make_search(session: Session):
+    """The real search router (region-routed, s8.3); tests replace this."""
+    from buyerintel.search.router import SearchRouter
+
+    return SearchRouter(session)
+
+
+def _make_llm(session: Session):
+    """The real LLM router; tests replace this."""
+    from buyerintel.llm.router import LLMRouter
+
+    return LLMRouter(session)
+
+
 @register("SOURCE_PROBE")
 def source_probe(session: Session, item: WorkItem) -> JobOutcome:
     """Fetch, classify, find the list page, dry-run the ladder (s7.3);
@@ -205,3 +219,47 @@ def profile_follow_job(session: Session, item: WorkItem) -> JobOutcome:
     source = urlsplit(rows[0].profile_url or "").hostname or "profile"
     intake_rows(session, rows, source=source, door="A")
     return JobOutcome(result={"ok": True, "rows": len(rows)})
+
+
+@register("DOMAIN_FIND")
+def domain_find_job(session: Session, item: WorkItem) -> JobOutcome:
+    """Find the company's domain from thin data (s5.5). On accept the
+    company carries the domain and ENRICH_LIGHT is enqueued; otherwise
+    the best candidate is stored as a website contact point and
+    `domain_unverified` is added to needs (no next job - the s5.4
+    'failure after 2 tries -> SCORE' attempt tracking is not defined).
+
+    Payload: `{}`; entity: company. An unknown company is a ValueError."""
+    from buyerintel.db.models import Company
+    from buyerintel.intake.domain_find import find_domain
+    from buyerintel.pipeline.jobs.door_a import _priority
+    from buyerintel.pipeline.worker import JobOutcome, NextJob
+
+    company = session.get(Company, item.entity_id)
+    if company is None:
+        raise ValueError(f"DOMAIN_FIND: company {item.entity_id} does not exist")
+    result = find_domain(session, company, search=_make_search(session), llm=_make_llm(session))
+    session.flush()
+    next_jobs = []
+    if result.accepted:
+        next_jobs.append(
+            NextJob(
+                job_type="ENRICH_LIGHT",
+                entity_type="company",
+                entity_id=company.id,
+                priority=_priority(50, company),
+                dedupe_key=f"company:{company.id}",
+            )
+        )
+    return JobOutcome(
+        result={
+            "ok": True,
+            "accepted": result.accepted,
+            "domain": result.domain,
+            "score": result.score,
+            "method": result.method,
+            "url": result.url,
+            "components": result.components,
+        },
+        next_jobs=next_jobs,
+    )
