@@ -10,8 +10,10 @@ audit-friendly and readable by the UI).
   within config misfire_grace_s, COALESCED (several missed fires -> one run)
 - CLI: buyerintel run <job> | buyerintel jobs list | buyerintel serve
 """
+
 from __future__ import annotations
 
+import time
 from datetime import UTC, datetime, timedelta
 
 from apscheduler.triggers.cron import CronTrigger
@@ -23,6 +25,7 @@ from buyerintel.db.models import Job, JobRun
 from buyerintel.sched.tasks import TASKS
 
 DEFAULT_GRACE_S = 3600
+BACKOFF_BASE_S = 2.0  # exponential: 2 s, 4 s, 8 s ... capped at 60 s
 
 
 def seed_jobs(session: Session, *, config: dict | None = None) -> dict:
@@ -45,7 +48,7 @@ def seed_jobs(session: Session, *, config: dict | None = None) -> dict:
         row.cron = spec.get("cron")
         row.params = {**(row.params or {}), "_task": spec.get("task", job_id)}
         row.retries = int(spec.get("retries", 0))
-        if row.enabled is None:   # first seed: yaml decides, later the user does
+        if row.enabled is None:  # first seed: yaml decides, later the user does
             row.enabled = bool(spec.get("enabled", True))
     session.flush()
     return {"created": created, "total": len(cfg.get("jobs") or [])}
@@ -56,7 +59,14 @@ def _task_name(job: Job) -> str:
 
 
 def run_job(session: Session, job: Job, *, reason: str = "manual") -> JobRun:
-    """Execute one job NOW (direct dispatch, no scheduler loop), record it."""
+    """Execute one job NOW (direct dispatch, no scheduler loop), record it.
+
+    Failures retry with EXPONENTIAL backoff (2 s * 2**n, capped); every
+    failed attempt rolls the session back so dirty state never reaches a
+    commit - including after the LAST attempt (bug B6): the rollback runs
+    first and the error JobRun is re-created afterwards, so it survives.
+    """
+    attempts = max(1, (job.retries or 0) + 1)
     run = JobRun(job_id=job.job_id, status="ok")
     session.add(run)
     session.flush()
@@ -68,7 +78,6 @@ def run_job(session: Session, job: Job, *, reason: str = "manual") -> JobRun:
         run.finished_at = datetime.now(UTC)
         session.flush()
         return run
-    attempts = max(1, (job.retries or 0) + 1)
     for attempt in range(1, attempts + 1):
         try:
             summary = fn(session, **(job.params or {}))
@@ -76,39 +85,51 @@ def run_job(session: Session, job: Job, *, reason: str = "manual") -> JobRun:
             run.error = summary if attempt > 1 else None
             break
         except Exception as exc:  # noqa: BLE001 - recorded, never raised
+            # discard the attempt's dirty state BEFORE anything else
+            session.rollback()
             if attempt >= attempts:
-                run.status = "error"
-                run.error = f"attempt {attempt}: {str(exc)[:400]}"
-            else:
-                # a failed attempt may have left dirty state; the rollback
-                # also discards the JobRun row, so re-add it before retrying
-                session.rollback()
-                run = JobRun(job_id=job.job_id, status="ok")
+                run = JobRun(
+                    job_id=job.job_id,
+                    status="error",
+                    error=f"attempt {attempt}: {str(exc)[:400]}",
+                    finished_at=datetime.now(UTC),
+                )
                 session.add(run)
                 session.flush()
-    run.finished_at = datetime.now(UTC)
+                break
+            time.sleep(min(60.0, BACKOFF_BASE_S * 2 ** (attempt - 1)))
+            run = JobRun(job_id=job.job_id, status="ok")
+            session.add(run)
+            session.flush()
+    run.finished_at = run.finished_at or datetime.now(UTC)
     session.flush()
     return run
 
 
 # ------------------------------------------------------------ misfire logic
-def missed_jobs(session: Session, *, now: datetime | None = None,
-                grace_s: int | None = None) -> list[dict]:
+def missed_jobs(
+    session: Session, *, now: datetime | None = None, grace_s: int | None = None
+) -> list[dict]:
     """Enabled cron jobs whose scheduled fire times since the last run were
     missed (PC off), COALESCED to one entry each, within the grace window."""
     now = now or datetime.now(UTC)
-    if now.tzinfo is None:      # SQLite stores naive datetimes; APScheduler
+    if now.tzinfo is None:  # SQLite stores naive datetimes; APScheduler
         now = now.replace(tzinfo=UTC)  # fires are AWARE - align them
-    grace = int(grace_s if grace_s is not None else
-                (load_yaml("schedules.yaml").get("misfire_grace_s") or DEFAULT_GRACE_S))
+    grace = int(
+        grace_s
+        if grace_s is not None
+        else (load_yaml("schedules.yaml").get("misfire_grace_s") or DEFAULT_GRACE_S)
+    )
     out: list[dict] = []
     for job in session.scalars(select(Job)).all():
         if not job.enabled or not job.cron:
             continue
         last = session.scalar(
-            select(JobRun.finished_at).where(JobRun.job_id == job.job_id,
-                                             JobRun.status == "ok")
-            .order_by(JobRun.finished_at.desc()).limit(1))
+            select(JobRun.finished_at)
+            .where(JobRun.job_id == job.job_id, JobRun.status == "ok")
+            .order_by(JobRun.finished_at.desc())
+            .limit(1)
+        )
         anchor = last.replace(tzinfo=UTC) if (last and last.tzinfo is None) else last
         anchor = anchor or (now - timedelta(days=365))
         try:
@@ -128,14 +149,13 @@ def missed_jobs(session: Session, *, now: datetime | None = None,
             if nxt.tzinfo is None:
                 nxt = nxt.replace(tzinfo=UTC)
             if nxt >= now:
-                break       # future fire - nothing missed yet
+                break  # future fire - nothing missed yet
             missed += 1
             fire = nxt
-            if missed > 32:   # paranoid cap
+            if missed > 32:  # paranoid cap
                 break
         if missed:
-            out.append({"job_id": job.job_id, "missed_fires": missed,
-                        "coalesced": missed > 1})
+            out.append({"job_id": job.job_id, "missed_fires": missed, "coalesced": missed > 1})
     return out
 
 
@@ -155,14 +175,22 @@ def list_jobs(session: Session) -> list[dict]:
     out = []
     for job in session.scalars(select(Job).order_by(Job.job_id)).all():
         last = session.scalar(
-            select(JobRun).where(JobRun.job_id == job.job_id)
-            .order_by(JobRun.started_at.desc()).limit(1))
-        out.append({
-            "job_id": job.job_id, "cron": job.cron, "enabled": job.enabled,
-            "retries": job.retries, "task": _task_name(job),
-            "last_run": (last.started_at.isoformat() if last and last.started_at else None),
-            "last_status": last.status if last else None,
-        })
+            select(JobRun)
+            .where(JobRun.job_id == job.job_id)
+            .order_by(JobRun.started_at.desc())
+            .limit(1)
+        )
+        out.append(
+            {
+                "job_id": job.job_id,
+                "cron": job.cron,
+                "enabled": job.enabled,
+                "retries": job.retries,
+                "task": _task_name(job),
+                "last_run": (last.started_at.isoformat() if last and last.started_at else None),
+                "last_status": last.status if last else None,
+            }
+        )
     return out
 
 
@@ -210,16 +238,21 @@ def serve_forever(*, db_url: str | None = None, poll_seconds: int = 30) -> None:
 
     scheduler = BlockingScheduler(
         jobstores={"default": SQLAlchemyJobStore(engine=get_engine(settings.db_url))},
-        job_defaults={"coalesce": True,
-                      "misfire_grace_time": int(load_yaml("schedules.yaml")
-                                                .get("misfire_grace_s") or DEFAULT_GRACE_S)},
+        job_defaults={
+            "coalesce": True,
+            "misfire_grace_time": int(
+                load_yaml("schedules.yaml").get("misfire_grace_s") or DEFAULT_GRACE_S
+            ),
+        },
     )
     for job in session.scalars(select(Job)).all():
         if not job.enabled or not job.cron:
             continue
         scheduler.add_job(
-            _run_in_scheduler, CronTrigger.from_crontab(job.cron, timezone=UTC),
-            id=job.job_id, replace_existing=True,
+            _run_in_scheduler,
+            CronTrigger.from_crontab(job.cron, timezone=UTC),
+            id=job.job_id,
+            replace_existing=True,
             kwargs={"job_id": job.job_id, "db_url": settings.db_url},
         )
     scheduler.start()

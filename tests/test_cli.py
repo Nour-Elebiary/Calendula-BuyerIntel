@@ -10,9 +10,17 @@ runner = CliRunner()
 def test_jobs_list_shows_seeded_typical_jobs():
     result = runner.invoke(app, ["jobs"])
     assert result.exit_code == 0
-    for job_id in ("market_refresh", "enrich_queue", "dedupe_sweep",
-                   "score_recompute", "forecast_refresh", "content_suggestions",
-                   "archive_sweep", "expo_refresh"):
+    for job_id in (
+        "market_refresh",
+        "pipeline_sweep",
+        "dedupe_sweep",
+        "score_recompute",
+        "forecast_refresh",
+        "content_suggestions",
+        "archive_sweep",
+        "expo_refresh_enqueue",
+        "source_refresh",
+    ):
         assert job_id in result.output
 
 

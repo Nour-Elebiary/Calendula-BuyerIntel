@@ -4,6 +4,7 @@ Each task is a dotted-path importable callable ``task(session, **params)``
 returning a short summary string. Failures NEVER crash the scheduler: the
 runner catches, records JobRun(status=error) and honors the retry count.
 """
+
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -50,13 +51,71 @@ def market_refresh(session: Session, **params) -> str:
     return " | ".join(parts)
 
 
-@register_task("enrich_queue")
-def enrich_queue(session: Session, **params) -> str:
-    """Run the resumable S0-S7 enrichment queue."""
-    from buyerintel.enrich.engine import EnrichEngine
+@register_task("pipeline_sweep")
+def pipeline_sweep(session: Session, **params) -> str:
+    """Enqueue ENRICH_LIGHT / SCORE / PEOPLE for companies whose
+    company_stage rows are pending, capped at 500 per run (s6.4,
+    task M9.4.5; replaces enrich_queue). PEOPLE only for tiers 1-2
+    (s6.3: the job itself skips tier 3 / no tier)."""
+    from sqlalchemy import select
 
-    stats = EnrichEngine(session).run(limit=params.get("limit"))
-    return stats.summary()
+    from buyerintel.db.models import Company, CompanyStage
+    from buyerintel.pipeline.jobs.door_a import _priority
+    from buyerintel.pipeline.queue import enqueue
+
+    limit = int(params.get("limit", 500))
+    pending = session.scalars(select(CompanyStage).where(CompanyStage.status == "pending")).all()
+    companies = session.scalars(select(Company).order_by(Company.id)).all()
+    stage_by_company: dict[int, set[str]] = {}
+    for row in pending:
+        stage_by_company.setdefault(row.company_id, set()).add(row.stage)
+
+    enqueued = 0
+    for company in companies[:limit]:
+        stages = stage_by_company.get(company.id) or set()
+        tier = company.tier
+        if "light" in stages:
+            if (
+                enqueue(
+                    session,
+                    "ENRICH_LIGHT",
+                    entity_type="company",
+                    entity_id=company.id,
+                    priority=_priority(50, company),
+                    dedupe_key=f"company:{company.id}",
+                )
+                is not None
+            ):
+                enqueued += 1
+        if "score" in stages:
+            if (
+                enqueue(
+                    session,
+                    "SCORE",
+                    entity_type="company",
+                    entity_id=company.id,
+                    priority=_priority(70, company),
+                    dedupe_key=f"company:{company.id}",
+                )
+                is not None
+            ):
+                enqueued += 1
+        if "people" in stages and tier in (1, 2):
+            if (
+                enqueue(
+                    session,
+                    "PEOPLE",
+                    entity_type="company",
+                    entity_id=company.id,
+                    payload={"deep": tier == 1},
+                    priority=_priority(45, company),
+                    dedupe_key=f"company:{company.id}",
+                )
+                is not None
+            ):
+                enqueued += 1
+    session.commit()
+    return f"enqueued={enqueued} cap={limit}"
 
 
 @register_task("dedupe_sweep")
@@ -76,9 +135,7 @@ def score_recompute(session: Session, **params) -> str:
     from buyerintel.db.models import Company
     from buyerintel.score.scoring import score_company
 
-    companies = session.scalars(
-        select(Company).where(Company.state == "active")
-    ).all()
+    companies = session.scalars(select(Company).where(Company.state == "active")).all()
     for company in companies:
         score_company(session, company)
     session.commit()
@@ -134,29 +191,101 @@ def archive_sweep(session: Session, **params) -> str:
         if not company.domain:
             continue
         latest = session.scalar(
-            select(ArchiveSnapshot.timestamp).where(ArchiveSnapshot.url.like(f"%{company.domain}%"))
-            .order_by(ArchiveSnapshot.timestamp.desc()).limit(1))
+            select(ArchiveSnapshot.timestamp)
+            .where(ArchiveSnapshot.url.like(f"%{company.domain}%"))
+            .order_by(ArchiveSnapshot.timestamp.desc())
+            .limit(1)
+        )
         if latest is not None and as_utc(latest) > cutoff:
             skipped += 1
             continue
-        _safe(f"{company.canonical_name}",
-              lambda company=company: store_archive(company.domain))
+        _safe(f"{company.canonical_name}", lambda company=company: store_archive(company.domain))
         done += 1
         session.commit()
     return f"swept={done} fresh={skipped}"
 
 
-@register_task("expo_refresh")
-def expo_refresh(session: Session, **params) -> str:
-    """Re-ingest expo lead workbooks from config/expo_maps (no-op if unchanged)."""
+@register_task("expo_refresh_enqueue")
+def expo_refresh_enqueue(session: Session, **params) -> str:
+    """Enqueue one EXPO_REFRESH per expo whose s7.6 check window has
+    elapsed (replaces the old workbook-ingest expo_refresh). The expo
+    table has no next_check_at column (s4.3), so the window is DERIVED:
+    next_start within 120 days -> 7 days, later -> 30 days, past -> 90
+    days (config sources.yaml expo_check_days); no dates -> the 30-day
+    default cadence. An expo never checked is always due."""
+    from datetime import timedelta
 
-    from buyerintel.config import CONFIG_DIR
-    from buyerintel.connectors.expos import ingest_expo
+    from sqlalchemy import select
 
-    ingested = 0
-    for path in sorted((CONFIG_DIR / "expo_maps").glob("*.*")):
-        if path.suffix.lower() not in (".csv", ".xlsx", ".xls"):
+    from buyerintel.db.models import Expo
+    from buyerintel.pipeline.queue import enqueue
+    from buyerintel.sources.config import load_sources_config
+    from buyerintel.timeutil import as_utc, utcnow
+
+    now = as_utc(params.get("now") or utcnow())
+    today = now.date()
+    days = load_sources_config().expo_check_days
+    due = 0
+    for expo in session.scalars(select(Expo)).all():
+        if expo.next_start is not None:
+            delta = (expo.next_start - today).days
+            window = (
+                days.past
+                if delta < 0
+                else (days.soon if delta <= days.soon_window_days else days.later)
+            )
+        else:
+            window = days.later
+        checked = as_utc(expo.last_checked_at) if expo.last_checked_at else None
+        if checked is not None and now < checked + timedelta(days=window):
             continue
-        _safe(path.name, lambda path=path: str(ingest_expo(session, path)))
-        ingested += 1
-    return f"expo_files={ingested}"
+        if (
+            enqueue(
+                session,
+                "EXPO_REFRESH",
+                entity_type="expo",
+                entity_id=expo.id,
+                payload={},
+                priority=60,
+                dedupe_key=f"expo:{expo.id}",
+            )
+            is not None
+        ):
+            due += 1
+    session.commit()
+    return f"due={due}"
+
+
+@register_task("source_refresh")
+def source_refresh(session: Session, **params) -> str:
+    """Weekly: enqueue MINE_SOURCE for ACTIVE sources whose
+    next_check_at <= now (s6.4). Sources without a next_check_at are
+    never due."""
+    from sqlalchemy import select
+
+    from buyerintel.db.models import Source
+    from buyerintel.pipeline.queue import enqueue
+    from buyerintel.timeutil import as_utc, utcnow
+
+    now = as_utc(params.get("now") or utcnow())
+    enqueued = 0
+    for source in session.scalars(select(Source).where(Source.status == "active")).all():
+        if source.next_check_at is None:
+            continue
+        if as_utc(source.next_check_at) > now:
+            continue
+        if (
+            enqueue(
+                session,
+                "MINE_SOURCE",
+                entity_type="source",
+                entity_id=source.id,
+                payload={},
+                priority=60,
+                dedupe_key=f"source:{source.id}",
+            )
+            is not None
+        ):
+            enqueued += 1
+    session.commit()
+    return f"enqueued={enqueued}"

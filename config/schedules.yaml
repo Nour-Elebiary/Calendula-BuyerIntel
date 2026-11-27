@@ -11,9 +11,9 @@ jobs:
     cron: "30 6 * * 1"
     task: market_refresh
     enabled: true
-  - id: enrich_queue
+  - id: pipeline_sweep
     cron: "0 */6 * * *"
-    task: enrich_queue
+    task: pipeline_sweep
     enabled: true
   - id: dedupe_sweep
     cron: "0 5 * * *"
@@ -35,7 +35,11 @@ jobs:
     cron: "0 3 * * 3"
     task: archive_sweep
     enabled: true
-  - id: expo_refresh
-    cron: "0 4 1 * *"
-    task: expo_refresh
+  - id: expo_refresh_enqueue
+    cron: "0 4 * * *"
+    task: expo_refresh_enqueue
+    enabled: true
+  - id: source_refresh
+    cron: "0 2 * * 1"
+    task: source_refresh
     enabled: true

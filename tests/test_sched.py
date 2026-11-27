@@ -2,6 +2,7 @@
 retries, pause/resume, seeding, and the startup misfire catch-up
 (scheduler survives restart; missed runs execute within the grace window,
 coalesced)."""
+
 from __future__ import annotations
 
 from datetime import datetime, timedelta
@@ -34,10 +35,14 @@ def _fake_task():
     TASKS.pop("failing", None)
 
 
-def _job(session, job_id="fake_job", cron="0 * * * *", enabled=True, retries=0,
-         params=None):
-    job = Job(job_id=job_id, cron=cron, enabled=enabled, retries=retries,
-              params={"_task": "fake", **(params or {})})
+def _job(session, job_id="fake_job", cron="0 * * * *", enabled=True, retries=0, params=None):
+    job = Job(
+        job_id=job_id,
+        cron=cron,
+        enabled=enabled,
+        retries=retries,
+        params={"_task": "fake", **(params or {})},
+    )
     session.add(job)
     session.flush()
     return job
@@ -54,9 +59,9 @@ def test_run_job_retries_then_errors(session):
     job = _job(session, job_id="bad_job", params={"_task": "failing"}, retries=2)
     run = runner.run_job(session, job)
     assert run.status == "error"
-    assert "attempt 3" in run.error        # 1 + 2 retries recorded
+    assert "attempt 3" in run.error  # 1 + 2 retries recorded
     history = session.query(JobRun).filter_by(job_id="bad_job").all()
-    assert len(history) == 1               # one run row, retry loop inside
+    assert len(history) == 1  # one run row, retry loop inside
 
 
 def test_unknown_task_recorded_not_raised(session):
@@ -67,16 +72,26 @@ def test_unknown_task_recorded_not_raised(session):
 
 
 def test_seed_jobs_idempotent_and_preserves_pause(session):
-    result = runner.seed_jobs(session, config={"jobs": [
-        {"id": "seeded", "cron": "0 6 * * 1", "task": "fake", "enabled": True},
-    ]})
+    result = runner.seed_jobs(
+        session,
+        config={
+            "jobs": [
+                {"id": "seeded", "cron": "0 6 * * 1", "task": "fake", "enabled": True},
+            ]
+        },
+    )
     assert result["created"] == 1
     runner.pause(session, "seeded")
     session.commit()
     # re-seed must NOT un-pause the user's decision
-    runner.seed_jobs(session, config={"jobs": [
-        {"id": "seeded", "cron": "0 6 * * 1", "task": "fake", "enabled": True},
-    ]})
+    runner.seed_jobs(
+        session,
+        config={
+            "jobs": [
+                {"id": "seeded", "cron": "0 6 * * 1", "task": "fake", "enabled": True},
+            ]
+        },
+    )
     assert session.query(Job).filter_by(job_id="seeded").one().enabled is False
     runner.resume(session, "seeded")
     assert session.query(Job).filter_by(job_id="seeded").one().enabled is True
@@ -108,11 +123,15 @@ def test_missed_within_grace_is_caught_up(session):
     session.flush()
     missed = runner.missed_jobs(session, now=NOW, grace_s=3600)
     assert len(missed) == 1
-    assert missed[0]["coalesced"] is True   # 13:00 and 13:30 coalesced to one
+    assert missed[0]["coalesced"] is True  # 13:00 and 13:30 coalesced to one
     ran = runner.startup_catchup(session, now=NOW)
     assert ran == ["fake_job"]
-    run = session.query(JobRun).filter_by(job_id="fake_job") \
-        .order_by(JobRun.started_at.desc()).first()
+    run = (
+        session.query(JobRun)
+        .filter_by(job_id="fake_job")
+        .order_by(JobRun.started_at.desc())
+        .first()
+    )
     assert run.status == "ok"
 
 
@@ -143,14 +162,24 @@ def test_paused_and_cronless_jobs_never_catch_up(session):
 
 
 def test_every_typical_task_dispatches(session):
-    """All 8 typical jobs are registered and run against an empty DB."""
+    """All typical jobs are registered and run against an empty DB
+    (M9.4.5: enrich_queue -> pipeline_sweep, expo_refresh ->
+    expo_refresh_enqueue, plus the new source_refresh)."""
 
-    expected = ["market_refresh", "enrich_queue", "dedupe_sweep",
-                "score_recompute", "forecast_refresh", "content_suggestions",
-                "archive_sweep", "expo_refresh"]
+    expected = [
+        "market_refresh",
+        "pipeline_sweep",
+        "dedupe_sweep",
+        "score_recompute",
+        "forecast_refresh",
+        "content_suggestions",
+        "archive_sweep",
+        "expo_refresh_enqueue",
+        "source_refresh",
+    ]
     for name in expected:
         assert name in TASKS, f"{name} not registered"
-        summary = TASKS[name](session)          # empty DB: must not raise
+        summary = TASKS[name](session)  # empty DB: must not raise
         assert isinstance(summary, str)
     session.commit()
 
@@ -171,11 +200,13 @@ def test_archive_sweep_uses_the_utc_clock(session, monkeypatch):
 
     monkeypatch.setattr(osint, "store_archive", fake_store)
     session.add(Company(canonical_name="Boundary Co", domain="boundary.example"))
-    session.add(ArchiveSnapshot(
-        url="https://boundary.example/",
-        timestamp=utcnow() - timedelta(days=179, hours=23),
-        source="wayback",
-    ))
+    session.add(
+        ArchiveSnapshot(
+            url="https://boundary.example/",
+            timestamp=utcnow() - timedelta(days=179, hours=23),
+            source="wayback",
+        )
+    )
     session.commit()
 
     assert TASKS["archive_sweep"](session) == "swept=0 fresh=1"

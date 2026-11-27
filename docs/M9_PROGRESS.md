@@ -6,9 +6,9 @@ Spec: `docs/04_M9_PIPELINE.md`. Read order at session start: `01_SPEC.md`, `02_W
 
 ## Current
 
-- Task: none in progress (M9.4.4 done and committed; see the Completed list).
-- Files touched in M9.4.4: `src/buyerintel/enrich/engine.py` (`sync_checkpoint` shim + `mark_stage` now syncs on every write), `tests/test_checkpoint_shim.py` (new, 6 tests), plus this file and `docs/DECISIONS.md`.
-- Next exact step: start M9.4.5 (s6.4 + s7.6: rewrite `sched/tasks.py` so tasks only enqueue - `pipeline_sweep`, `expo_refresh_enqueue`, `source_refresh`; exponential backoff + final rollback in `run_job`; delete the old `expo_refresh` and `enrich_queue`; update `config/schedules.yaml`; acceptance: `pipeline_sweep` enqueues pending-stage jobs capped at 500, none for done ones).
+- Task: none in progress (M9.4.5 done and committed; see the Completed list).
+- Files touched in M9.4.5: `src/buyerintel/sched/tasks.py` (`pipeline_sweep`, `expo_refresh_enqueue`, `source_refresh` new; `enrich_queue` + the old workbook-ingest `expo_refresh` DELETED), `src/buyerintel/sched/runner.py` (`run_job`: exponential backoff + per-attempt and final rollback, bug B6), `config/schedules.yaml` (2 tasks replaced, `source_refresh` added), `tests/test_sched_m9.py` (new, 8 tests), `tests/test_sched.py` + `tests/test_cli.py` (spec-forced fallout: the deleted task ids), plus this file and `docs/DECISIONS.md`.
+- Next exact step: start M9.4.6 (`buyerintel pipeline-kickstart [--limit N]`; proof: a seeded deadlock case, kickstart then `work` until empty creates people for the Tier 1 company).
 
 ## Completed (task, date, proof)
 
@@ -716,7 +716,23 @@ M9.4 Gates (enrichment, scoring, people, scheduler):
 
   Acceptance coverage: deepest-done-stage mapping through light->s2 / deep->s6 / people (deepest stays s6) / paid->s7; skipped+pending never advance; a CLI-era s7 checkpoint is kept (annotated, not regressed); no row without done stages; `coverage()` counts a light-done company as enriched (1/2, 0.5) and the untouched one not - the same rows `enrich-status` prints (format `{tier, enriched, total, coverage}` unchanged, also asserted by the existing `test_coverage_meter`); the ENRICH_LIGHT job through the registry produces the s2-done checkpoint.
 
-- [ ] **M9.4.5** `sched/tasks.py` rewritten to enqueue only (`pipeline_sweep`, `expo_refresh_enqueue`, `source_refresh`); `run_job` backoff + final rollback; old `expo_refresh`/`enrich_queue` deleted; `config/schedules.yaml` updated. Proof: `pipeline_sweep` enqueues pending stages only, capped at 500.
+- [x] **M9.4.5** (2026-11-27) **Scheduler rewritten to enqueue-only** (s6.4): `pipeline_sweep` walks companies in id order (capped at 500 per run, `params['limit']` override) and enqueues `ENRICH_LIGHT` (50) for pending `light`, `SCORE` (70) for pending `score`, and `PEOPLE` (45, payload `{deep: tier == 1}`) for pending `people` **only when tier is 1 or 2** (s6.3 - the job itself skips tier 3 / no tier); `pending`/`running`/`done`/`skipped`/`failed`-stage companies are left alone (the acceptance: none for done ones); the `(job_type, company:{id})` dedupe key makes repeated sweeps idempotent while jobs are active. `expo_refresh_enqueue` (daily cron now - the task self-checks the windows, a monthly fire would delay due refreshes by weeks): enqueues one `EXPO_REFRESH` (60, dedupe `expo:{id}`) per expo whose s7.6 window has elapsed - the window is DERIVED from `next_start`/`today` (within 120 days -> 7d, later -> 30d, past -> 90d, from `sources.yaml expo_check_days`; no dates -> the 30d cadence) because the expo table has NO `next_check_at` column (s4.3; the M9.3.7 decision); never-checked expos are always due. `source_refresh` (weekly cron `0 2 * * 1`): `MINE_SOURCE` (60, dedupe `source:{id}`) for `status='active'` sources with `next_check_at <= now` (NULL -> never due). `enrich_queue` and the old workbook-ingest `expo_refresh` are DELETED from tasks.py. **`run_job` (bug B6)**: every failed attempt rolls the session back; retries sleep with exponential backoff (`BACKOFF_BASE_S=2`: 2 s, 4 s, 8 s, capped 60 s - injectable via `runner.time.sleep`); after the LAST failed attempt the rollback runs FIRST and the error JobRun is re-created afterwards, so the dirty state is discarded while the error record survives the caller's commit. The 8 cron jobs remain (2 replaced in place) + `source_refresh` = 9 in `config/schedules.yaml`. Proof:
+
+  ```text
+  $ uv run pytest tests/test_sched_m9.py -q --junitxml=...
+  tests=8 failures=0 errors=0
+  $ uv run pytest tests/test_sched.py tests/test_cli.py tests/test_cli_smoke.py tests/test_worker.py tests/test_pipeline_tier_flow.py tests/test_enrich_jobs.py tests/test_expo_refresh.py tests/test_probe_mine.py tests/test_migrations.py --junitxml=...
+  tests=77 failures=0 errors=0
+  $ uv run ruff check src/buyerintel/sched/tasks.py src/buyerintel/sched/runner.py tests/test_sched_m9.py tests/test_sched.py tests/test_cli.py
+  All checks passed!
+  $ uv run pytest --tb=short -q --junitxml=...   # full suite, AFTER the last ruff pass
+  EXIT=0
+  tests=851 failures=0 errors=0 skipped=0    (843 before + 8 new)
+  ```
+
+  Acceptance coverage: `pipeline_sweep` enqueues pending-stage jobs (light+score for the all-pending company, PEOPLE with deep=True/False by tier, +20 tier-1) and NOTHING for done or skipped companies; a second sweep enqueues nothing (dedupe); 505 companies -> exactly 500 processed (500 lights + 500 scores). `expo_refresh_enqueue`: a soon expo checked 8 days ago is due (7d window), a later one is not (30d), a past one is due (90d), a never-checked one is due, and the 0005-seeded expos are due too. `source_refresh`: active+past-due enqueued, dormant/future/no-date not, idempotent. `run_job`: sleeps [2.0, 4.0] across three attempts, error row says 'attempt 3', the dirty Company from the failed task does NOT survive `session.commit()` while the error JobRun does; the ok path is unchanged. Spec-forced fallout: `test_sched.py::test_every_typical_task_dispatches` and `test_cli.py::test_jobs_list_shows_seeded_typical_jobs` updated to the new task ids.
+
+- [ ] **M9.4.6** `buyerintel pipeline-kickstart [--limit N]`. Proof: seeded deadlock case, kickstart then `work` until empty creates people for the Tier 1 company.
 - [ ] **M9.4.6** `buyerintel pipeline-kickstart [--limit N]`. Proof: seeded deadlock case, kickstart then `work` until empty creates people for the Tier 1 company.
 
 M9.5 Door B (search engines):
