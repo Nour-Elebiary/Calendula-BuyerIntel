@@ -6,9 +6,9 @@ Spec: `docs/04_M9_PIPELINE.md`. Read order at session start: `01_SPEC.md`, `02_W
 
 ## Current
 
-- Task: none in progress (M9.4.6 done and committed; see the Completed list).
-- Files touched in M9.4.6: `src/buyerintel/cli.py` (`pipeline-kickstart` command, delegating to the `pipeline_sweep` task), `tests/test_kickstart.py` (new, 3 tests), plus this file and `docs/DECISIONS.md`.
-- Next exact step: start M9.5.1 (Door B: `search/planner.py`, `config/engines.yaml`, the `SEARCH_RUN` job; see the M9.5 task list in the spec).
+- Task: none in progress (M9.5.1 done and committed; see the Completed list).
+- Files touched in M9.5.1: `src/buyerintel/search/adapters/` (new package: `base.py` - `EngineQuery`/`EngineAdapter`/`SelftestResult`/`EngineError`/`SearchResult` moved + rank/display_url/extra; `duckduckgo.py` - the moved impl + `DuckDuckGoAdapter` with the per-country `region`; `google.py` + `searxng.py` - moved impls + contract classes; `__init__.py` - the `ADAPTERS` registry + `ADAPTER_CLASSES` + `get_adapter`), `src/buyerintel/search/router.py` (impls -> thin delegates; `ADAPTERS`/`EngineError`/`SearchResult` now imports), `tests/test_search_adapters.py` (new, 9 tests), plus this file and `docs/DECISIONS.md`.
+- Next exact step: start M9.5.2 (s8.3: a `routing:` block in `config/engines.yaml`; `SearchRouter._engine_order` reads it instead of its hard-coded country dict).
 
 ## Completed (task, date, proof)
 
@@ -750,7 +750,22 @@ M9.4 Gates (enrichment, scoring, people, scheduler):
 
 M9.5 Door B (search engines):
 
-- [ ] **M9.5.1** Adapter package/registry, DuckDuckGo moved, `search/router.py::ADAPTERS` still importable, defaulted `SearchResult` fields. Proof: `uv run pytest tests/test_search*.py -q`.
+- [x] **M9.5.1** (2026-11-27) **Adapter package + registry** (s8.1): new `search/adapters/` package. `base.py` holds the s8.1 contract verbatim - `EngineQuery` (text, engine_hint=[], country, language, purpose='find_companies', max_results=10; a NEW class, `querygen.SearchQuery` untouched), `EngineAdapter` Protocol (`name`, `search(EngineQuery) -> list[SearchResult]` raising EngineError, `selftest() -> SelftestResult`), and - moved here so adapters and the router share ONE class - `SearchResult` (gains optional `rank: int | None = None`, `display_url: str = ""`, `extra: dict = {}` (map fields live there); `as_dict` includes them; cached rows without the new keys still deserialize) and `EngineError`. The three existing implementations MOVED unchanged into `adapters/{duckduckgo,google,searxng}.py` with the contract classes wrapping them (`DuckDuckGoAdapter` adds the s8.2 per-country `region` - a `ddgs` region-language code like 'de-de' via `country_to_iso2`, NO country -> today's exact behavior, no region argument). `adapters/__init__.py` registers `ADAPTERS` (engine -> the router's module-level function NAME - the compat shape `_call_adapter` resolves via `globals()[...]`, so **monkeypatching by name on the router module still works** and `router.py` keeps `ADAPTERS` as an import) plus `ADAPTER_CLASSES` + `get_adapter`. The router's three functions became thin delegates; `router_mod.SearchResult`/`EngineError` remain importable (re-exports). Proof:
+
+  ```text
+  $ uv run pytest tests/test_search_adapters.py tests/test_search_router.py -q --junitxml=...
+  tests=17 failures=0 errors=0      (the existing router tests UNCHANGED)
+  $ uv run pytest tests/test_discover.py tests/test_enrich_jobs.py tests/test_pipeline_tier_flow.py tests/test_worker.py tests/test_sched_m9.py tests/test_cli.py tests/test_cli_smoke.py tests/test_kickstart.py tests/test_domain_find.py tests/test_profile_jobs.py tests/test_intake.py --junitxml=...
+  tests=104 failures=0 errors=0
+  $ uv run ruff check src/buyerintel/search/adapters src/buyerintel/search/router.py tests/test_search_adapters.py
+  All checks passed!
+  $ uv run pytest --tb=short -q --junitxml=...   # full suite, AFTER the last ruff pass
+  EXIT=0
+  tests=863 failures=0 errors=0 skipped=0    (854 before + 9 new)
+  ```
+
+  Acceptance coverage: EngineQuery defaults per s8.1; SearchResult defaults + old construction + cache roundtrip (`as_dict` -> `SearchResult(**d) == rich`); the registry (3 adapters, names matching, router.ADAPTERS IS adapters.ADAPTERS); `get_adapter`; the by-name monkeypatch compat test THROUGH a real router.search; the ddg region mapping (DEU -> 'de-de', none -> absent) + selftest ok/fail; google without keys -> EngineError + selftest ok False; searxng without url -> EngineError + selftest ok False. Rule-2 probe finding: `ddgs.DDGS` is a LAZY-LOADING PROXY (`_ProxyMeta.__call__` instantiates the real `ddgs.ddgs.DDGS`) - patching the proxy class attr does NOT intercept instance calls (a naive test hit the real network once during development); the tests patch the adapter's own `search_text` seam instead.
+
 - [ ] **M9.5.2** Tests for `search/translate.py` first, then `search/planner.py`. Proof: planner tests (role words, ontology product terms, operator filtering per engine, budget cutoff).
 - [ ] **M9.5.3** `search/classify.py` + host lists. Proof: 40 labelled synthetic results, at least 90 percent agreement.
 - [ ] **M9.5.4a** google adapter (API + HTML fallback). Proof: adapter test + truthful `search-selftest --engine google`.

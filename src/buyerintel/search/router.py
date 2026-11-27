@@ -11,6 +11,7 @@ and SearXNG (self-hosted, optional) are wired. Country-specific engines
 (Yandex/Baidu/Naver/...) are registered but not yet wired; they are skipped by
 the router and land with the enrichment milestone's per-country work.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -20,30 +21,29 @@ import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
-import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from buyerintel.config import load_secrets, load_yaml
+from buyerintel.config import load_yaml
 from buyerintel.db.models import SearchCache
+from buyerintel.search.adapters import ADAPTERS  # noqa: F401 - the old name, now an import (s8.1)
+from buyerintel.search.adapters.base import EngineError, SearchResult
+
+__all__ = [
+    "ADAPTERS",
+    "EngineError",
+    "EngineHealth",
+    "RouterStats",
+    "SearchResult",
+    "SearchRouter",
+    "cache_key",
+]
 
 # A blocked engine is skipped for this long before being retried.
 COOLDOWN_SECONDS = 900
-HEALTH_DECAY = 0.8      # multiplier applied on each failure
-HEALTH_RECOVER = 0.1    # additive recovery on each success
-MIN_HEALTH = 0.2        # below this the engine is not selected
-
-
-@dataclass
-class SearchResult:
-    engine: str
-    title: str
-    url: str
-    snippet: str = ""
-
-    def as_dict(self) -> dict:
-        return {"engine": self.engine, "title": self.title, "url": self.url,
-                "snippet": self.snippet}
+HEALTH_DECAY = 0.8  # multiplier applied on each failure
+HEALTH_RECOVER = 0.1  # additive recovery on each success
+MIN_HEALTH = 0.2  # below this the engine is not selected
 
 
 @dataclass
@@ -91,78 +91,30 @@ def cache_key(engine: str, query: str, extra: dict | None = None) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
-class EngineError(Exception):
-    """Engine failed (block, captcha, outage)."""
-
-    def __init__(self, engine: str, message: str, *, captcha: bool = False):
-        super().__init__(f"{engine}: {message}")
-        self.engine = engine
-        self.captcha = captcha
-
-
 # ---------------------------------------------------------------- adapters --
+# s8.1 (M9.5.1): the implementations live in `search/adapters/<engine>.py`
+# (the EngineAdapter classes there carry the contract); these thin
+# wrappers keep the router's module-level names - tests monkeypatch them
+# BY NAME here, and `_call_adapter` resolves them via globals().
 def _ddgs_search(query: str, *, max_results: int) -> list[SearchResult]:
     """DuckDuckGo via the ddgs library (light rate)."""
-    from ddgs import DDGS
+    from buyerintel.search.adapters.duckduckgo import search_text
 
-    out: list[SearchResult] = []
-    with DDGS() as ddgs:
-        for row in ddgs.text(query, max_results=max_results):
-            out.append(
-                SearchResult(
-                    engine="duckduckgo",
-                    title=row.get("title") or "",
-                    url=row.get("href") or row.get("link") or "",
-                    snippet=row.get("body") or "",
-                )
-            )
-    return out
+    return search_text(query, max_results=max_results)
 
 
 def _google_cse_search(query: str, *, max_results: int, config: dict) -> list[SearchResult]:
     """Google Programmable Search (official free quota first, per spec)."""
-    secrets = load_secrets()
-    api_key = secrets.get("google_cse_api_key") or secrets.get("GOOGLE_CSE_API_KEY")
-    cse_id = secrets.get("google_cse_id") or secrets.get("GOOGLE_CSE_ID")
-    if not api_key or not cse_id:
-        raise EngineError("google", "no Programmable Search key/ID configured")
-    params = {"key": api_key, "cx": cse_id, "q": query, "num": min(max_results, 10)}
-    if config.get("gl"):
-        params["gl"] = config["gl"]
-    if config.get("hl"):
-        params["hl"] = config["hl"]
-    response = httpx.get("https://www.googleapis.com/customsearch/v1", params=params, timeout=20)
-    if response.status_code in (403, 429):
-        raise EngineError("google", f"quota/status {response.status_code}")
-    response.raise_for_status()
-    items = response.json().get("items") or []
-    return [
-        SearchResult(engine="google", title=i.get("title") or "", url=i.get("link") or "",
-                     snippet=i.get("snippet") or "")
-        for i in items[:max_results]
-    ]
+    from buyerintel.search.adapters.google import google_cse_search
+
+    return google_cse_search(query, max_results=max_results, config=config)
 
 
 def _searxng_search(query: str, *, max_results: int, config: dict) -> list[SearchResult]:
     """Self-hosted SearXNG aggregating engines behind one JSON interface."""
-    base = (config.get("url") or "").rstrip("/")
-    if not base:
-        raise EngineError("searxng", "no searxng url configured")
-    response = httpx.get(f"{base}/search", params={"q": query, "format": "json"}, timeout=20)
-    response.raise_for_status()
-    rows = response.json().get("results") or []
-    return [
-        SearchResult(engine="searxng", title=r.get("title") or "", url=r.get("url") or "",
-                     snippet=r.get("content") or "")
-        for r in rows[:max_results]
-    ]
+    from buyerintel.search.adapters.searxng import searxng_search
 
-
-ADAPTERS = {
-    "duckduckgo": "_ddgs_search",
-    "google": "_google_cse_search",
-    "searxng": "_searxng_search",
-}
+    return searxng_search(query, max_results=max_results, config=config)
 
 
 class SearchRouter:
@@ -196,8 +148,11 @@ class SearchRouter:
             preferred.append(e)
         if country:
             country_map = {
-                "RUS": ["yandex"], "TUR": ["yandex"], "CHN": ["baidu"],
-                "KOR": ["naver"], "JPN": ["yahoo_japan"],
+                "RUS": ["yandex"],
+                "TUR": ["yandex"],
+                "CHN": ["baidu"],
+                "KOR": ["naver"],
+                "JPN": ["yahoo_japan"],
             }
             preferred.extend(country_map.get(country, []))
         preferred.extend(["duckduckgo", "google", "searxng", "bing"])
@@ -234,8 +189,14 @@ class SearchRouter:
         self.session.flush()
 
     # ----------------------------------------------------------------- search
-    def search(self, query: str, *, query_type: str = "general", country: str | None = None,
-               max_results: int = 10) -> tuple[list[SearchResult], RouterStats]:
+    def search(
+        self,
+        query: str,
+        *,
+        query_type: str = "general",
+        country: str | None = None,
+        max_results: int = 10,
+    ) -> tuple[list[SearchResult], RouterStats]:
         """Run one query through the router: cache -> engines -> escalation."""
         from buyerintel.search.querygen import SearchQuery
 
@@ -299,8 +260,12 @@ class SearchRouter:
             raise EngineError(engine, str(exc), captcha=captcha) from exc
         return results
 
-    def _escalate(self, query: str, max_results: int, stats: RouterStats,
-                  ) -> list[SearchResult] | None:
+    def _escalate(
+        self,
+        query: str,
+        max_results: int,
+        stats: RouterStats,
+    ) -> list[SearchResult] | None:
         """Rung 5 (FlareSolverr) then rung 6 (CAPTCHA solver), flags off by default."""
         from buyerintel.enrich.challenges import flaresolverr_fetch
 
