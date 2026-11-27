@@ -6,9 +6,9 @@ Spec: `docs/04_M9_PIPELINE.md`. Read order at session start: `01_SPEC.md`, `02_W
 
 ## Current
 
-- Task: none in progress (M9.3.6 done and committed; see the Completed list).
-- Files touched in M9.3.6: `src/buyerintel/sources/recipes.py` (new: `SiteRecipe` pydantic loader, `load_recipe` (explicit stem > learned file; invalid = ignored), `write_learned`/`delete_learned`), `src/buyerintel/sources/probe.py` (probe loads recipes for ordering; mine_source learns after a successful mine on a recipe-less source and applies the s7.5 relearn rule - under half of `last_rows` -> delete + full-ladder fallback in the same run), `src/buyerintel/sources/registry.py` (`upsert_source` gained the `recipe` kwarg), `tests/test_recipes.py` (new, 7 tests), plus this file and `docs/DECISIONS.md`. No hand recipes exist yet (written from saved fixtures as sites get verified).
-- Next exact step: start M9.3.7 (s7.6 `EXPO_REFRESH` job: dates/venue/list-URL extraction - fixtures for JSON-LD `Event` and plain-text dates - `next_check_at` rules, new-edition detection; proof: upcoming 7d, later 30d, past 90d, changed list URL enqueues `MINE_SOURCE`).
+- Task: none in progress (M9.3.7 done and committed; see the Completed list).
+- Files touched in M9.3.7: `src/buyerintel/sources/expo_refresh.py` (new: `expo_refresh` + JSON-LD Event walker, text-date windows after 'dates'/'when', title years, the s7.6 date-acceptance window, `next_check_days` rules), `src/buyerintel/pipeline/jobs/door_a.py` (`EXPO_REFRESH` handler -> `MINE_SOURCE` next-job on change when the expo has a source), `src/buyerintel/sources/probe.py` (mine with expo writes `expo_edition.exhibitor_count`/`mined_at` + `expo.last_mined_at`/`rows_last`, s7.6 item 4), `tests/fixtures/sites/expo_refresh/` (4 fixtures), `tests/test_expo_refresh.py` (new, 7 tests), plus this file and `docs/DECISIONS.md`.
+- Next exact step: start M9.3.8 (s5.6/s5.4: `PROFILE_FOLLOW` and `URL_CLASSIFY` jobs; proof: a profile-only row becomes a company with website and email from a fixture profile page).
 
 ## Completed (task, date, proof)
 
@@ -613,7 +613,22 @@ M9.3 Door A (websites, sources, scenarios):
   ```
 
   Test details: the relearn test swaps the served page (mutable http.server routes) AND clears `search_cache` (the ladder caches 7 days, so a changed page needs a cache bust); the kept test proves the learned file survives when rows hold (6 >= 6/2); the hand-recipe test proves missing `verified_on`/`fixture` is ignored; `test_every_recipe_runs_on_its_fixture_with_five_named_rows` loops the REAL `config/sites/*.yaml` (none exist yet - vacuous until the first recipe; the machinery is proven by the tmp-dir tests). Follow-up (same day): the M9.3.5 worker tests leaked a learned file into the real `config/sites/_learned/` on the first post-wiring full-suite run - they now monkeypatch `recipes.DEFAULT_SITES_DIR` to a tmp dir (see the DECISIONS follow-up row); suite still 801 / 0 after the fix.
-- [ ] **M9.3.7** `EXPO_REFRESH` (dates, venue, list URL, `next_check_at`, new edition). Proof: upcoming 7d, later 30d, past 90d; changed list URL enqueues `MINE_SOURCE`.
+- [x] **M9.3.7** (2026-11-27) **`sources/expo_refresh.py`** (new, s7.6): `expo_refresh(session, expo, *, ladder_config, today)` - fetches `expo.website` through the ladder (no website / blocked / JS shell -> `ok=False`, nothing changed); extracts dates and edition years with the s7.6 precedence: **JSON-LD `Event` first** (own walker handles dicts/@graph/subEvent/itemListElement; startDate/endDate ISO, time parts tolerated), else **text dates near 'dates'/'when'** (160-char windows; formats: ISO, d.m.y, d/m/y, `15-19 October 2028` ranges, `15 October 2028`, US `October 15-19, 2028` / `October 15, 2027`; tag-stripping glue like `2028Dates:` is repaired by a digit/letter space insert), else **a year in the page title**; only dates between today minus 1 year and today plus 3 years are accepted. One candidate per year (JSON-LD wins), one edition per year (get-or-create; new year = a change); venue/city from JSON-LD `location` (no text fallback - the spec defines none); the exhibitor-list URL via `find_list_pages` (a CHANGED URL is a change); `next_start` = the earliest upcoming start (else the latest past one) with `status` upcoming/past; the **next-check window is COMPUTED and reported** (`summary['next_check_days']`: within 120 days -> 7, later -> 30, past -> 90, from `expo_check_days`) - the expo table has NO `next_check_at` column (s4.3), so nothing is stored; the M9.4.5 scheduler consumes the rule. `trigger_year` = the earliest new edition year (else the chosen one). **Job** (`door_a.py::EXPO_REFRESH`, payload `{}`): a change + `expo.source_id` -> `MINE_SOURCE` next-job `{expo_id, trigger_year}`; unknown expo -> ValueError -> dead. **s7.6 item 4 completed**: `mine_source` with an expo now writes `expo_edition.exhibitor_count`/`mined_at` and `expo.last_mined_at`/`rows_last`. Fixtures: `tests/fixtures/sites/expo_refresh/{event_jsonld,text_dates,past_dates,changed_list}.html` (static dates; tests inject `today` relative to them so they never rot). Proof:
+
+  ```text
+  $ uv run pytest tests/test_expo_refresh.py -q --junitxml=...
+  tests=7 failures=0 errors=0
+  $ uv run pytest tests/test_probe_mine.py tests/test_recipes.py tests/test_scenarios.py tests/test_worker.py tests/test_sched.py tests/test_cli.py --junitxml=...
+  tests=89 failures=0 errors=0
+  $ uv run ruff check src/buyerintel/sources/expo_refresh.py src/buyerintel/sources/probe.py src/buyerintel/pipeline/jobs/door_a.py tests/test_expo_refresh.py
+  All checks passed!
+  $ uv run pytest --tb=short -q --junitxml=...   # full suite, AFTER the last ruff pass
+  EXIT=0
+  tests=808 failures=0 errors=0 skipped=0    (801 before + 7 new)
+  ```
+
+  Acceptance coverage: `soon` (+7d, JSON-LD fixture 68 days ahead, upcoming, venue/city/edition dates), `later` (+30d, plain-text fixture 400 days ahead, venue stays NULL), `past` (+90d, status past), and a changed list URL + new edition year both reported as changes with `trigger_year` 2028; the worker test (page built dynamically around the real today) proves `EXPO_REFRESH` -> `MINE_SOURCE` `{expo_id, year}` through the queue. Library verification (rule 2): `datetime.strptime` formats probed; the ISO regex trailing-`\b` bug (fails before "T" in `2027-02-03T09:00:00`) found by probe and fixed with `(?!\d)`.
+
 - [ ] **M9.3.8** `PROFILE_FOLLOW` and `URL_CLASSIFY` jobs. Proof: profile-only row becomes a company with website and email from a fixture profile page.
 
 M9.4 Gates (enrichment, scoring, people, scheduler):

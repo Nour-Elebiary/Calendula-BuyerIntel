@@ -66,3 +66,27 @@ def mine_source_job(session: Session, item: WorkItem) -> JobOutcome:
         session, source, expo_id=payload.get("expo_id"),
         year=payload.get("year"), render=_make_render())
     return JobOutcome(result=summary)
+
+
+@register("EXPO_REFRESH")
+def expo_refresh_job(session: Session, item: WorkItem) -> JobOutcome:
+    """Re-check one expo's website (s7.6); a change (new edition year,
+    changed list URL) enqueues MINE_SOURCE when the expo has a source.
+
+    Payload: `{}`; entity: expo. An unknown expo is a ValueError (dead)."""
+    from buyerintel.db.models import Expo
+    from buyerintel.pipeline.worker import JobOutcome, NextJob
+    from buyerintel.sources.expo_refresh import expo_refresh
+
+    expo = session.get(Expo, item.entity_id)
+    if expo is None:
+        raise ValueError(f"EXPO_REFRESH: expo {item.entity_id} does not exist")
+    summary = expo_refresh(session, expo)
+    next_jobs = []
+    if summary.get("ok") and summary.get("changes") and expo.source_id:
+        next_jobs.append(NextJob(
+            job_type="MINE_SOURCE", entity_type="source",
+            entity_id=expo.source_id,
+            payload={"expo_id": expo.id, "year": summary.get("trigger_year")},
+            priority=60))
+    return JobOutcome(result=summary, next_jobs=next_jobs)

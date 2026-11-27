@@ -21,6 +21,7 @@ import logging
 from dataclasses import dataclass, field
 from datetime import timedelta
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from buyerintel.db.models import ScrapeRun, Source
@@ -333,9 +334,28 @@ def mine_source(
                 ctx, min_rows=cfg.min_rows, max_pages=cfg.max_pages_mine,
                 max_scroll_rounds=cfg.max_scroll_rounds, recipe=None)
         if report.winner is not None:
+            rows_found = len(report.result.rows)
             intake_result = intake_rows(
                 session, report.result.rows, source=_intake_label(source),
                 door="A", expo=(expo.name, year) if expo else None)
+            if expo is not None:
+                # s7.6 item 4: the mine writes the edition's counts and the
+                # expo's mine bookkeeping
+                from buyerintel.db.models import ExpoEdition
+
+                edition = session.scalar(
+                    select(ExpoEdition).where(
+                        ExpoEdition.expo_id == expo.id,
+                        ExpoEdition.year == year)
+                ) if year is not None else None
+                if edition is None and year is not None:
+                    edition = ExpoEdition(expo_id=expo.id, year=year)
+                    session.add(edition)
+                if edition is not None:
+                    edition.exhibitor_count = rows_found
+                    edition.mined_at = utcnow()
+                expo.last_mined_at = utcnow()
+                expo.rows_last = rows_found
             # s7.5 learning: a success on a source without a (hand) recipe
             if getattr(source, "recipe", None) is None \
                     and not learned_path(
@@ -350,7 +370,7 @@ def mine_source(
             error_class = report.error_class or error_class or "parse_empty"
             notes.extend(report.result.notes)
 
-    rows_found = len(report.result.rows)
+    rows_found = len(report.result.rows)  # also set in the winner branch
     rows_new = 0
     if intake_result is not None:
         rows_new = len(intake_result.created) + len(intake_result.merged)
