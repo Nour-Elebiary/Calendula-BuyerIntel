@@ -1,10 +1,10 @@
-"""Enrichment jobs: ENRICH_LIGHT, ENRICH_DEEP, PEOPLE, PAID_GATE
-(04_M9 s6.2 + s6.3, task M9.4.1).
+"""Enrichment and scoring jobs: ENRICH_LIGHT, ENRICH_DEEP, PEOPLE,
+PAID_GATE and SCORE (04_M9 s6.2 + s6.3, task M9.4.1 / M9.4.2).
 
 Each job runs the mapped stage functions for one company via
-`EnrichEngine.run_stages` and writes its `company_stage` row. SCORE is a
-separate job (M9.4.2). The worker owns the transaction - handlers only
-flush; they never commit.
+`EnrichEngine.run_stages` and writes its `company_stage` row; SCORE
+wraps the existing rule chain. The worker owns the transaction -
+handlers only flush; they never commit.
 """
 
 from __future__ import annotations
@@ -197,3 +197,102 @@ def paid_gate_job(session: Session, item: WorkItem) -> JobOutcome:
     details = engine.run_stages(company, STAGE_JOB_STAGES["paid"])
     mark_stage(session, company.id, "paid", "done", detail=details)
     return JobOutcome(result={"ok": True, "stages": details})
+
+
+def _load_context(session: Session):
+    """The rule-chain context (mirrors `buyerintel score-run`: LLMRouter);
+    tests replace this seam."""
+    from buyerintel.llm.router import LLMRouter
+    from buyerintel.score import rules as score_rules
+
+    return score_rules.load_context(llm=LLMRouter(session))
+
+
+def _stage_status(session: Session, company_id: int, stage: str) -> str | None:
+    from sqlalchemy import select
+
+    from buyerintel.db.models import CompanyStage
+
+    return session.scalar(
+        select(CompanyStage.status).where(
+            CompanyStage.company_id == company_id, CompanyStage.stage == stage
+        )
+    )
+
+
+@register("SCORE")
+def score_job(session: Session, item: WorkItem) -> JobOutcome:
+    """Runs the existing rule chain for one company (s6.2, M9.4.2 - the
+    code behind `buyerintel score-run`, reused) and writes `company.tier`.
+
+    Next (s6.2 + s6.3): `ENRICH_DEEP` for any tier whose deep stage is
+    not done; `PEOPLE` (payload `deep` true for tier 1) for tiers 1-2
+    whose people stage is not done - a `skipped` people stage re-enters
+    the queue on promotion (a tier change re-queues the stages the new
+    tier unlocks). Done stages are never re-enqueued.
+
+    Payload: `{reason?: str}`; entity: company. An unknown company is a
+    ValueError."""
+    from buyerintel.db.models import Company
+    from buyerintel.enrich.engine import mark_stage
+    from buyerintel.pipeline.jobs.door_a import _priority
+    from buyerintel.pipeline.worker import JobOutcome, NextJob
+    from buyerintel.score import rules as score_rules
+
+    company = session.get(Company, item.entity_id)
+    if company is None:
+        raise ValueError(f"SCORE: company {item.entity_id} does not exist")
+    old_tier = company.tier
+    ctx = _load_context(session)
+    result = score_rules.run_rule_chain(session, company, ctx)
+    tier = company.tier
+
+    detail: dict = {
+        "rule": result.name,
+        "verdict": result.verdict,
+        "state": result.state,
+        "reason": result.reason,
+        "score": company.score,
+        "tier": tier,
+        "previous_tier": old_tier,
+        "tier_changed": old_tier != tier,
+    }
+    reason = (item.payload or {}).get("reason")
+    if reason:
+        detail["reason_requested"] = reason
+    mark_stage(session, company.id, "score", "done", detail=detail)
+
+    next_jobs = []
+    deep_status = _stage_status(session, company.id, "deep")
+    people_status = _stage_status(session, company.id, "people")
+    if tier is not None and deep_status in ("pending", "failed"):
+        next_jobs.append(
+            NextJob(
+                job_type="ENRICH_DEEP",
+                entity_type="company",
+                entity_id=company.id,
+                priority=_priority(40, company),
+                dedupe_key=f"company:{company.id}",
+            )
+        )
+    if tier in (1, 2) and people_status in ("pending", "failed", "skipped"):
+        next_jobs.append(
+            NextJob(
+                job_type="PEOPLE",
+                entity_type="company",
+                entity_id=company.id,
+                payload={"deep": tier == 1},
+                priority=_priority(45, company),
+                dedupe_key=f"company:{company.id}",
+            )
+        )
+    return JobOutcome(
+        result={
+            "ok": True,
+            "state": result.state,
+            "score": company.score,
+            "tier": tier,
+            "tier_changed": old_tier != tier,
+        },
+        next_jobs=next_jobs,
+    )

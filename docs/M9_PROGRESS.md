@@ -6,9 +6,9 @@ Spec: `docs/04_M9_PIPELINE.md`. Read order at session start: `01_SPEC.md`, `02_W
 
 ## Current
 
-- Task: none in progress (M9.4.1 done and committed; see the Completed list).
-- Files touched in M9.4.1: `src/buyerintel/enrich/engine.py` (`run_stages`, `mark_stage`, `fix_name_guess` + `_site_name_from_html`, `STAGE_JOB_STAGES`, s5 stop semantics), `src/buyerintel/pipeline/jobs/enrich.py` (new: `ENRICH_LIGHT`, `ENRICH_DEEP`, `PEOPLE`, `PAID_GATE`), `src/buyerintel/pipeline/jobs/__init__.py` (registers the new module), `tests/test_enrich_jobs.py` (new, 8 tests), plus this file and `docs/DECISIONS.md`.
-- Next exact step: start M9.4.2 (s6.3: the `SCORE` job wraps the existing rule chain for one company, enqueues `ENRICH_DEEP` and `PEOPLE` per tier incl. re-queue on tier change; acceptance `tests/test_pipeline_tier_flow.py`).
+- Task: none in progress (M9.4.2 done and committed; see the Completed list).
+- Files touched in M9.4.2: `src/buyerintel/pipeline/jobs/enrich.py` (`SCORE` job + `_load_context` / `_stage_status` seams), `tests/test_pipeline_tier_flow.py` (new, 5 tests - the s6.3 acceptance file), plus this file and `docs/DECISIONS.md`.
+- Next exact step: start M9.4.3 (s5.5: `intake/domain_find.py` + the `DOMAIN_FIND` job with fake search, fake fetch and fake LLM; acceptance: accept >= 0.75, LLM tie-break 0.55-0.75, below 0.55 sets `domain_unverified`, a directory host is never accepted, an existing domain is never overwritten).
 
 ## Completed (task, date, proof)
 
@@ -664,6 +664,22 @@ M9.4 Gates (enrichment, scoring, people, scheduler):
   ```
 
   Acceptance coverage: existing enrichment tests still pass (regression cluster above); per-job tests with fake search (`FakeSearch` records queries) and fake fetch (ladder monkeypatch): light runs s0-s2 and stores the fixture email, fixes a flagged name guess from og:site_name + alias, recomputes needs, below-threshold stops before the crawl and still routes SCORE; deep runs s3/s4/s6 with the fake search; PEOPLE routes by tier (SCORE / +PAID_GATE tier 1) and skips tier 3 + unscored with detail 'tier 3'; PAID_GATE writes the paid stage; run_stages honors stop and rejects unknown stages.
+
+- [x] **M9.4.2** (2026-11-27) **`SCORE` job** (`pipeline/jobs/enrich.py`, s6.2 + s6.3): wraps the EXISTING rule chain - `score.rules.run_rule_chain(session, company, _load_context(session))` with `_load_context` = `load_context(llm=LLMRouter(session))`, exactly what `score_run` in cli.py builds (reused, not duplicated); the chain writes `company.state`/`state_reason`/`score`/`tier` and a `ScoreRun` row itself. The job marks `company_stage('score')` done with detail `{rule, verdict, state, reason, score, tier, previous_tier, tier_changed, reason_requested?}` (payload `{reason?: str}` is optional per s6.2). **Routing** (s6.2 table + s6.3 rules, unified): `ENRICH_DEEP` (priority 40) when the tier is set and the deep stage is `pending`/`failed`; `PEOPLE` (priority 45, payload `{'deep': tier == 1}`) for tiers 1-2 when the people stage is `pending`/`failed`/`skipped` - a promotion (tier change) therefore re-queues a people stage that was skipped at tier 3, and done stages are never re-enqueued (all next_jobs carry `dedupe_key=company:{id}`, deduped on `(job_type, dedupe_key)` among active items). All priorities +20 for tier 1 (`_priority`). RuleResult verified via inspect: fields name/verdict/state/reason/detail; `assign_tier` reads injectable thresholds. Proof:
+
+  ```text
+  $ uv run pytest tests/test_pipeline_tier_flow.py -q --junitxml=...
+  tests=5 failures=0 errors=0
+  $ uv run pytest tests/test_worker.py tests/test_sched.py tests/test_cli.py tests/test_enrich_jobs.py tests/test_enrich_engine.py tests/test_enrich_stages_m6.py tests/test_score_rules.py tests/test_score_scoring.py tests/test_intake.py tests/test_profile_jobs.py tests/test_migrations.py --junitxml=...
+  tests=115 failures=0 errors=0
+  $ uv run ruff check src/buyerintel/pipeline/jobs/enrich.py tests/test_pipeline_tier_flow.py
+  All checks passed!
+  $ uv run pytest --tb=short -q --junitxml=...   # full suite, AFTER the last ruff pass
+  EXIT=0
+  tests=829 failures=0 errors=0 skipped=0    (824 before + 5 new)
+  ```
+
+  Acceptance coverage (the s6.3 test, END TO END through the real worker): intake creates the company + five pending stages + ENRICH_LIGHT; the worker drains the whole chain - light (crawl stores the linkedin contact that satisfies the liveness rule), score assigns **Tier 1** (injected thresholds via the `_load_context` seam), PEOPLE created and run with a fake search router, PAID_GATE runs (no API keys -> `no_key`, no network); all five stages done, queue empty; re-scored to **Tier 3** -> tier changes, no further jobs appear, the done stages stay done. Plus per-tier routing (t1: ENRICH_DEEP 60 / PEOPLE 65 deep=True; t2: 40/45 deep=False; t3: deep only), promotion re-queues a skipped people stage, done stages never re-queued, and the score-stage detail.
 
 - [ ] **M9.4.2** `SCORE` job wrapping the existing rule chain, tier-based next jobs, re-queue on tier change. Proof: `tests/test_pipeline_tier_flow.py`.
 - [ ] **M9.4.3** `intake/domain_find.py` + `DOMAIN_FIND` job. Proof: accept >= 0.75; LLM tie-break 0.55-0.75; below 0.55 sets `domain_unverified`; directory host never accepted; existing domain never overwritten.
