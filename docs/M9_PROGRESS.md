@@ -612,7 +612,7 @@ M9.3 Door A (websites, sources, scenarios):
   tests=801 failures=0 errors=0 skipped=0    (794 before + 7 new)
   ```
 
-  Test details: the relearn test swaps the served page (mutable http.server routes) AND clears `search_cache` (the ladder caches 7 days, so a changed page needs a cache bust); the kept test proves the learned file survives when rows hold (6 >= 6/2); the hand-recipe test proves missing `verified_on`/`fixture` is ignored; `test_every_recipe_runs_on_its_fixture_with_five_named_rows` loops the REAL `config/sites/*.yaml` (none exist yet - vacuous until the first recipe; the machinery is proven by the tmp-dir tests).
+  Test details: the relearn test swaps the served page (mutable http.server routes) AND clears `search_cache` (the ladder caches 7 days, so a changed page needs a cache bust); the kept test proves the learned file survives when rows hold (6 >= 6/2); the hand-recipe test proves missing `verified_on`/`fixture` is ignored; `test_every_recipe_runs_on_its_fixture_with_five_named_rows` loops the REAL `config/sites/*.yaml` (none exist yet - vacuous until the first recipe; the machinery is proven by the tmp-dir tests). Follow-up (same day): the M9.3.5 worker tests leaked a learned file into the real `config/sites/_learned/` on the first post-wiring full-suite run - they now monkeypatch `recipes.DEFAULT_SITES_DIR` to a tmp dir (see the DECISIONS follow-up row); suite still 801 / 0 after the fix.
 - [ ] **M9.3.7** `EXPO_REFRESH` (dates, venue, list URL, `next_check_at`, new edition). Proof: upcoming 7d, later 30d, past 90d; changed list URL enqueues `MINE_SOURCE`.
 - [ ] **M9.3.8** `PROFILE_FOLLOW` and `URL_CLASSIFY` jobs. Proof: profile-only row becomes a company with website and email from a fixture profile page.
 

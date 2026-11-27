@@ -187,12 +187,17 @@ def _worker_run(session_factory, worker_id: str = "w-test") -> dict:
 
 
 def test_worker_runs_probe_then_mine_end_to_end(session_factory, session,
-                                                site_server):
+                                                site_server, tmp_path,
+                                                monkeypatch):
     """THE ACCEPTANCE (part 1): probe -> mine -> intake door='A'.
 
     SOURCE_PROBE is enqueued by the test; the worker runs it, MINE_SOURCE
     is enqueued by the probe's next_jobs and runs, and the L1 table's rows
     reach intake (companies with door='A')."""
+    # keep the learning out of the real config/sites (s7.5)
+    from buyerintel.sources import recipes as recipes_mod
+
+    monkeypatch.setattr(recipes_mod, "DEFAULT_SITES_DIR", tmp_path / "sites")
     source = _source_for(session, f"{site_server}/L1/table.html")
     assert enqueue(session, "SOURCE_PROBE", entity_type="source",
                    entity_id=source.id, payload={}, dedupe_key=None) is not None
@@ -216,10 +221,14 @@ def test_worker_runs_probe_then_mine_end_to_end(session_factory, session,
 
 
 def test_mine_with_expo_creates_appearances(session_factory, session,
-                                            site_server):
+                                            site_server, tmp_path,
+                                            monkeypatch):
     """THE ACCEPTANCE (part 2): MINE_SOURCE with an expo_id and year passes
     the rows to intake with the expo tuple -> editions + appearances."""
     from buyerintel.pipeline.queue import enqueue
+    from buyerintel.sources import recipes as recipes_mod
+
+    monkeypatch.setattr(recipes_mod, "DEFAULT_SITES_DIR", tmp_path / "sites")
 
     source = _source_for(session, f"{site_server}/L1/table.html")
     expo = session.scalar(select(Expo).where(Expo.name == "BIOFACH"))
