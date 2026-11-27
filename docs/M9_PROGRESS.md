@@ -6,9 +6,9 @@ Spec: `docs/04_M9_PIPELINE.md`. Read order at session start: `01_SPEC.md`, `02_W
 
 ## Current
 
-- Task: none in progress (M9.4.5 done and committed; see the Completed list).
-- Files touched in M9.4.5: `src/buyerintel/sched/tasks.py` (`pipeline_sweep`, `expo_refresh_enqueue`, `source_refresh` new; `enrich_queue` + the old workbook-ingest `expo_refresh` DELETED), `src/buyerintel/sched/runner.py` (`run_job`: exponential backoff + per-attempt and final rollback, bug B6), `config/schedules.yaml` (2 tasks replaced, `source_refresh` added), `tests/test_sched_m9.py` (new, 8 tests), `tests/test_sched.py` + `tests/test_cli.py` (spec-forced fallout: the deleted task ids), plus this file and `docs/DECISIONS.md`.
-- Next exact step: start M9.4.6 (`buyerintel pipeline-kickstart [--limit N]`; proof: a seeded deadlock case, kickstart then `work` until empty creates people for the Tier 1 company).
+- Task: none in progress (M9.4.6 done and committed; see the Completed list).
+- Files touched in M9.4.6: `src/buyerintel/cli.py` (`pipeline-kickstart` command, delegating to the `pipeline_sweep` task), `tests/test_kickstart.py` (new, 3 tests), plus this file and `docs/DECISIONS.md`.
+- Next exact step: start M9.5.1 (Door B: `search/planner.py`, `config/engines.yaml`, the `SEARCH_RUN` job; see the M9.5 task list in the spec).
 
 ## Completed (task, date, proof)
 
@@ -732,8 +732,21 @@ M9.4 Gates (enrichment, scoring, people, scheduler):
 
   Acceptance coverage: `pipeline_sweep` enqueues pending-stage jobs (light+score for the all-pending company, PEOPLE with deep=True/False by tier, +20 tier-1) and NOTHING for done or skipped companies; a second sweep enqueues nothing (dedupe); 505 companies -> exactly 500 processed (500 lights + 500 scores). `expo_refresh_enqueue`: a soon expo checked 8 days ago is due (7d window), a later one is not (30d), a past one is due (90d), a never-checked one is due, and the 0005-seeded expos are due too. `source_refresh`: active+past-due enqueued, dormant/future/no-date not, idempotent. `run_job`: sleeps [2.0, 4.0] across three attempts, error row says 'attempt 3', the dirty Company from the failed task does NOT survive `session.commit()` while the error JobRun does; the ok path is unchanged. Spec-forced fallout: `test_sched.py::test_every_typical_task_dispatches` and `test_cli.py::test_jobs_list_shows_seeded_typical_jobs` updated to the new task ids.
 
-- [ ] **M9.4.6** `buyerintel pipeline-kickstart [--limit N]`. Proof: seeded deadlock case, kickstart then `work` until empty creates people for the Tier 1 company.
-- [ ] **M9.4.6** `buyerintel pipeline-kickstart [--limit N]`. Proof: seeded deadlock case, kickstart then `work` until empty creates people for the Tier 1 company.
+- [x] **M9.4.6** (2026-11-27) **`buyerintel pipeline-kickstart [--limit N]`** (s4.4 + s6.4, cli.py): enqueues `ENRICH_LIGHT` / `SCORE` / `PEOPLE` for every company with pending `company_stage` rows - the post-migration kickstart (s4.4: "After upgrade the owner runs `buyerintel pipeline-kickstart`, which enqueues pending work"; migrations never enqueue). DELEGATES to the `pipeline_sweep` scheduler task (one rules home: pending stages only, PEOPLE for tiers 1-2 with `deep = tier == 1`, the 500-company cap, dedupe) with `--limit` mapping to `params['limit']`; session opened per the CLI convention (`load_settings` -> `init_db` -> `get_session` -> `install_audit`, rollback on error), output `kickstart: {summary}`. Proof:
+
+  ```text
+  $ uv run pytest tests/test_kickstart.py -q --junitxml=...
+  tests=3 failures=0 errors=0
+  $ uv run pytest tests/test_worker.py tests/test_sched_m9.py tests/test_sched.py tests/test_pipeline_tier_flow.py tests/test_enrich_jobs.py tests/test_cli.py tests/test_cli_smoke.py tests/test_kickstart.py --junitxml=...
+  tests=54 failures=0 errors=0
+  $ uv run ruff check src/buyerintel/cli.py tests/test_kickstart.py
+  All checks passed!
+  $ uv run pytest --tb=short -q --junitxml=...   # full suite, AFTER the last ruff pass
+  EXIT=0
+  tests=854 failures=0 errors=0 skipped=0    (851 before + 3 new)
+  ```
+
+  Acceptance coverage (END TO END through the real CLI worker): the seeded deadlock case - a SCORED Tier 1 company whose people stage never got a job under the old design, plus a thin company still needing its light pass - `pipeline-kickstart` enqueues exactly `PEOPLE {deep: True}` for the tier-1 company and `ENRICH_LIGHT`+`SCORE` for the thin one; `work --once` then drains until empty: the PEOPLE job RAN for the tier-1 company (`company_stage people = done`, its `PAID_GATE` unlock done, the seeded person still present - people exist) and the thin company's light pass ran; `--limit 2` caps at 2 companies; a fully-settled company gets nothing.
 
 M9.5 Door B (search engines):
 

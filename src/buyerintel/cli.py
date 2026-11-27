@@ -621,8 +621,11 @@ def _echo_preview(prep) -> None:
 def sources_add(
     urls: list[str] = typer.Argument(..., help="One URL or a list of URLs."),
     kind: str | None = typer.Option(
-        None, "--kind", help="expo, directory, association, chamber, "
-        "marketplace or other (classified later when omitted)."),
+        None,
+        "--kind",
+        help="expo, directory, association, chamber, "
+        "marketplace or other (classified later when omitted).",
+    ),
     name: str | None = typer.Option(None, "--name", help="A name for the source."),
     country: str | None = typer.Option(None, "--country", help="Where known."),
 ) -> None:
@@ -640,8 +643,7 @@ def sources_add(
     from buyerintel.sources.registry import KINDS, normalize_source_url, upsert_source
 
     if kind is not None and kind not in KINDS:
-        raise typer.BadParameter(
-            f"kind must be one of: {', '.join(KINDS)}")
+        raise typer.BadParameter(f"kind must be one of: {', '.join(KINDS)}")
     settings = load_settings()
     init_db(get_engine(settings.db_url))
     session = get_session(settings.db_url)
@@ -651,11 +653,11 @@ def sources_add(
         existing_ids: dict[int, str] = {}
         for raw in urls:
             was_there = session.scalar(
-                select(Source).where(
-                    func.lower(Source.url)
-                    == normalize_source_url(raw).lower()))
-            row = upsert_source(session, raw, kind=kind, name=name,
-                                country=country, discovered_via="manual")
+                select(Source).where(func.lower(Source.url) == normalize_source_url(raw).lower())
+            )
+            row = upsert_source(
+                session, raw, kind=kind, name=name, country=country, discovered_via="manual"
+            )
             verb = "updated" if was_there is not None else "created"
             existing_ids[row.id] = row.url
             typer.echo(f"{verb} #{row.id} {row.url}")
@@ -696,7 +698,8 @@ def sources_list(
         for r in rows:
             typer.echo(
                 f"{r.id}  {r.status or ''}  {r.kind or ''}  "
-                f"{r.discovered_via or ''}  {r.name or ''}  {r.url}")
+                f"{r.discovered_via or ''}  {r.name or ''}  {r.url}"
+            )
         typer.echo(f"total: {len(rows)}")
     finally:
         session.close()
@@ -723,6 +726,37 @@ def sources_seed() -> None:
         total = session.scalar(select(func.count()).select_from(Expo)) or 0
         typer.echo(f"at revision: {revision or '(none)'}")
         typer.echo(f"expo rows seeded from config/expo_maps; total: {total}")
+    finally:
+        session.close()
+
+
+@app.command("pipeline-kickstart")
+def pipeline_kickstart(
+    limit: int = typer.Option(None, "--limit", help="Max companies this run."),
+) -> None:
+    """Enqueue ENRICH_LIGHT / SCORE / PEOPLE for every company with
+    pending `company_stage` rows (04_M9 s4.4 + s6.4, task M9.4.6) - the
+    post-migration kickstart (M9.4.6). Delegates to the pipeline_sweep
+    scheduler task, so the rules (pending stages only, PEOPLE for tiers
+    1-2, dedupe) live in exactly one place.
+    """
+    import buyerintel.imports.batch  # noqa: F401 - registers IMPORT_FILE
+    from buyerintel.config import load_settings
+    from buyerintel.db.audit import install_audit
+    from buyerintel.db.engine import get_engine, get_session, init_db
+    from buyerintel.sched.tasks import TASKS
+
+    init_db(get_engine(load_settings().db_url))
+    session = get_session(load_settings().db_url)
+    install_audit(type(session))
+    try:
+        params = {"limit": limit} if limit is not None else {}
+        summary = TASKS["pipeline_sweep"](session, **params)
+        session.commit()
+        typer.echo(f"kickstart: {summary}")
+    except Exception:
+        session.rollback()
+        raise
     finally:
         session.close()
 
