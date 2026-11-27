@@ -16,9 +16,11 @@ The pipeline is a resumable queue: work is checkpointed per company in
 coverage meter per tier (enriched / total) is derived from the checkpoints.
 It never silently samples - the queue covers every matching company.
 """
+
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
@@ -28,6 +30,8 @@ from sqlalchemy.orm import Session
 from buyerintel.config import load_yaml
 from buyerintel.db.models import (
     Company,
+    CompanyAlias,
+    CompanyStage,
     ContactPoint,
     EnrichCheckpoint,
     ExpoAppearance,
@@ -41,20 +45,63 @@ from buyerintel.enrich.verify import verify_email
 
 STAGES = ["s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7"]
 
+# Pipeline job -> stage functions (04_M9 s6.2, task M9.4.1). PEOPLE owns s5
+# on its own (with the `deep` payload), so deep skips it here.
+STAGE_JOB_STAGES = {
+    "light": ["s0", "s1", "s2"],
+    "deep": ["s3", "s4", "s6"],
+    "people": ["s5"],
+    "paid": ["s7"],
+}
+
 log = logging.getLogger(__name__)
 
 # Cheap pre-score keyword seeds (name/domain hits). Segment words for herbs.
 SEGMENT_KEYWORDS = [
-    "herb", "herbs", "spice", "spices", "botanical", "botanicals", "seasoning",
-    "tea", "infusion", "extract", "ingredient", "food", "kräuter", "gewürz",
-    "épice", "especias", "香辛料", "herbal",
+    "herb",
+    "herbs",
+    "spice",
+    "spices",
+    "botanical",
+    "botanicals",
+    "seasoning",
+    "tea",
+    "infusion",
+    "extract",
+    "ingredient",
+    "food",
+    "kräuter",
+    "gewürz",
+    "épice",
+    "especias",
+    "香辛料",
+    "herbal",
 ]
-IMPORTER_KEYWORDS = ["import", "export", "trading", "trade", "handel", "comercio",
-                     "commercio", "групп", "impex", "impex"]
+IMPORTER_KEYWORDS = [
+    "import",
+    "export",
+    "trading",
+    "trade",
+    "handel",
+    "comercio",
+    "commercio",
+    "групп",
+    "impex",
+    "impex",
+]
 
-PERSON_KIND_MAP = {"email": "email", "phone": "phone", "linkedin": "linkedin",
-                   "facebook": "facebook", "instagram": "instagram", "tiktok": "tiktok",
-                   "youtube": "youtube", "x": "x", "form": "form", "other": "other"}
+PERSON_KIND_MAP = {
+    "email": "email",
+    "phone": "phone",
+    "linkedin": "linkedin",
+    "facebook": "facebook",
+    "instagram": "instagram",
+    "tiktok": "tiktok",
+    "youtube": "youtube",
+    "x": "x",
+    "form": "form",
+    "other": "other",
+}
 
 
 @dataclass
@@ -119,9 +166,134 @@ def coverage(session: Session) -> list[dict]:
     for tier in sorted(all_tiers):
         total = totals.get(tier, 0)
         done = enriched.get(tier, 0)
-        out.append({"tier": tier, "enriched": done, "total": total,
-                    "coverage": round(done / total, 3) if total else 0.0})
+        out.append(
+            {
+                "tier": tier,
+                "enriched": done,
+                "total": total,
+                "coverage": round(done / total, 3) if total else 0.0,
+            }
+        )
     return out
+
+
+def mark_stage(
+    session: Session, company_id: int, stage: str, status: str, detail: dict | None = None
+) -> CompanyStage:
+    """Upsert one `company_stage` row (04_M9 s4.3, task M9.4.1).
+
+    Intake creates the five pending rows only for NEW companies, so
+    merged companies need the get-or-create. Stage names: light, score,
+    deep, people, paid; status: pending|running|done|skipped|failed.
+    """
+    row = session.scalar(
+        select(CompanyStage).where(
+            CompanyStage.company_id == company_id, CompanyStage.stage == stage
+        )
+    )
+    if row is None:
+        row = CompanyStage(company_id=company_id, stage=stage, status=status)
+        session.add(row)
+    row.status = status
+    row.detail = detail
+    session.flush()
+    return row
+
+
+_LEGAL_NAME_RE = re.compile(
+    r"\b([A-ZÄÖÜ][\wäöüß&.'\- ]{1,60}?"
+    r"(?:GmbH|AG|UG|KG|OHG|e\.K\.|Ltd|Limited|LLC|Inc|Corp|BV|NV|"
+    r"S\.A\.|S\.r\.l\.|Oy|AB|AS|A/S))\b"
+)
+_TITLE_SEPARATORS = re.compile(r"\s*(?:\||·|•|::|[-–—]{1,2})\s*")
+_TITLE_JUNK = {
+    "home",
+    "startseite",
+    "welcome",
+    "willkommen",
+    "start",
+    "homepage",
+    "home page",
+    "official site",
+}
+
+
+def _site_name_from_html(html: str) -> str | None:
+    """The company name from a page: og:site_name, then <title> (the
+    longest non-generic separator part), then a legal-name pattern in
+    the visible text (s8.5)."""
+    og = re.search(
+        r"<meta[^>]+(?:property|name)=[\"']og:site_name[\"'][^>]*"
+        r"content=[\"']([^\"']+)[\"']",
+        html,
+        re.I,
+    )
+    if not og:
+        og = re.search(
+            r"<meta[^>]+content=[\"']([^\"']+)[\"'][^>]*"
+            r"(?:property|name)=[\"']og:site_name[\"']",
+            html,
+            re.I,
+        )
+    if og and og.group(1).strip():
+        return og.group(1).strip()[:200]
+    title = re.search(r"<title[^>]*>(.*?)</title>", html, re.I | re.S)
+    if title:
+        parts = [p.strip() for p in _TITLE_SEPARATORS.split(title.group(1).strip()) if p.strip()]
+        parts = [p for p in parts if p.casefold() not in _TITLE_JUNK]
+        if parts:
+            return max(parts, key=len)[:200]
+    text = strip_tags(html)
+    m = _LEGAL_NAME_RE.search(text)
+    if m:
+        return m.group(1).strip()[:200]
+    return None
+
+
+def fix_name_guess(
+    session: Session, company: Company, *, ladder_config: dict | None = None
+) -> dict | None:
+    """Correct a guessed company name from its own site (s8.5, M9.4.1).
+
+    Runs only when intake flagged the row (``extra['name_guess']`` ->
+    stored in `company.attributes`) and `display_name` is still empty.
+    The name source order is og:site_name, then <title>, then a
+    legal-name pattern; the corrected name becomes `display_name` and
+    the guessed name is kept as an alias (kind trade). Returns the
+    detail dict, or None (nothing flagged / no domain / no fetch / no
+    name found).
+    """
+    flagged = any(
+        (attrs or {}).get("name_guess")
+        for attrs in (company.attributes or {}).values()
+        if isinstance(attrs, dict)
+    )
+    if not flagged or company.display_name or not company.domain:
+        return None
+    from buyerintel.enrich.fetch import FetchLadder
+
+    ladder = FetchLadder(session, config=ladder_config)
+    try:
+        page = ladder.fetch(f"https://{company.domain}")
+    except Exception as exc:  # noqa: BLE001 - an unfetchable site keeps the guess
+        log.info("name_guess fix fetch failed for %s: %s", company.domain, exc)
+        return None
+    corrected = _site_name_from_html(page.html or "")
+    if not corrected:
+        return None
+    company.display_name = corrected
+    guessed = company.canonical_name
+    if guessed and guessed != corrected:
+        exists = session.scalar(
+            select(CompanyAlias).where(
+                CompanyAlias.company_id == company.id,
+                CompanyAlias.alias == guessed,
+                CompanyAlias.kind == "trade",
+            )
+        )
+        if exists is None:
+            session.add(CompanyAlias(company_id=company.id, alias=guessed, kind="trade"))
+    return {"guessed": guessed, "corrected": corrected}
 
 
 class EnrichEngine:
@@ -130,8 +302,8 @@ class EnrichEngine:
     def __init__(self, session: Session, *, llm=None, search=None, config: dict | None = None):
         self.session = session
         self.cfg = config or load_yaml("enrich.yaml")
-        self.llm = llm            # LLMRouter or None (S2 extraction degrades)
-        self.search = search      # SearchRouter or None (S3/S4 search degrades)
+        self.llm = llm  # LLMRouter or None (S2 extraction degrades)
+        self.search = search  # SearchRouter or None (S3/S4 search degrades)
         self.crawler = SiteCrawler(session, config=self.cfg)
         self.stats = EnrichStats()
 
@@ -153,8 +325,9 @@ class EnrichEngine:
         self.session.flush()
 
     # ------------------------------------------------------------------ queue
-    def pending_companies(self, *, limit: int | None = None,
-                          tiers: list[int] | None = None) -> list[Company]:
+    def pending_companies(
+        self, *, limit: int | None = None, tiers: list[int] | None = None
+    ) -> list[Company]:
         """Every company still needing work - never silently sampled.
 
         A checkpoint with status 'done' means the company is fully processed
@@ -166,14 +339,16 @@ class EnrichEngine:
             query = query.where(Company.tier.in_(tiers))
         companies = list(self.session.scalars(query).unique().all())
         checkpoints = {
-            row.company_id: row
-            for row in self.session.scalars(select(EnrichCheckpoint)).all()
+            row.company_id: row for row in self.session.scalars(select(EnrichCheckpoint)).all()
         }
         pending = []
         for company in companies:
             checkpoint = checkpoints.get(company.id)
-            if (checkpoint is not None and checkpoint.status == "done"
-                    and self._is_complete(checkpoint)):
+            if (
+                checkpoint is not None
+                and checkpoint.status == "done"
+                and self._is_complete(checkpoint)
+            ):
                 continue  # finished S4 or stopped at S1 by design: not pending
             pending.append(company)
         return pending[:limit] if limit else pending
@@ -227,8 +402,12 @@ class EnrichEngine:
             try:
                 detail = handler(company) or {}
             except Exception:
-                log.exception("enrich stage %s failed for company %s (%s)",
-                              stage, company.id, company.canonical_name)
+                log.exception(
+                    "enrich stage %s failed for company %s (%s)",
+                    stage,
+                    company.id,
+                    company.canonical_name,
+                )
                 raise
             if detail.get("stop"):
                 checkpoint.stage = stage
@@ -241,18 +420,42 @@ class EnrichEngine:
             self.session.commit()
 
     # ----------------------------------------------------------------- stages
+    def run_stages(self, company: Company, stages: list[str]) -> dict:
+        """Run the named stage functions for one company (s6.2, M9.4.1).
+
+        `stages` holds stage ids from STAGES ("s0".."s7"); an unknown one
+        raises ValueError. Returns ``{stage: detail}``; a stage that
+        returns ``{"stop": True}`` ends the run (later stages are not
+        executed). The checkpoint engine (`run_company`) is untouched -
+        the pipeline jobs write `company_stage` instead.
+        """
+        for stage in stages:
+            if stage not in STAGES:
+                raise ValueError(f"run_stages: unknown stage {stage!r}")
+        details: dict = {}
+        for stage in stages:
+            detail = getattr(self, f"_stage_{stage}")(company) or {}
+            details[stage] = detail
+            if detail.get("stop"):
+                break
+        return details
+
     def _stage_s0(self, company: Company) -> dict:
         """Ingest/normalize/dedupe sanity: domain normalized, aliases intact."""
         if company.domain:
-            company.domain = company.domain.lower().removeprefix("http://").removeprefix(
-                "https://").strip("/")
+            company.domain = (
+                company.domain.lower().removeprefix("http://").removeprefix("https://").strip("/")
+            )
         return {"domain": company.domain}
 
     def _stage_s1(self, company: Company) -> dict:
         """Cheap pre-score; decides whether S2 runs (spec section 6)."""
-        expo_count = self.session.scalar(
-            select(func.count(ExpoAppearance.id)).where(ExpoAppearance.company_id == company.id)
-        ) or 0
+        expo_count = (
+            self.session.scalar(
+                select(func.count(ExpoAppearance.id)).where(ExpoAppearance.company_id == company.id)
+            )
+            or 0
+        )
         score = prescore(company, expo_count=expo_count)
         company.score = score
         self.stats.s1_prescored += 1
@@ -341,28 +544,38 @@ class EnrichEngine:
             if not person.get("full_name"):
                 continue
             existing = self.session.scalar(
-                select(Person).where(Person.company_id == company.id,
-                                     Person.full_name == person["full_name"])
+                select(Person).where(
+                    Person.company_id == company.id, Person.full_name == person["full_name"]
+                )
             )
             if existing:
                 continue
-            session_person = Person(company_id=company.id, full_name=person["full_name"],
-                                    title=person.get("title"), confidence=0.5)
+            session_person = Person(
+                company_id=company.id,
+                full_name=person["full_name"],
+                title=person.get("title"),
+                confidence=0.5,
+            )
             self.session.add(session_person)
             self.session.flush()
             if person.get("email"):
                 verdict = verify_email(person["email"])
                 self.session.add(
                     ContactPoint(
-                        owner_type="person", owner_id=session_person.id, kind="email",
+                        owner_type="person",
+                        owner_id=session_person.id,
+                        kind="email",
                         value=person["email"].lower(),
                         verified_status=verdict["status"],
                         confidence=verdict["confidence"],
                     )
                 )
         emails = {c["value"].lower() for c in regex_contacts(html)}
-        extra = [c for c in (extracted.get("contacts") or [])
-                 if c.get("kind") == "email" and c.get("value", "").lower() not in emails]
+        extra = [
+            c
+            for c in (extracted.get("contacts") or [])
+            if c.get("kind") == "email" and c.get("value", "").lower() not in emails
+        ]
         self._store_contacts(company, extra)
         self.session.flush()
 
@@ -374,21 +587,29 @@ class EnrichEngine:
         from buyerintel.search.querygen import build_company_plan
 
         plan = build_company_plan(
-            company.canonical_name, country=company.country, domain=company.domain,
+            company.canonical_name,
+            country=company.country,
+            domain=company.domain,
         )
         run, hits = 0, 0
         for query in plan.queries:
             try:
-                results, _stats = self.search.search(query.text, query_type=query.query_type,
-                                                     country=company.country, max_results=5)
+                results, _stats = self.search.search(
+                    query.text, query_type=query.query_type, country=company.country, max_results=5
+                )
             except Exception as exc:  # noqa: BLE001 - a failed query never stops the plan
-                log.warning("s3 search failed for company %s, query %r: %s",
-                            company.id, query.text, exc)
+                log.warning(
+                    "s3 search failed for company %s, query %r: %s", company.id, query.text, exc
+                )
                 continue
             run += 1
             hits += len(results)
-        return {"queries": len(plan.queries), "run": run, "results": hits,
-                "languages": plan.as_dicts() and sorted({q["language"] for q in plan.as_dicts()})}
+        return {
+            "queries": len(plan.queries),
+            "run": run,
+            "results": hits,
+            "languages": plan.as_dicts() and sorted({q["language"] for q in plan.as_dicts()}),
+        }
 
     def _stage_s4(self, company: Company) -> dict:
         """Social discovery, job-post signals, archive snapshots (spec 12.5-12.7)."""
@@ -396,14 +617,16 @@ class EnrichEngine:
         detail: dict = {"socials": 0, "job_posts": 0, "archive": 0}
         if self.search is not None:
             try:
-                socials = discover_socials(self.session, self.search, company.canonical_name,
-                                           config=self.cfg)
+                socials = discover_socials(
+                    self.session, self.search, company.canonical_name, config=self.cfg
+                )
                 detail["socials"] = store_socials(self.session, company.id, socials)
             except Exception as exc:  # noqa: BLE001
                 detail["socials_error"] = str(exc)
             try:
-                posts = job_post_signals(self.session, self.search, company.canonical_name,
-                                         config=self.cfg)
+                posts = job_post_signals(
+                    self.session, self.search, company.canonical_name, config=self.cfg
+                )
                 detail["job_posts"] = len(posts)
             except Exception as exc:  # noqa: BLE001
                 detail["jobs_error"] = str(exc)
@@ -425,15 +648,19 @@ class EnrichEngine:
         self.stats.s5_people += 1
         tier = company.tier
         if tier is None:
-            return {"skipped": "awaiting tier (score-run first)"}
+            # s6.3: an unscored company must NOT be marked complete here -
+            # its people stage is still pending; the checkpoint stops so a
+            # later score + re-enrich picks the company up again.
+            return {"stop": True, "skipped": "awaiting tier (score-run first)"}
         if tier >= 3:
-            return {"skipped": "tier 3: S5 applies to tier 2 and up"}
+            return {"stop": False, "skipped": "tier 3: S5 applies to tier 2 and up"}
         deep = tier == 1
         from buyerintel.enrich.people.discovery import discover_people
 
         try:
-            stats = discover_people(self.session, self.search, company,
-                                    llm=self.llm, config=self.cfg, deep=deep)
+            stats = discover_people(
+                self.session, self.search, company, llm=self.llm, config=self.cfg, deep=deep
+            )
         except Exception as exc:  # noqa: BLE001 - discovery never kills the stage
             return {"error": str(exc)[:200]}
         return {"people_stats": stats, "deep": deep}

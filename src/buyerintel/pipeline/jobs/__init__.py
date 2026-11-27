@@ -3,4 +3,8 @@
 One module per job-type family; importing the package registers all of
 them in `pipeline.registry.REGISTRY` (the worker imports the package).
 """
-from buyerintel.pipeline.jobs import door_a  # noqa: F401 - registers on import
+
+from buyerintel.pipeline.jobs import (
+    door_a,  # noqa: F401 - registers on import
+    enrich,  # noqa: F401 - registers on import
+)

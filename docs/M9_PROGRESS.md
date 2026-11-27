@@ -6,9 +6,9 @@ Spec: `docs/04_M9_PIPELINE.md`. Read order at session start: `01_SPEC.md`, `02_W
 
 ## Current
 
-- Task: none in progress (M9.3.8 done and committed; see the Completed list).
-- Files touched in M9.3.8: `src/buyerintel/intake/profile_follow.py` (new: `follow_profile` - profile contact point -> source recipe -> D2 scenario -> IntakeRow(s)), `src/buyerintel/intake/classify.py` (`classify_company_url` - company site vs non-company/marketplace host), `src/buyerintel/pipeline/jobs/door_a.py` (`URL_CLASSIFY` + `PROFILE_FOLLOW` handlers + `_priority` tier-1 helper), `tests/test_profile_jobs.py` (new, 8 tests), plus this file and `docs/DECISIONS.md`.
-- Next exact step: start M9.4.1 (`run_stages(company, stages)`; jobs `ENRICH_LIGHT`, `ENRICH_DEEP`, `PEOPLE`, `PAID_GATE`, each writing `company_stage`; `name_guess` fix and `needs`; proof: existing enrichment tests pass, new per-job tests with fake search/fetch).
+- Task: none in progress (M9.4.1 done and committed; see the Completed list).
+- Files touched in M9.4.1: `src/buyerintel/enrich/engine.py` (`run_stages`, `mark_stage`, `fix_name_guess` + `_site_name_from_html`, `STAGE_JOB_STAGES`, s5 stop semantics), `src/buyerintel/pipeline/jobs/enrich.py` (new: `ENRICH_LIGHT`, `ENRICH_DEEP`, `PEOPLE`, `PAID_GATE`), `src/buyerintel/pipeline/jobs/__init__.py` (registers the new module), `tests/test_enrich_jobs.py` (new, 8 tests), plus this file and `docs/DECISIONS.md`.
+- Next exact step: start M9.4.2 (s6.3: the `SCORE` job wraps the existing rule chain for one company, enqueues `ENRICH_DEEP` and `PEOPLE` per tier incl. re-queue on tier change; acceptance `tests/test_pipeline_tier_flow.py`).
 
 ## Completed (task, date, proof)
 
@@ -649,7 +649,22 @@ M9.3 Door A (websites, sources, scenarios):
 
 M9.4 Gates (enrichment, scoring, people, scheduler):
 
-- [ ] **M9.4.1** `run_stages(company, stages)`; jobs `ENRICH_LIGHT`, `ENRICH_DEEP`, `PEOPLE`, `PAID_GATE`, each writing `company_stage`; `name_guess` fix and `needs`. Proof: existing enrichment tests pass; new per-job tests with fake search/fetch.
+- [x] **M9.4.1** (2026-11-27) **`EnrichEngine.run_stages(company, stages)`** (s6.2): runs the named stage functions (`STAGES` ids; unknown -> ValueError) for one company and returns ``{stage: detail}``; a stage returning ``stop: True`` ends the run (light below the pre-score threshold stops before the crawl). The checkpoint engine (`run_company`/`run()`) is untouched and stays CLI-only. **`STAGE_JOB_STAGES`** maps job -> stages: light=[s0,s1,s2], deep=[s3,s4,s6] (s5 belongs to PEOPLE), people=[s5], paid=[s7]. **`mark_stage`** upserts `company_stage` (intake creates the five pending rows only for new companies - merged companies get get-or-create). **`fix_name_guess`** (s8.5): only when intake flagged the row (`extra['name_guess']` lands in `company.attributes`) and `display_name` is empty; fetches the site home page through the ladder; name order og:site_name -> `<title>` (longest non-generic separator part) -> legal-name pattern in the visible text; sets `display_name`, keeps the guessed name as an alias (kind trade); canonical_name untouched. **Jobs** (`pipeline/jobs/enrich.py`, entity company): `ENRICH_LIGHT` (s0-s2 + name fix + needs recompute from stored contacts; next `SCORE` 70), `ENRICH_DEEP` (s3,s4,s6; no next job - the 'SCORE again if new evidence changed the profile text' signal is undefined, deferred to M9.4.2), `PEOPLE` (payload `{deep: bool}` EXACT - missing key -> ValueError; tier 3 / no tier -> stage `skipped` detail 'tier 3', no next jobs; else `discover_people` with `deep` from the payload; next `SCORE` 70 + `PAID_GATE` 50 for tier 1), `PAID_GATE` (s7 unchanged; no next jobs). All next-job priorities get the +20 tier-1 bump (`_priority`). **s5 stop semantics** (s6.3): no tier -> `{'stop': True, 'skipped': 'awaiting tier'}` (an unscored company must not be marked complete - the old deadlock), tier 3 -> explicit `{'stop': False, ...}`. Handlers build the engine via `_make_engine` (LLMRouter + SearchRouter; tests inject a controlled engine). Proof:
+
+  ```text
+  $ uv run pytest tests/test_enrich_jobs.py -q --junitxml=...
+  tests=8 failures=0 errors=0
+  $ uv run pytest tests/test_enrich_engine.py tests/test_enrich_stages_m6.py tests/test_enrich_fetch.py tests/test_enrich_verify.py tests/test_worker.py tests/test_sched.py tests/test_cli.py tests/test_intake.py tests/test_profile_jobs.py tests/test_migrations.py --junitxml=...
+  tests=109 failures=0 errors=0
+  $ uv run ruff check src/buyerintel/enrich/engine.py src/buyerintel/pipeline/jobs/enrich.py src/buyerintel/pipeline/jobs/__init__.py tests/test_enrich_jobs.py
+  All checks passed!
+  $ uv run pytest --tb=short -q --junitxml=...   # full suite, AFTER the last ruff pass
+  EXIT=0
+  tests=824 failures=0 errors=0 skipped=0    (816 before + 8 new)
+  ```
+
+  Acceptance coverage: existing enrichment tests still pass (regression cluster above); per-job tests with fake search (`FakeSearch` records queries) and fake fetch (ladder monkeypatch): light runs s0-s2 and stores the fixture email, fixes a flagged name guess from og:site_name + alias, recomputes needs, below-threshold stops before the crawl and still routes SCORE; deep runs s3/s4/s6 with the fake search; PEOPLE routes by tier (SCORE / +PAID_GATE tier 1) and skips tier 3 + unscored with detail 'tier 3'; PAID_GATE writes the paid stage; run_stages honors stop and rejects unknown stages.
+
 - [ ] **M9.4.2** `SCORE` job wrapping the existing rule chain, tier-based next jobs, re-queue on tier change. Proof: `tests/test_pipeline_tier_flow.py`.
 - [ ] **M9.4.3** `intake/domain_find.py` + `DOMAIN_FIND` job. Proof: accept >= 0.75; LLM tie-break 0.55-0.75; below 0.55 sets `domain_unverified`; directory host never accepted; existing domain never overwritten.
 - [ ] **M9.4.4** `enrich_checkpoint` compatibility shim from `company_stage`. Proof: `buyerintel enrich-status` unchanged on a seeded DB.
