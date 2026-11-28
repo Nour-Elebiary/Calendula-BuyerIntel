@@ -6,9 +6,9 @@ Spec: `docs/04_M9_PIPELINE.md`. Read order at session start: `01_SPEC.md`, `02_W
 
 ## Current
 
-- Task: none in progress (M9.5.3 done and committed; see the Completed list).
-- Files touched in M9.5.3: `src/buyerintel/search/classify.py` (new: `classify_result`/`classify_results`/`ResultClass`/`count_classes`/`load_classify_config`), `src/buyerintel/intake/config.py` (`IntakeConfig` gains `social_hosts`/`junk_hosts`/`junk_paths` with defaults), `config/intake.yaml` (the three s8.5 host lists), `config/sources.yaml` (`companies list` added to `classify.directory`), `tests/test_search_classify.py` (new, 14 tests incl. the 40-row battery), plus this file and `docs/DECISIONS.md`.
-- Next exact step: start M9.5.4 (s8.6 maps/osm adapter or the next M9.5 task per the spec list; `SearchRun.classified` wiring belongs to the SEARCH_RUN job task).
+- Task: none in progress (M9.5.4 done and committed; see the Completed list).
+- Files touched in M9.5.4: `src/buyerintel/search/adapters/` (`light.py` - the s8.2 light-HTTP helper; `bing.py`/`naver.py`/`yahoo_japan.py` - fixture-built parsers + verified adapters; `unverified.py` + `brave.py`/`yandex.py`/`baidu.py` - truthful no-network adapters; `google.py` - truthful unverified HTML-fallback status; `__init__.py` - registry 3 -> 9 engines + `VERIFIED`), `src/buyerintel/search/router.py` (six per-engine delegators), `src/buyerintel/cli.py` (`search-selftest [--engine N]`), `config/engines.yaml` (enabled flags per fixture state), `tests/fixtures/search/{bing,naver,yahoo_japan}.html` (live-captured 2026-11-28), `tests/test_search_engines.py` (new, 13 tests), fallout in `tests/test_search_adapters.py` (registry sets) and `tests/test_search_router.py` (baidu now registered-unverified), plus this file and `docs/DECISIONS.md`.
+- Next exact step: start M9.5.5 (s8.6: the `osm` adapter - Overpass + Nominatim with fixtures, tag lists ONLY from a real saved response - and the `google_maps` adapter, fixture, unverified until live-captured; results are IntakeRows; acceptance >= 5 map results with name/address/website/phone).
 
 ## Completed (task, date, proof)
 
@@ -796,13 +796,40 @@ M9.5 Door B (search engines):
   ```
 
   Acceptance coverage: the 40 labelled synthetic results (4 social, 4 marketplace, 3 pdf incl. both exception branches, 4 expo, 4 association, 4 directory, 3 news, 6 company, 8 junk) agree 40/40 (>= 90% required); precedence (marketplace beats expo keywords, social beats members paths); company_site row shape (cleaned title 'Herbhandel X GmbH | Home' -> 'Herbhandel X GmbH', website set, name_guess=True, host fallback for a title-less result); social_profile carries profile_name and does NOT decide attach-vs-drop; junk paths; the heuristic + the ONE llm call for ambiguous (only ambiguous results in the prompt, llm flag set, garbage/failed answers -> heuristic); count_classes shape; load_classify_config over the real yaml files.
-- [ ] **M9.5.4a** google adapter (API + HTML fallback). Proof: adapter test + truthful `search-selftest --engine google`.
-- [ ] **M9.5.4b** bing adapter. Proof: adapter test + truthful `search-selftest --engine bing`.
-- [ ] **M9.5.4c** brave adapter. Proof: adapter test + truthful `search-selftest --engine brave`.
-- [ ] **M9.5.4d** yandex adapter. Proof: adapter test + truthful `search-selftest --engine yandex`.
-- [ ] **M9.5.4e** baidu adapter. Proof: adapter test + truthful `search-selftest --engine baidu`.
-- [ ] **M9.5.4f** naver adapter. Proof: adapter test + truthful `search-selftest --engine naver`.
-- [ ] **M9.5.4g** yahoo_japan adapter. Proof: adapter test + truthful `search-selftest --engine yahoo_japan`.
+- [x] **M9.5.4a** (2026-11-28) **google adapter** (API + HTML fallback): the API path exists (Programmable Search, needs `google_cse_api_key`/`google_cse_id` - none configured on this machine). Capture attempts: light HTTP -> a 94KB 'Google Search' JS shell with ZERO result anchors (no h3, no /url links); the browser rung -> a 1.98MB page flagged captcha in the first 30KB. Per s8.2 ("treat any such page as a failure, never retry more than once") and R3, NO fixture -> NO HTML-fallback parser: without keys `search()` raises EngineError and `selftest()` reports `fail: no Programmable Search key/ID configured; HTML fallback unverified (no response fixture, R3)`. `enabled: false`.
+- [x] **M9.5.4b** (2026-11-28) **bing adapter - VERIFIED**: live fixture `tests/fixtures/search/bing.html` (light HTTP, 2026-11-28, 127KB, 10 `b_algo` results). The official Bing Web Search API was retired by Microsoft (verified per the spec's note) - HTML only. Parser (`adapters/bing.py::parse_results`, lxml): `li.b_algo` -> `h2>a` title + resolved `/ck/a?...&u=a1<base64url>` redirect (`decode_bing_url`) + `.b_caption` snippet, rank order, dedupe. `enabled: true`.
+- [x] **M9.5.4c** (2026-11-28) **brave adapter - UNVERIFIED**: light HTTP -> 429; scrapling impersonation -> a challenge page; the browser rung -> a 241KB page whose results feed is JS-rendered (no parseable result links). No fixture -> no parser; `search()` raises EngineError, `selftest()` reports the capture truth; `enabled: false`. (The optional API path needs `brave_api_key`, absent; endpoint/header to be verified from Brave's docs before coding, per the spec.)
+- [x] **M9.5.4d** (2026-11-28) **yandex adapter - UNVERIFIED**: every request (light + impersonation) redirected to `showcaptchafast` - the s8.2-predicted CAPTCHA wall (classify as blocked, health decay moves on). No fixture; `enabled: false`. The `lr` region parameter and Russian/Turkish queries arrive with the routing task (M9.5.6).
+- [x] **M9.5.4e** (2026-11-28) **baidu adapter - UNVERIFIED**: light HTTP AND the scrapling impersonation both redirected to Baidu's seccaptcha page - with the English query AND with the spec-mandated Chinese query (香草 进口商). No fixture; the redirect-URL resolution will be written when a real fixture exists; `enabled: false`.
+- [x] **M9.5.4f** (2026-11-28) **naver adapter - VERIFIED**: live fixture `tests/fixtures/search/naver.html` (652KB). Parser: anchors with `data-nlog-area` matching `urB_*.w.link` -> title (the `새 창 열림` new-window marker stripped) + external URL only (naver hosts excluded), dedupe; 41 anchors, >= 10 results. Queries in Korean are the planner's job (s8.2). `enabled: true`.
+- [x] **M9.5.4g** (2026-11-28) **yahoo_japan adapter - VERIFIED**: live fixture `tests/fixtures/search/yahoo_japan.html` (399KB, 9 `sw-Card Algo` cards). Parser: `.sw-Card__title a` (external href only) with the title from `h3.sw-Card__titleMain` (tags stripped); >= 5 results, first 'Egy Herbs'. `enabled: true`.
+
+  Shared proof block (all engines in one command; fixtures and the per-engine live captures are described above):
+
+  ```text
+  $ uv run pytest tests/test_search_engines.py tests/test_search_adapters.py tests/test_search_router.py -q --junitxml=...
+  tests=29 failures=0 errors=0
+  $ uv run buyerintel search-selftest            # LIVE run, real output
+  duckduckgo: ok: results
+  google: fail: no Programmable Search key/ID configured; HTML fallback unverified (no response fixture, R3)
+  searxng: fail: no searxng url configured
+  bing: ok: live query returned results
+  brave: fail: unverified: no response fixture (light=429, impersonation=challenge, browser page JS-rendered); optional API needs brave_api_key
+  yandex: fail: unverified: no response fixture (every request redirected to showcaptchafast - blocked, per s8.2)
+  baidu: fail: unverified: no response fixture (seccaptcha redirect on EN and ZH queries, light and impersonation)
+  naver: ok: live query returned results
+  yahoo_japan: ok: live query returned results
+  EXIT=0        # unknown --engine -> exit 1 with 'unknown engine(s): nosuch'
+  $ uv run pytest tests/test_discover.py tests/test_querygen.py tests/test_enrich_jobs.py ... (19-file cluster) --junitxml=...
+  tests=200 failures=0 errors=0
+  $ uv run ruff check src/buyerintel/search/adapters src/buyerintel/search/router.py src/buyerintel/cli.py ...
+  All checks passed!
+  $ uv run pytest --tb=short -q --junitxml=...   # full suite, AFTER the last ruff pass
+  EXIT=0
+  tests=918 failures=0 errors=0 skipped=0    (906 before + 12 new)
+  ```
+
+  Also: `search-selftest [--engine N]` (cli.py) added by this task's acceptance (minimal - M9.5.6 owns the full s8.7 self-test and the `_escalate` decision); the registry grew to 9 engines (`ADAPTER_CLASSES`/`get_adapter`, `VERIFIED` tuple) with six per-engine router delegators (`_bing_search` etc. - unverified ones raise EngineError so the router treats them as plain failures); shared `adapters/light.py::light_get` implements the s8.2 light method (scrapling `Fetcher.get`, `looks_blocked` inherited, challenge-redirect detection - yandex/baidu never again save a captcha page as a fixture). The ddg selftest query became a real term ('herbs importer' - the nonsense phrase reported a healthy engine as failing; a transient ddgs rate limit also hit once and cleared).
 - [ ] **M9.5.5** `osm` (Overpass/Nominatim) and `google_maps` adapters producing `IntakeRow`s. Proof: fixture test converts 5+ map results into rows with name, address, website/phone where present.
 - [ ] **M9.5.6** `routing:` block, `_engine_order` reading it, `search-selftest`, `_escalate` decision in DECISIONS. Proof: routing tests per country and disabled-engine fallback.
 - [ ] **M9.5.7** `SEARCH_RUN` and `SOURCE_SEED` jobs with classification routing, `sources-seed` name-to-site searches. Proof: fake-engine run with one company site, one directory, one expo page creates one company and two probe jobs.

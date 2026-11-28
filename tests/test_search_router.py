@@ -1,4 +1,5 @@
 """Search router tests: simulated engine failures, fallback, cache hit rate (M3)."""
+
 from __future__ import annotations
 
 from datetime import UTC
@@ -18,16 +19,21 @@ from buyerintel.search.router import (
 def fast_router(session, monkeypatch):
     """Router with politeness delays removed and adapters monkeypatchable."""
     monkeypatch.setattr(router_mod.time, "sleep", lambda s: None)
-    return SearchRouter(session, config={
-        "engines": {
-            "duckduckgo": {"enabled": True},
-            "google": {"enabled": True},
-            "searxng": {"enabled": True, "url": "http://localhost:9999"},
+    return SearchRouter(
+        session,
+        config={
+            "engines": {
+                "duckduckgo": {"enabled": True},
+                "google": {"enabled": True},
+                "searxng": {"enabled": True, "url": "http://localhost:9999"},
+            },
+            "politeness": {"default_delay_s": 0, "jitter_s": 0, "cache_ttl_minutes": 60},
+            "escalation": {
+                "flaresolverr": {"enabled": False},
+                "captcha_solver": {"enabled": False},
+            },
         },
-        "politeness": {"default_delay_s": 0, "jitter_s": 0, "cache_ttl_minutes": 60},
-        "escalation": {"flaresolverr": {"enabled": False},
-                       "captcha_solver": {"enabled": False}},
-    })
+    )
 
 
 def test_cache_key_is_deterministic():
@@ -110,7 +116,7 @@ def test_cache_hit_skips_engine_and_logs_hit_rate(fast_router, monkeypatch):
     _, second_stats = fast_router.search("same query")
     fast_router.session.commit()
 
-    assert calls == ["same query"]            # second call served from cache
+    assert calls == ["same query"]  # second call served from cache
     assert second_stats.cache_hits == 1
     assert second_stats.hit_rate == 1.0
     assert first_stats.misses == 1
@@ -121,7 +127,7 @@ def test_unhealthy_engine_not_selected_until_cooldown_passes():
     health = EngineHealth()
     assert health.available(now)
     health.record_failure(now, captcha=True)
-    assert not health.available(now)          # captcha cooldown
+    assert not health.available(now)  # captcha cooldown
     assert health.score < 1.0
 
 
@@ -150,10 +156,19 @@ def test_escalation_rung_runs_only_when_enabled(session, monkeypatch):
 
 
 def test_engine_without_adapter_is_skipped(session):
-    router = SearchRouter(session, config={
-        "engines": {"baidu": {"enabled": True}, "duckduckgo": {"enabled": True}},
-        "politeness": {"default_delay_s": 0, "jitter_s": 0},
-    })
+    # M9.5.4 updated: baidu IS registered now - as an UNVERIFIED adapter
+    # (no fixture, R3). It never returns invented results: its adapter
+    # raises EngineError, which the router treats like any engine failure.
+    router = SearchRouter(
+        session,
+        config={
+            "engines": {"baidu": {"enabled": True}, "duckduckgo": {"enabled": True}},
+            "politeness": {"default_delay_s": 0, "jitter_s": 0},
+        },
+    )
     order = router._engine_order(type("Q", (), {"engines": []})(), country="CHN")
-    assert "baidu" not in order       # registered but not wired -> skipped
+    assert "baidu" in order  # registered (unverified, disabled in yaml)
     assert "duckduckgo" in order
+    with pytest.raises(EngineError) as exc_info:
+        router._call_adapter("baidu", "q", 10)
+    assert "unverified" in str(exc_info.value)

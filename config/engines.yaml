@@ -3,32 +3,33 @@
 engines:
   google:
     best_for: operators
-    enabled: true
     weight: 1.0
+    enabled: false        # unverified (M9.5.4a): no CSE keys; the HTML
+    # fallback is a JS shell/captcha and has NO response fixture (R3)
   bing:
     best_for: redundancy
-    enabled: true
+    enabled: true         # verified (M9.5.4a): live-captured fixture
   duckduckgo:
     best_for: fast_general
     enabled: true
   brave:
     best_for: independent_index
-    enabled: true
+    enabled: false        # unverified (M9.5.4c): 429/challenge/JS-only page
   yandex:
     best_for: [russia, cis, turkey]
-    enabled: true
+    enabled: false        # unverified (M9.5.4d): every request showcaptchafast
   baidu:
     best_for: [china]
-    enabled: true
+    enabled: false        # unverified (M9.5.4e): seccaptcha on EN and ZH
   sogou:
     best_for: [china]
     enabled: false
   naver:
     best_for: [korea]
-    enabled: true
+    enabled: true         # verified (M9.5.4f): live-captured fixture
   yahoo_japan:
     best_for: [japan]
-    enabled: true
+    enabled: true         # verified (M9.5.4g): live-captured fixture
   searxng:
     enabled: false        # open slot; enable when installed
     url: ""

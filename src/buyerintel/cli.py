@@ -265,6 +265,36 @@ def market_trademap(
         session.close()
 
 
+@app.command("search-selftest")
+def search_selftest(
+    engine: str = typer.Option(None, "--engine", help="One engine only."),
+) -> None:
+    """Run every (or one) search adapter's selftest and print the truthful
+    status (04_M9 s8.2/s8.7, task M9.5.4). Verified engines probe the live
+    engine once; unverified ones report why (no fixture, no keys) without
+    touching the network.
+    """
+    from buyerintel.search.adapters import ADAPTER_CLASSES, get_adapter
+
+    names = [engine] if engine else list(ADAPTER_CLASSES)
+    unknown = [n for n in names if n not in ADAPTER_CLASSES]
+    if unknown:
+        typer.echo(f"unknown engine(s): {', '.join(unknown)}")
+        raise typer.Exit(1)
+    for name in names:
+        adapter = get_adapter(name)
+        if adapter is None:
+            typer.echo(f"{name}: no adapter")
+            continue
+        try:
+            result = adapter.selftest()
+        except Exception as exc:  # noqa: BLE001 - report, never crash
+            typer.echo(f"{name}: error: {exc}")
+            continue
+        status = "ok" if result.ok else "fail"
+        typer.echo(f"{name}: {status}: {result.detail}")
+
+
 @app.command("search-test")
 def search_test(
     query: str = typer.Argument(..., help="Search query to route"),

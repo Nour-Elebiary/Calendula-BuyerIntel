@@ -63,7 +63,9 @@ class DuckDuckGoAdapter:
 
     def selftest(self) -> SelftestResult:
         try:
-            rows = search_text("buyerintel selftest", max_results=1)
+            # a query that actually matches documents - a nonsense phrase
+            # would report a healthy engine as failing
+            rows = search_text("herbs importer", max_results=1)
         except Exception as exc:  # noqa: BLE001
             return SelftestResult(engine=self.name, ok=False, detail=str(exc)[:200])
         return SelftestResult(

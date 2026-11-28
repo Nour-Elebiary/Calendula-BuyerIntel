@@ -59,15 +59,23 @@ class GoogleCSEAdapter:
         except Exception as exc:  # noqa: BLE001
             raise EngineError(self.name, str(exc), captcha="captcha" in str(exc).lower()) from exc
 
-    def selftest(self) -> SelftestResult:
-        """Key/ID presence only - a live query would spend the free quota."""
+    @staticmethod
+    def _has_keys() -> bool:
         secrets = load_secrets()
-        has = bool(
+        return bool(
             (secrets.get("google_cse_api_key") or secrets.get("GOOGLE_CSE_API_KEY"))
             and (secrets.get("google_cse_id") or secrets.get("GOOGLE_CSE_ID"))
         )
-        return SelftestResult(
-            engine=self.name,
-            ok=has,
-            detail="key+id configured" if has else "no Programmable Search key/ID configured",
+
+    def selftest(self) -> SelftestResult:
+        """Key/ID presence only - a live query would spend the free quota."""
+        has = self._has_keys()
+        detail = (
+            "key+id configured"
+            if has
+            else (
+                "no Programmable Search key/ID configured; "
+                "HTML fallback unverified (no response fixture, R3)"
+            )
         )
+        return SelftestResult(engine=self.name, ok=has, detail=detail)

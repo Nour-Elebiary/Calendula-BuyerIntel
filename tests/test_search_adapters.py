@@ -82,10 +82,30 @@ def fast_router(session, monkeypatch):
 
 
 def test_adapters_registered_and_router_imports_the_dict():
-    assert set(ADAPTER_CLASSES) == {"duckduckgo", "google", "searxng"}
+    assert set(ADAPTER_CLASSES) == {
+        "duckduckgo",
+        "google",
+        "searxng",
+        "bing",
+        "brave",
+        "yandex",
+        "baidu",
+        "naver",
+        "yahoo_japan",
+    }
     # the router's ADAPTERS is the adapters package's dict (an import)
     assert router_mod.ADAPTERS is adapters_mod.ADAPTERS
-    assert set(adapters_mod.ADAPTERS) == {"duckduckgo", "google", "searxng"}
+    assert set(adapters_mod.ADAPTERS) == {
+        "duckduckgo",
+        "google",
+        "searxng",
+        "bing",
+        "brave",
+        "yandex",
+        "baidu",
+        "naver",
+        "yahoo_japan",
+    }
     for engine, adapter in ADAPTER_CLASSES.items():
         assert adapter.name == engine
         assert callable(adapter.search) and callable(adapter.selftest)

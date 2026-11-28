@@ -27,7 +27,7 @@ from sqlalchemy.orm import Session
 from buyerintel.config import load_yaml
 from buyerintel.db.models import SearchCache
 from buyerintel.search.adapters import ADAPTERS  # noqa: F401 - the old name, now an import (s8.1)
-from buyerintel.search.adapters.base import EngineError, SearchResult
+from buyerintel.search.adapters.base import EngineError, EngineQuery, SearchResult
 
 __all__ = [
     "ADAPTERS",
@@ -115,6 +115,51 @@ def _searxng_search(query: str, *, max_results: int, config: dict) -> list[Searc
     from buyerintel.search.adapters.searxng import searxng_search
 
     return searxng_search(query, max_results=max_results, config=config)
+
+
+def _bing_search(query: str, *, max_results: int) -> list[SearchResult]:
+    """Bing HTML (light HTTP; the official API was retired by Microsoft)."""
+    from buyerintel.search.adapters.bing import search_text
+
+    return search_text(query, max_results=max_results)
+
+
+def _brave_search(query: str, *, max_results: int) -> list[SearchResult]:
+    """Brave - UNVERIFIED (M9.5.4c): raises EngineError until a fixture
+    exists (R3: no invented parsers)."""
+    from buyerintel.search.adapters.brave import BraveAdapter
+
+    return BraveAdapter().search(EngineQuery(text=query, max_results=max_results))
+
+
+def _yandex_search(query: str, *, max_results: int) -> list[SearchResult]:
+    """Yandex - UNVERIFIED (M9.5.4d): raises EngineError until a fixture
+    exists; CAPTCHA pages are frequent (s8.2)."""
+    from buyerintel.search.adapters.yandex import YandexAdapter
+
+    return YandexAdapter().search(EngineQuery(text=query, max_results=max_results))
+
+
+def _baidu_search(query: str, *, max_results: int) -> list[SearchResult]:
+    """Baidu - UNVERIFIED (M9.5.4e): raises EngineError until a fixture
+    exists (redirect resolution comes with the fixture)."""
+    from buyerintel.search.adapters.baidu import BaiduAdapter
+
+    return BaiduAdapter().search(EngineQuery(text=query, max_results=max_results))
+
+
+def _naver_search(query: str, *, max_results: int) -> list[SearchResult]:
+    """Naver HTML (light HTTP, fixture-built parser)."""
+    from buyerintel.search.adapters.naver import search_text
+
+    return search_text(query, max_results=max_results)
+
+
+def _yahoo_japan_search(query: str, *, max_results: int) -> list[SearchResult]:
+    """Yahoo! JAPAN HTML (light HTTP, fixture-built parser)."""
+    from buyerintel.search.adapters.yahoo_japan import search_text
+
+    return search_text(query, max_results=max_results)
 
 
 class SearchRouter:
