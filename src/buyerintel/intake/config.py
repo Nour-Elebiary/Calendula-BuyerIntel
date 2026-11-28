@@ -5,6 +5,7 @@ Both M9 config loaders validate with pydantic and reject unknown keys
 live in the YAML (s13.4 hosts, s13.5 column aliases) and are extended by
 editing the YAML only.
 """
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -47,6 +48,11 @@ class IntakeConfig(BaseModel):
     non_company_hosts: list[str]
     marketplace_hosts: list[str]
     news_hosts: list[str]
+    # s8.5 result classifier (search/classify.py, task M9.5.3); defaults keep
+    # older yaml files without the blocks loadable
+    social_hosts: list[str] = []
+    junk_hosts: list[str] = []
+    junk_paths: list[str] = []
     domain_find: DomainFindConfig
     import_config: ImportConfig = Field(alias="import")
     column_aliases: dict[str, list[str]] = {}

@@ -7,6 +7,12 @@ free_mail_domains: [gmail.com, yahoo.com, outlook.com, hotmail.com, aol.com, pro
 non_company_hosts: [facebook.com, linkedin.com, instagram.com, x.com, twitter.com, youtube.com, tiktok.com, pinterest.com, wikipedia.org, wikidata.org, alibaba.com, made-in-china.com, indiamart.com, tradeindia.com, globalsources.com, europages.com, kompass.com, 10times.com, eventbrite.com, yelp.com, tripadvisor.com, amazon.com, ebay.com, google.com, bing.com, baidu.com, yandex.com, naver.com, duckduckgo.com, yahoo.com, translate.google.com, archive.org, github.com]
 marketplace_hosts: [alibaba.com, made-in-china.com, indiamart.com, tradeindia.com, globalsources.com, europages.com, kompass.com, amazon.com, ebay.com]
 news_hosts: []
+# s8.5 result classifier (search/classify.py, task M9.5.3): the social and
+# junk host lists live here per the spec ("rules and host lists live in
+# config/intake.yaml and config/sources.yaml").
+social_hosts: [facebook.com, linkedin.com, instagram.com, x.com, twitter.com, youtube.com, tiktok.com, pinterest.com]
+junk_hosts: [google.com, bing.com, baidu.com, yandex.com, naver.com, sogou.com, duckduckgo.com, yahoo.com, brave.com, ecosia.org, startpage.com, webcache.googleusercontent.com, openstreetmap.org, osm.org, maps.apple.com]
+junk_paths: [/login, /signin, /sign-in, /cart, /checkout, /basket, /wishlist]
 domain_find:
   accept: 0.75
   review: 0.55
