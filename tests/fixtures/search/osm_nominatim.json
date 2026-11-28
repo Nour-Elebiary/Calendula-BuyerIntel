@@ -1,0 +1,23 @@
+[
+ {
+  "place_id": 142587717,
+  "licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+  "osm_type": "relation",
+  "osm_id": 62782,
+  "lat": "53.5501721",
+  "lon": "10.0013165",
+  "class": "boundary",
+  "type": "administrative",
+  "place_rank": 8,
+  "importance": 0.7877290162608149,
+  "addresstype": "city",
+  "name": "Hamburg",
+  "display_name": "Hamburg, Deutschland",
+  "boundingbox": [
+   "53.3951118",
+   "54.0276500",
+   "8.1044993",
+   "10.3252805"
+  ]
+ }
+]

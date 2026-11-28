@@ -162,6 +162,25 @@ def _yahoo_japan_search(query: str, *, max_results: int) -> list[SearchResult]:
     return search_text(query, max_results=max_results)
 
 
+def _osm_search(query: str, *, max_results: int) -> list[SearchResult]:
+    """OSM (Nominatim + Overpass, free; s8.6). The maps results' native
+    shape is IntakeRow (OsmAdapter.rows); this returns the s8.1
+    SearchResult view (map fields in `extra`)."""
+    from buyerintel.search.adapters.osm import OsmAdapter
+
+    return OsmAdapter().search(EngineQuery(text=query, max_results=max_results, purpose="maps"))
+
+
+def _google_maps_search(query: str, *, max_results: int) -> list[SearchResult]:
+    """Google Maps - UNVERIFIED (M9.5.5): raises EngineError until a
+    fixture exists (browser rung + scroll feed, R3)."""
+    from buyerintel.search.adapters.google_maps import GoogleMapsAdapter
+
+    return GoogleMapsAdapter().search(
+        EngineQuery(text=query, max_results=max_results, purpose="maps")
+    )
+
+
 class SearchRouter:
     """Engine selection, health, cache, fallback, escalation."""
 

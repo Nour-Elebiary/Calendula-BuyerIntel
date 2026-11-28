@@ -10,10 +10,10 @@ The s8.1 contract objects (the `EngineAdapter` implementations) are the
 `*Adapter` classes below; `ADAPTER_CLASSES`/`get_adapter` hand them out
 (used by the `search-selftest` command, s8.7).
 
-Verified engines (live-captured fixtures, M9.5.4): bing, naver,
-yahoo_japan (+ duckduckgo via the ddgs library). Unverified (registered,
+Verified engines (live-captured fixtures, M9.5.4 + M9.5.5): bing, naver,
+yahoo_japan, osm (+ duckduckgo via the ddgs library). Unverified (registered,
 disabled, truthful `unverified` selftests - no parsers invented, R3):
-google (HTML fallback; API needs keys), brave, yandex, baidu.
+google (HTML fallback; API needs keys), brave, yandex, baidu, google_maps.
 """
 
 from __future__ import annotations
@@ -30,7 +30,9 @@ from buyerintel.search.adapters.bing import BingAdapter
 from buyerintel.search.adapters.brave import BraveAdapter
 from buyerintel.search.adapters.duckduckgo import DuckDuckGoAdapter
 from buyerintel.search.adapters.google import GoogleCSEAdapter
+from buyerintel.search.adapters.google_maps import GoogleMapsAdapter
 from buyerintel.search.adapters.naver import NaverAdapter
+from buyerintel.search.adapters.osm import OsmAdapter
 from buyerintel.search.adapters.searxng import SearxngAdapter
 from buyerintel.search.adapters.yahoo_japan import YahooJapanAdapter
 from buyerintel.search.adapters.yandex import YandexAdapter
@@ -46,6 +48,8 @@ ADAPTERS = {
     "baidu": "_baidu_search",
     "naver": "_naver_search",
     "yahoo_japan": "_yahoo_japan_search",
+    "osm": "_osm_search",
+    "google_maps": "_google_maps_search",
 }
 
 # the s8.1 contract registry
@@ -61,11 +65,15 @@ ADAPTER_CLASSES: dict[str, type] = {
         BaiduAdapter,
         NaverAdapter,
         YahooJapanAdapter,
+        OsmAdapter,
+        GoogleMapsAdapter,
     )
 }
 
 # engines whose adapters were written from live-captured fixtures
-VERIFIED = ("duckduckgo", "bing", "naver", "yahoo_japan")
+# (osm: real Nominatim+Overpass fixtures, M9.5.5; its maps results are
+# IntakeRows via OsmAdapter.rows)
+VERIFIED = ("duckduckgo", "bing", "naver", "yahoo_japan", "osm")
 
 
 def get_adapter(engine: str):

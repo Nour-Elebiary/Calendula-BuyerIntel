@@ -1,0 +1,581 @@
+{
+ "version": 0.6,
+ "generator": "Overpass API 0.7.62.11 87bfad18",
+ "osm3s": {
+  "timestamp_osm_base": "2026-11-28T08:40:30Z",
+  "copyright": "The data included in this document is from www.openstreetmap.org. The data is made available under ODbL."
+ },
+ "elements": [
+  {
+   "type": "node",
+   "id": 662135886,
+   "lat": 53.5508513,
+   "lon": 9.9958012,
+   "tags": {
+    "brand": "TeeGschwendner",
+    "brand:wikidata": "Q2399969",
+    "brand:wikipedia": "de:TeeGschwendner",
+    "check_date": "2026-09-12",
+    "check_date:opening_hours": "2026-09-12",
+    "contact:website": "https://www.teegschwendner.de/Fachgeschaefte/#!/l/hamburg/bergstrasse-14/2135610",
+    "level": "0",
+    "name": "TeeGschwendner",
+    "opening_hours": "Mo-Sa 10:00-19:00; PH off",
+    "shop": "tea",
+    "wheelchair": "yes"
+   }
+  },
+  {
+   "type": "node",
+   "id": 736135114,
+   "lat": 53.5676789,
+   "lon": 10.0459612,
+   "tags": {
+    "addr:city": "Hamburg",
+    "addr:country": "DE",
+    "addr:housenumber": "123",
+    "addr:postcode": "22089",
+    "addr:street": "Wandsbeker Chaussee",
+    "check_date": "2025-12-08",
+    "check_date:opening_hours": "2025-12-08",
+    "contact:email": "info@teehaus-shila.de",
+    "contact:fax": "+49 40 206791",
+    "contact:phone": "+49 40 2009990",
+    "name": "Teehaus-Shila",
+    "opening_hours": "Mo-Fr 10:00-18:00; Sa 10:00-14:00",
+    "payment:credit_cards": "yes",
+    "payment:debit_cards": "yes",
+    "shop": "tea",
+    "website": "https://teehaus-shila.de/",
+    "wheelchair": "limited"
+   }
+  },
+  {
+   "type": "node",
+   "id": 1326678163,
+   "lat": 53.7532295,
+   "lon": 9.6517289,
+   "tags": {
+    "addr:city": "Elmshorn",
+    "addr:housenumber": "3",
+    "addr:postcode": "25335",
+    "addr:street": "Marktstraße",
+    "brand": "Reformhaus Engelhardt",
+    "brand:wikidata": "Q107710967",
+    "contact:phone": "+49 4121 1032264",
+    "name": "Reformhaus Engelhardt",
+    "opening_hours": "Mo,Tu,Th,Fr 09:00-18:00; We 08:30-18:00; Sa 08:30-14:00; PH off",
+    "organic": "only",
+    "shop": "health_food",
+    "wheelchair": "yes"
+   }
+  },
+  {
+   "type": "node",
+   "id": 1452779237,
+   "lat": 53.4610143,
+   "lon": 9.9814131,
+   "tags": {
+    "addr:city": "Hamburg",
+    "addr:country": "DE",
+    "addr:housenumber": "4",
+    "addr:postcode": "21073",
+    "addr:street": "Hölertwiete",
+    "brand": "Reformhaus Engelhardt",
+    "brand:wikidata": "Q107710967",
+    "check_date": "2026-07-10",
+    "check_date:opening_hours": "2026-07-10",
+    "contact:phone": "+49 40 773260",
+    "contact:website": "http://www.reformhaus-fellisch.de",
+    "name": "Reformhaus Engelhardt",
+    "opening_hours": "Mo-Fr 09:00-18:00; Sa 09:00-13:00; PH off",
+    "organic": "only",
+    "payment:cash": "yes",
+    "payment:credit_cards": "yes",
+    "payment:debit_cards": "yes",
+    "shop": "health_food",
+    "wheelchair": "yes"
+   }
+  },
+  {
+   "type": "node",
+   "id": 1814810262,
+   "lat": 53.5574846,
+   "lon": 10.0099449,
+   "tags": {
+    "addr:city": "Hamburg",
+    "addr:housenumber": "34-36",
+    "addr:postcode": "20099",
+    "addr:street": "Koppel",
+    "check_date": "2026-06-06",
+    "check_date:opening_hours": "2026-06-06",
+    "email": "info@Kraeuterhaus.net",
+    "fax": "+49 40 243137",
+    "name": "Das Kräuterhaus",
+    "opening_hours": "Tu,We,Fr 10:00-18:00; Th 10:00-20:00; Sa 11:00-17:00",
+    "phone": "+49 40 240000",
+    "shop": "spices",
+    "website": "https://kraeuterhaus.net/",
+    "wheelchair": "no"
+   }
+  },
+  {
+   "type": "node",
+   "id": 2398686965,
+   "lat": 53.5950044,
+   "lon": 9.9995114,
+   "tags": {
+    "brand": "Reformhaus Engelhardt",
+    "brand:wikidata": "Q107710967",
+    "check_date": "2025-11-03",
+    "check_date:opening_hours": "2025-11-03",
+    "contact:phone": "+49 40 46856827",
+    "contact:website": "http://www.reformhaus-engelhardt.de/winterhude.html",
+    "name": "Reformhaus Engelhardt",
+    "opening_hours": "Mo-Fr 09:00-19:00; Sa 08:30-16:00; PH off",
+    "organic": "only",
+    "shop": "health_food",
+    "wheelchair": "limited"
+   }
+  },
+  {
+   "type": "node",
+   "id": 2659021951,
+   "lat": 53.4731481,
+   "lon": 9.840233,
+   "tags": {
+    "email": "info@mmt-industry-products.de",
+    "name": "MMT Industry Products",
+    "opening_hours": "Mo-Fr 08:00-14:00",
+    "operator": "MMT Industry Products",
+    "phone": "+49 40 38653477",
+    "shop": "wholesale",
+    "website": "https://www.mmt-industry-products.de/"
+   }
+  },
+  {
+   "type": "node",
+   "id": 3125480616,
+   "lat": 53.9727362,
+   "lon": 9.4943866,
+   "tags": {
+    "email": "ott.c+c@bela.de",
+    "fax": "+49 4893281",
+    "name": "bela c+c Ottenbüttel",
+    "opening_hours": "Mo-Fr 08:00-19:00; Sa 08:00-14:00",
+    "phone": "+49 4893755",
+    "shop": "wholesale",
+    "wholesale": "supermarket"
+   }
+  },
+  {
+   "type": "node",
+   "id": 3447369804,
+   "lat": 53.5808021,
+   "lon": 10.0119205,
+   "tags": {
+    "addr:city": "Hamburg",
+    "addr:country": "DE",
+    "addr:housenumber": "17",
+    "addr:postcode": "22303",
+    "addr:street": "Mühlenkamp",
+    "brand": "TeeGschwendner",
+    "brand:wikidata": "Q2399969",
+    "brand:wikipedia": "de:TeeGschwendner",
+    "check_date": "2026-04-14",
+    "check_date:opening_hours": "2026-04-14",
+    "contact:email": "hamburg-winterhude@teegschwendner.com",
+    "contact:website": "http://www.teegschwendner.de/tee/shops_detail_de.mfpx?selected_shops_id=432",
+    "name": "TeeGschwendner",
+    "opening_hours": "Mo-Fr 10:00-19:00; Sa 10:00-17:00; PH off",
+    "operator": "Ramon Luna",
+    "shop": "tea",
+    "wheelchair": "limited"
+   }
+  },
+  {
+   "type": "node",
+   "id": 3582979393,
+   "lat": 53.5486673,
+   "lon": 9.9996986,
+   "tags": {
+    "addr:city": "Hamburg",
+    "addr:housenumber": "1",
+    "addr:postcode": "20095",
+    "addr:street": "Kattrepelsbrücke",
+    "contact:website": "https://teezwanck.de/",
+    "email": "info@teezwanck.de",
+    "fax": "+49 40 335247",
+    "name": "Teehandlung Ernst Zwanck",
+    "opening_hours": "Sa 11:00-16:00; Mo-Fr 10:00-18:00; Su off",
+    "operator": "Katharina Westphal, John Westphal, Ilka Dikkeschey",
+    "phone": "+49 40 326602",
+    "shop": "tea",
+    "website": "https://teezwanck.de/",
+    "wheelchair": "no",
+    "wikidata": "Q97101927",
+    "wikipedia": "de:Tee_Zwanck"
+   }
+  },
+  {
+   "type": "node",
+   "id": 3671884990,
+   "lat": 53.5789797,
+   "lon": 9.9466701,
+   "tags": {
+    "contact:website": "https://www.eimsbuettler-teekontor.de/",
+    "name": "Eimsbüttler Tee-Kontor",
+    "opening_hours": "Tu-Fr 11:00-19:00; Sa 10:00-18:00",
+    "shop": "tea",
+    "wheelchair": "no"
+   }
+  },
+  {
+   "type": "node",
+   "id": 3672023963,
+   "lat": 53.5769265,
+   "lon": 9.9488322,
+   "tags": {
+    "addr:city": "Hamburg",
+    "addr:country": "DE",
+    "addr:housenumber": "138",
+    "addr:postcode": "20255",
+    "addr:street": "Osterstraße",
+    "check_date:opening_hours": "2025-12-24",
+    "name": "Frank Schröder Reformhaus",
+    "opening_hours": "Mo-Th 08:30-19:00; Fr 08:30-19:30; Sa 08:30-16:00; PH off",
+    "organic": "only",
+    "phone": "+49 40 493212",
+    "shop": "health_food",
+    "website": "https://www.reformhaus-schroeder.de",
+    "wheelchair": "yes"
+   }
+  },
+  {
+   "type": "node",
+   "id": 3693542835,
+   "lat": 53.3962902,
+   "lon": 8.1379235,
+   "tags": {
+    "addr:city": "Varel",
+    "addr:housenumber": "2",
+    "addr:postcode": "26316",
+    "addr:street": "Hindenburgstraße",
+    "name": "Reformhaus Ebken",
+    "shop": "health_food",
+    "website": "https://ebken.de/",
+    "wheelchair": "yes"
+   }
+  },
+  {
+   "type": "node",
+   "id": 3726686322,
+   "lat": 53.5452118,
+   "lon": 9.9687047,
+   "tags": {
+    "contact:phone": "+49403194106",
+    "name": "Landungsbrücken Kaffee- und Tee-Kontor",
+    "opening_hours": "Mo-Su,PH 10:00-21:00",
+    "shop": "tea",
+    "wheelchair": "limited"
+   }
+  },
+  {
+   "type": "node",
+   "id": 3820818492,
+   "lat": 53.9237541,
+   "lon": 9.5168355,
+   "tags": {
+    "check_date": "2026-09-12",
+    "email": "info@HeinrichSkau.de",
+    "fax": "+49 4821 675125",
+    "name": "Heinrich Skau e. K.",
+    "opening_hours": "Mo-Fr 07:30-17:00; Sa 07:30-12:00",
+    "phone": "+49 4821 2004",
+    "shop": "wholesale",
+    "website": "https://www.heinrichskau.de/"
+   }
+  },
+  {
+   "type": "node",
+   "id": 4081092568,
+   "lat": 53.955628,
+   "lon": 9.6622074,
+   "tags": {
+    "fax": "+49 4822 1684",
+    "name": "Getränkehandel Andresen",
+    "operator": "Wiebke Andresen",
+    "phone": "+49 4822 1685",
+    "shop": "wholesale",
+    "wholesale": "beverages"
+   }
+  },
+  {
+   "type": "node",
+   "id": 4421198331,
+   "lat": 53.5798726,
+   "lon": 9.973978,
+   "tags": {
+    "addr:housenumber": "29",
+    "addr:street": "Hoheluftchaussee",
+    "check_date": "2026-10-06",
+    "check_date:opening_hours": "2025-10-11",
+    "contact:website": "https://hamburger-teehaus.de",
+    "name": "Hamburger Teehaus",
+    "opening_hours": "Tu-Fr 10:00-18:30; Sa 10:00-16:00; Mo off",
+    "shop": "tea",
+    "wheelchair": "limited"
+   }
+  },
+  {
+   "type": "node",
+   "id": 4700568627,
+   "lat": 53.9229602,
+   "lon": 9.3751852,
+   "tags": {
+    "addr:city": "Wilster",
+    "addr:country": "DE",
+    "addr:housenumber": "15",
+    "addr:postcode": "25554",
+    "addr:street": "Am Markt",
+    "name": "Idee und Tee",
+    "shop": "tea",
+    "website": "http://www.teevilla.de"
+   }
+  },
+  {
+   "type": "node",
+   "id": 4873937622,
+   "lat": 53.5455136,
+   "lon": 10.0000343,
+   "tags": {
+    "check_date:opening_hours": "2024-03-16",
+    "name": "Teekontor",
+    "opening_hours": "Tu-Su 10:00-18:30",
+    "payment:credit_cards": "yes",
+    "payment:debit_cards": "yes",
+    "phone": "+49 40 558982630",
+    "shop": "tea",
+    "toilets:wheelchair": "no",
+    "website": "https://wasserschloss.de/",
+    "wheelchair": "no"
+   }
+  },
+  {
+   "type": "node",
+   "id": 4991851902,
+   "lat": 53.8606845,
+   "lon": 8.7111203,
+   "tags": {
+    "addr:city": "Cuxhaven",
+    "addr:housenumber": "11",
+    "addr:postcode": "27472",
+    "addr:street": "Niedersachsenstraße",
+    "check_date": "2026-04-06",
+    "email": "info@tee4you.de",
+    "fax": "+49 4721 500945",
+    "level": "0",
+    "name": "Tee4you",
+    "opening_hours": "Tu-Fr 10:00-16:00; Sa 10:00-14:00; Mo,Su,PH off",
+    "operator": "Tee4you GmbH",
+    "organic": "yes",
+    "payment:cards": "yes",
+    "payment:cash": "yes",
+    "phone": "+49 4721 500944",
+    "shop": "tea"
+   }
+  },
+  {
+   "type": "node",
+   "id": 5299303026,
+   "lat": 53.6581417,
+   "lon": 9.9025233,
+   "tags": {
+    "addr:city": "Bönningstedt",
+    "addr:housenumber": "21a",
+    "addr:postcode": "25474",
+    "addr:street": "Goosmoortwiete",
+    "email": "info@mse-beauty.com",
+    "name": "MSE The Beauty Company",
+    "opening_hours": "Mo-Th 09:00-17:00; Fr 09:00-15:00; Sa,Su,PH off",
+    "operator": "MSE The Beauty Company GmbH",
+    "phone": "+49 40 64563246",
+    "shop": "wholesale",
+    "website": "https://www.mse-beauty.com",
+    "wheelchair": "yes"
+   }
+  },
+  {
+   "type": "node",
+   "id": 6037600096,
+   "lat": 53.5632577,
+   "lon": 9.9365056,
+   "tags": {
+    "addr:city": "Hamburg",
+    "addr:country": "DE",
+    "addr:housenumber": "268",
+    "addr:postcode": "22769",
+    "addr:street": "Stresemannstraße",
+    "contact:email": "lederdetmer@yahoo.de",
+    "contact:phone": "+4940438040",
+    "name": "Ledergroßhandel Ferdinand Detmer",
+    "opening_hours": "Mo-Fr 09:00-17:00",
+    "shop": "wholesale",
+    "website": "https://www.lederdetmer.de/",
+    "wholesale": "leather"
+   }
+  },
+  {
+   "type": "node",
+   "id": 6693513705,
+   "lat": 53.5552307,
+   "lon": 9.9836928,
+   "tags": {
+    "name": "Teedeeler",
+    "old_name": "Tea Addicts",
+    "opening_hours": "Th-Fr 13:00-19:00; Sa 12:00-16:00",
+    "shop": "tea",
+    "website": "https://www.tea-addicts.de/"
+   }
+  },
+  {
+   "type": "node",
+   "id": 6711980579,
+   "lat": 53.6209924,
+   "lon": 9.9517833,
+   "tags": {
+    "addr:city": "Hamburg",
+    "addr:country": "DE",
+    "addr:housenumber": "21",
+    "addr:postcode": "22459",
+    "addr:street": "Tibarg",
+    "addr:suburb": "Niendorf",
+    "check_date:opening_hours": "2025-11-22",
+    "email": "reformhaus@heudorfer.net",
+    "name": "Heudorfer",
+    "opening_hours": "Mo-Fr 08:00-18:30; Sa 08:00-14:00; PH off",
+    "operator": "Heudorfer Reformhaus GmbH",
+    "phone": "+49 40 58917624",
+    "shop": "health_food",
+    "source": "website",
+    "website": "https://www.reformhaus-heudorfer.de/",
+    "wheelchair": "yes"
+   }
+  },
+  {
+   "type": "node",
+   "id": 7076925013,
+   "lat": 53.9094987,
+   "lon": 9.139654,
+   "tags": {
+    "addr:city": "Brunsbüttel",
+    "addr:housenumber": "4",
+    "addr:postcode": "25541",
+    "addr:street": "Küferstraße",
+    "name": "Lafrentz Stahlhandel",
+    "shop": "wholesale",
+    "website": "https://stahlonline.de//"
+   }
+  },
+  {
+   "type": "node",
+   "id": 7080266484,
+   "lat": 53.5725834,
+   "lon": 10.0665979,
+   "tags": {
+    "addr:city": "Hamburg",
+    "addr:country": "DE",
+    "addr:housenumber": "8-10",
+    "addr:postcode": "22041",
+    "addr:street": "Quarree",
+    "brand": "Reformhaus Engelhardt",
+    "brand:wikidata": "Q107710967",
+    "contact:phone": "+49 40 6525059",
+    "contact:website": "https://www.vita-nova.de/standorte/reformhaus-engelhardt/filialen/reformhaus-engelhardt-quarree/",
+    "level": "0",
+    "name": "Reformhaus Engelhardt",
+    "opening_hours": "Mo-Sa 09:00-20:00; PH off",
+    "shop": "health_food",
+    "wheelchair": "yes"
+   }
+  },
+  {
+   "type": "node",
+   "id": 7396086253,
+   "lat": 53.4627072,
+   "lon": 9.7797417,
+   "tags": {
+    "addr:city": "Neu Wulmstorf",
+    "addr:housenumber": "46",
+    "addr:postcode": "21629",
+    "addr:street": "Lessingstraße",
+    "check_date:opening_hours": "2025-05-21",
+    "contact:email": "verkauf.neuwulmstorf@zajadacz.de",
+    "contact:fax": "+49 40 70077200",
+    "contact:phone": "+49 40 700777",
+    "contact:website": "https://www.zajadacz.de/Niederlassungen/Neu-Wulmstorf/",
+    "entrance": "yes",
+    "name": "Zajadacz",
+    "opening_hours": "Mo-Th 07:00-18:00; Fr 07:00-15:00",
+    "shop": "wholesale",
+    "wheelchair": "designated",
+    "wholesale": "electro"
+   }
+  },
+  {
+   "type": "node",
+   "id": 7578313592,
+   "lat": 53.5982651,
+   "lon": 8.3123814,
+   "tags": {
+    "addr:city": "Butjadingen",
+    "addr:housenumber": "1",
+    "addr:postcode": "26969",
+    "addr:street": "Burmeidsweg",
+    "addr:suburb": "Langwarden",
+    "amenity": "cafe",
+    "name": "Butjadinger Teekontor",
+    "opening_hours": "14:00-18:00; Tu,We off",
+    "operator": "Matthias Blümig",
+    "phone": "+49 4733 173731",
+    "shop": "tea",
+    "website": "http://www.teekontor-nordsee.de/"
+   }
+  },
+  {
+   "type": "node",
+   "id": 7734624666,
+   "lat": 53.5834469,
+   "lon": 9.9317304,
+   "tags": {
+    "check_date:opening_hours": "2024-08-12",
+    "contact:email": "verkauf.hh-stellingen@zajadacz.de",
+    "contact:fax": "+49 40 790 26 50 99",
+    "contact:phone": "+49 40 790 26 50 0",
+    "contact:website": "https://www.zajadacz.de/Niederlassungen/Stellingen/",
+    "name": "Adalbert Zajadacz GmbH",
+    "opening_hours": "Mo-Th 06:30-17:00; Fr 06:30-14:00",
+    "shop": "wholesale",
+    "wheelchair": "yes",
+    "wholesale": "electro",
+    "wikidata": "Q18286138",
+    "wikipedia": "de:Adalbert Zajadacz GmbH & Co. KG"
+   }
+  },
+  {
+   "type": "node",
+   "id": 7786444513,
+   "lat": 53.5490239,
+   "lon": 9.9917226,
+   "tags": {
+    "check_date:opening_hours": "2026-04-29",
+    "contact:website": "https://www.tee-maass.de",
+    "name": "Tee Maass",
+    "opening_hours": "Mo-Fr 10:00-18:30; Sa 10:00-18:00",
+    "payment:credit_cards": "yes",
+    "payment:debit_cards": "yes",
+    "shop": "tea"
+   }
+  }
+ ]
+}

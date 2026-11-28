@@ -190,6 +190,8 @@ def test_registry_holds_the_nine_engines():
         "baidu",
         "naver",
         "yahoo_japan",
+        "osm",
+        "google_maps",
     }
     for engine, adapter in ADAPTER_CLASSES.items():
         assert adapter.name == engine
@@ -204,7 +206,8 @@ def test_enabled_flags_match_fixture_state():
     assert engines["bing"]["enabled"] is True
     assert engines["naver"]["enabled"] is True
     assert engines["yahoo_japan"]["enabled"] is True
-    for unverified in ("google", "brave", "yandex", "baidu", "sogou", "searxng"):
+    assert engines["osm"]["enabled"] is True  # verified (M9.5.5)
+    for unverified in ("google", "brave", "yandex", "baidu", "sogou", "searxng", "google_maps"):
         assert engines[unverified]["enabled"] is False, unverified
 
 

@@ -92,6 +92,8 @@ def test_adapters_registered_and_router_imports_the_dict():
         "baidu",
         "naver",
         "yahoo_japan",
+        "osm",
+        "google_maps",
     }
     # the router's ADAPTERS is the adapters package's dict (an import)
     assert router_mod.ADAPTERS is adapters_mod.ADAPTERS
@@ -105,6 +107,8 @@ def test_adapters_registered_and_router_imports_the_dict():
         "baidu",
         "naver",
         "yahoo_japan",
+        "osm",
+        "google_maps",
     }
     for engine, adapter in ADAPTER_CLASSES.items():
         assert adapter.name == engine

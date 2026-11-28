@@ -30,6 +30,12 @@ engines:
   yahoo_japan:
     best_for: [japan]
     enabled: true         # verified (M9.5.4g): live-captured fixture
+  osm:
+    best_for: [maps, local]   # s8.6: free, no key; real Nominatim+Overpass
+    enabled: true         # verified (M9.5.5): fixtures captured 2026-11-28
+  google_maps:
+    best_for: [maps, local]   # s8.6: browser rung + scroll feed
+    enabled: false        # unverified (M9.5.5): no response fixture (R3)
   searxng:
     enabled: false        # open slot; enable when installed
     url: ""

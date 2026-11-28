@@ -6,9 +6,9 @@ Spec: `docs/04_M9_PIPELINE.md`. Read order at session start: `01_SPEC.md`, `02_W
 
 ## Current
 
-- Task: none in progress (M9.5.4 done and committed; see the Completed list).
-- Files touched in M9.5.4: `src/buyerintel/search/adapters/` (`light.py` - the s8.2 light-HTTP helper; `bing.py`/`naver.py`/`yahoo_japan.py` - fixture-built parsers + verified adapters; `unverified.py` + `brave.py`/`yandex.py`/`baidu.py` - truthful no-network adapters; `google.py` - truthful unverified HTML-fallback status; `__init__.py` - registry 3 -> 9 engines + `VERIFIED`), `src/buyerintel/search/router.py` (six per-engine delegators), `src/buyerintel/cli.py` (`search-selftest [--engine N]`), `config/engines.yaml` (enabled flags per fixture state), `tests/fixtures/search/{bing,naver,yahoo_japan}.html` (live-captured 2026-11-28), `tests/test_search_engines.py` (new, 13 tests), fallout in `tests/test_search_adapters.py` (registry sets) and `tests/test_search_router.py` (baidu now registered-unverified), plus this file and `docs/DECISIONS.md`.
-- Next exact step: start M9.5.5 (s8.6: the `osm` adapter - Overpass + Nominatim with fixtures, tag lists ONLY from a real saved response - and the `google_maps` adapter, fixture, unverified until live-captured; results are IntakeRows; acceptance >= 5 map results with name/address/website/phone).
+- Task: none in progress (M9.5.5 done and committed; see the Completed list).
+- Files touched in M9.5.5: `src/buyerintel/search/adapters/osm.py` (new: Nominatim/Overpass with the real fixtures, IntakeRow conversion, search_cache, the 1 req/s rule), `src/buyerintel/search/adapters/google_maps.py` (new, unverified), `src/buyerintel/search/adapters/__init__.py` (registry 9 -> 11 engines), `src/buyerintel/search/router.py` (`_osm_search`/`_google_maps_search`), `config/engines.yaml` (`osm` enabled, `google_maps` disabled), `tests/fixtures/search/osm_{nominatim,overpass}.json` (REAL responses captured 2026-11-28), `tests/test_search_maps.py` (new, 11 tests), fallout in `tests/test_search_engines.py`/`tests/test_search_adapters.py` (registry sets + flags), plus this file and `docs/DECISIONS.md`.
+- Next exact step: start M9.5.6 (s8.3 + s8.7: the `routing:` block in engines.yaml, `_engine_order` reading it, the full `search-selftest`, and the `_escalate` decision recorded in DECISIONS; acceptance: routing tests CHN->baidu first, KOR->naver first, default->duckduckgo first, fallback when disabled).
 
 ## Completed (task, date, proof)
 
@@ -830,7 +830,23 @@ M9.5 Door B (search engines):
   ```
 
   Also: `search-selftest [--engine N]` (cli.py) added by this task's acceptance (minimal - M9.5.6 owns the full s8.7 self-test and the `_escalate` decision); the registry grew to 9 engines (`ADAPTER_CLASSES`/`get_adapter`, `VERIFIED` tuple) with six per-engine router delegators (`_bing_search` etc. - unverified ones raise EngineError so the router treats them as plain failures); shared `adapters/light.py::light_get` implements the s8.2 light method (scrapling `Fetcher.get`, `looks_blocked` inherited, challenge-redirect detection - yandex/baidu never again save a captcha page as a fixture). The ddg selftest query became a real term ('herbs importer' - the nonsense phrase reported a healthy engine as failing; a transient ddgs rate limit also hit once and cleared).
-- [ ] **M9.5.5** `osm` (Overpass/Nominatim) and `google_maps` adapters producing `IntakeRow`s. Proof: fixture test converts 5+ map results into rows with name, address, website/phone where present.
+- [x] **M9.5.5** (2026-11-28) **`osm` (Overpass/Nominatim) + `google_maps` adapters -> `IntakeRow`s** (s8.6): `adapters/osm.py` (new, free, no key) - Nominatim resolves the place to an area (`parse_nominatim`: bbox south/west/north/east + display_name + osm_id), then ONE Overpass union query (`build_overpass_query`) for features with `website`/`contact:website`/`phone`/`contact:phone` AND one of the documented shop tags. The tags were chosen AFTER reading the current OSM wiki (Key:shop) and saving REAL responses as fixtures (per the spec's anti-guessing rule): `tests/fixtures/search/osm_nominatim.json` + `osm_overpass.json` (Hamburg bbox, 30 named elements, 18 with addr:*) - `shop=wholesale|food|herbalist|spices|tea|health_food`; results are `SearchResult`s with the map fields in `extra` (s8.1) AND `IntakeRow`s via `to_intake_rows`/`OsmAdapter.rows(q)` (name, address composed as 'street number, postcode city' from addr:*, phones, website, city, category). Usage rules honored: requests identify with the engines.yaml politeness `user_agent`, `time.sleep(1.0)` between the two calls (injectable), results cached in `search_cache` (24h TTL) when the caller passes a session. `adapters/google_maps.py` - UNVERIFIED (browser rung + scroll feed; no fixture, R3) - registered disabled, truthful no-network selftest. Registry 9 -> 11 engines (`ADAPTERS`/`ADAPTER_CLASSES`/`VERIFIED` += osm), router delegators `_osm_search`/`_google_maps_search`, engines.yaml `osm: enabled true` / `google_maps: enabled false`. Proof:
+
+  ```text
+  $ uv run pytest tests/test_search_maps.py -q --junitxml=...
+  tests=11 failures=0 errors=0     (THE ACCEPTANCE: the REAL captured Overpass fixture converts to >= 5 IntakeRows with name + address, websites >= 3, phones >= 3, city/category on the rows)
+  $ uv run buyerintel search-selftest --engine osm      # LIVE (after two Overpass 502/504 load errors cleared on retry)
+  osm: ok: live: 30 features          (exit 0; --engine google_maps -> 'fail: unverified: ...' exit 0)
+  $ uv run pytest tests/test_search_maps.py tests/test_search_engines.py tests/test_search_adapters.py tests/test_search_router.py tests/test_search_translate.py tests/test_search_planner.py tests/test_search_classify.py tests/test_discover.py tests/test_querygen.py tests/test_enrich_jobs.py tests/test_pipeline_tier_flow.py tests/test_worker.py tests/test_sched_m9.py tests/test_cli.py tests/test_cli_smoke.py tests/test_kickstart.py tests/test_intake.py tests/test_migrations.py tests/test_domain_find.py tests/test_profile_jobs.py --junitxml=...
+  tests=211 failures=0 errors=0
+  $ uv run ruff check src/buyerintel/search/adapters src/buyerintel/search/router.py tests/test_search_maps.py ...
+  All checks passed!
+  $ uv run pytest --tb=short -q --junitxml=...   # full suite, AFTER the last ruff pass
+  EXIT=0
+  tests=929 failures=0 errors=0 skipped=0    (918 before + 11 new)
+  ```
+
+  Acceptance coverage: the real fixture converts (>= 5 rows with name+address; websites/phones where present); the Nominatim parser (bbox order + osm_id); the query builder (all documented shop tags + the four contact filters + bbox + out center); unnamed elements skipped; the address composition ('Wandsbeker Chaussee 123, 22089 Hamburg'); the adapter contract (search -> SearchResults, rows -> IntakeRows) with the 1 req/s sleep observed; search_cache caching (second call = zero network calls); the osm selftest (live, truthful); google_maps unverified with NO network; registry/flags parity.
 - [ ] **M9.5.6** `routing:` block, `_engine_order` reading it, `search-selftest`, `_escalate` decision in DECISIONS. Proof: routing tests per country and disabled-engine fallback.
 - [ ] **M9.5.7** `SEARCH_RUN` and `SOURCE_SEED` jobs with classification routing, `sources-seed` name-to-site searches. Proof: fake-engine run with one company site, one directory, one expo page creates one company and two probe jobs.
 
