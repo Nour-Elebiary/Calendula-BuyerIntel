@@ -48,3 +48,19 @@ politeness:
   max_retries: 3
   backoff_factor: 2.0
   user_agent: "CalendulaBuyerIntel/0.1 (personal research; contact: local)"
+
+# s8.4 operator support per engine - the planner drops an operator silently
+# when a hinted engine does not support it (never sent). Keep in sync with
+# search/planner.py::OPERATOR_SUPPORT.
+operators:
+  '"': [duckduckgo, google, bing, brave, yandex, baidu, sogou, naver, yahoo_japan, searxng]
+  "site:": [google, bing, duckduckgo, brave, yandex]
+  "intitle:": [google, bing]
+
+# s8.4 budgets: maximum queries per engine per day and per run. The planner
+# stops at per_run; over-budget hinted engines are removed from the hints.
+budgets:
+  per_engine_per_day:
+    google: 90        # when the API is used (free quota)
+    default: 200
+  per_run: 60
