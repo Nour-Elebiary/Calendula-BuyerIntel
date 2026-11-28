@@ -54,6 +54,7 @@ class RouterStats:
     fallbacks: int = 0
     escalations: int = 0
     unhealthy: list[str] = field(default_factory=list)
+    used: list[str] = field(default_factory=list)  # engines attempted, in order
 
     @property
     def hit_rate(self) -> float:
@@ -297,12 +298,19 @@ class SearchRouter:
         query_type: str = "general",
         country: str | None = None,
         max_results: int = 10,
+        engines: list[str] | None = None,
+        language: str | None = None,
     ) -> tuple[list[SearchResult], RouterStats]:
         """Run one query through the router: cache -> engines -> escalation."""
         from buyerintel.search.querygen import SearchQuery
 
         stats = RouterStats()
-        plan_query = SearchQuery(text=query, query_type=query_type)
+        plan_query = SearchQuery(
+            text=query,
+            query_type=query_type,
+            engines=list(engines or []),
+            language=language or "en",
+        )
         cache_ttl = int(self.politeness.get("cache_ttl_minutes", 60))
         order = self._engine_order(plan_query, country)
         if not order:
@@ -311,6 +319,7 @@ class SearchRouter:
 
         for engine in order:
             stats.calls += 1
+            stats.used.append(engine)
             cached = self._cache_get(engine, query, ttl_minutes=cache_ttl)
             if cached is not None:
                 stats.cache_hits += 1

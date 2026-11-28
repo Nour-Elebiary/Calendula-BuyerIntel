@@ -786,25 +786,35 @@ def sources_list(
 
 @app.command("sources-seed")
 def sources_seed() -> None:
-    """Seed the registry from existing knowledge (04_M9 s7.2 method 1).
-
-    Executes migration `0005_seed_sources` once: one `expo` row per
-    `config/expo_maps` stem, status='unknown', no URL. The search part
-    (finding each expo's official site) is M9.5.7.
+    """Seed the registry from existing knowledge and search (04_M9 s7.2
+    methods 1 + 5): the stems migration once, then the name-to-official-
+    site searches - for every URL-less expo, the query `<name> official
+    site exhibitors` (class expo_page); the top result becomes the source
+    and sets `expo.website` ONLY when verified (page loads, title/h1 has
+    at least half of the name's tokens). Unverified names stay
+    status='unknown' - never write a URL from memory (task M9.5.7).
     """
-    from sqlalchemy import func, select
-
+    import buyerintel.pipeline.jobs.door_b  # noqa: F401 - registers SEARCH_RUN/SOURCE_SEED
     from buyerintel.config import load_settings
     from buyerintel.db.engine import get_session, upgrade_head
     from buyerintel.db.models import Expo
+    from buyerintel.sources.expo_sites import find_expo_sites
 
     settings = load_settings()
     revision = upgrade_head(settings.db_url)
     session = get_session(settings.db_url)
     try:
+        from sqlalchemy import func, select
+
         total = session.scalar(select(func.count()).select_from(Expo)) or 0
         typer.echo(f"at revision: {revision or '(none)'}")
         typer.echo(f"expo rows seeded from config/expo_maps; total: {total}")
+        summary = find_expo_sites(session)
+        session.commit()
+        typer.echo(
+            f"official-site searches: verified={summary['verified']} "
+            f"unverified={summary['unverified']}"
+        )
     finally:
         session.close()
 
