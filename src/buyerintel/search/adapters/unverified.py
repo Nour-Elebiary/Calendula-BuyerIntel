@@ -27,4 +27,9 @@ class UnverifiedAdapter:
         raise EngineError(self.name, f"unverified: {self._detail}")
 
     def selftest(self) -> SelftestResult:
-        return SelftestResult(engine=self.name, ok=False, detail=f"unverified: {self._detail}")
+        return SelftestResult(
+            engine=self.name,
+            ok=False,
+            detail=f"unverified: {self._detail}",
+            status="unverified",
+        )

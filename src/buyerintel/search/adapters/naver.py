@@ -72,14 +72,6 @@ class NaverAdapter:
             raise EngineError(self.name, str(exc)) from exc
 
     def selftest(self) -> SelftestResult:
-        try:
-            rows = search_text("herbs", max_results=1)
-        except EngineError as exc:
-            return SelftestResult(engine=self.name, ok=False, detail=f"blocked: {exc}")
-        except Exception as exc:  # noqa: BLE001
-            return SelftestResult(engine=self.name, ok=False, detail=str(exc)[:200])
-        return SelftestResult(
-            engine=self.name,
-            ok=bool(rows),
-            detail="live query returned results" if rows else "no results",
-        )
+        from buyerintel.search.adapters.selftest import live_query_selftest
+
+        return live_query_selftest(self.name, search_text, probe_query="herbs")

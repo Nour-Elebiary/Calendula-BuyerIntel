@@ -78,4 +78,9 @@ class GoogleCSEAdapter:
                 "HTML fallback unverified (no response fixture, R3)"
             )
         )
-        return SelftestResult(engine=self.name, ok=has, detail=detail)
+        return SelftestResult(
+            engine=self.name,
+            ok=has,
+            detail=detail,
+            status="ok" if has else "unverified",
+        )

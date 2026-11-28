@@ -269,30 +269,79 @@ def market_trademap(
 def search_selftest(
     engine: str = typer.Option(None, "--engine", help="One engine only."),
 ) -> None:
-    """Run every (or one) search adapter's selftest and print the truthful
-    status (04_M9 s8.2/s8.7, task M9.5.4). Verified engines probe the live
-    engine once; unverified ones report why (no fixture, no keys) without
+    """Run one fixed harmless query per ENABLED search engine and report
+    ok / blocked / parse_failed / unverified with the reason, writing a
+    `search_run` per engine (04_M9 s8.7, task M9.5.6; separate from
+    search-test, which routes one typed query). Disabled engines are
+    reported as disabled (or unverified when they have no fixture) without
     touching the network.
     """
+    from datetime import UTC, datetime
+
+    from buyerintel.config import load_settings, load_yaml
+    from buyerintel.db.engine import get_engine, get_session, init_db
+    from buyerintel.db.models import SearchRun
     from buyerintel.search.adapters import ADAPTER_CLASSES, get_adapter
+    from buyerintel.search.adapters.unverified import UnverifiedAdapter
 
     names = [engine] if engine else list(ADAPTER_CLASSES)
     unknown = [n for n in names if n not in ADAPTER_CLASSES]
     if unknown:
         typer.echo(f"unknown engine(s): {', '.join(unknown)}")
         raise typer.Exit(1)
-    for name in names:
-        adapter = get_adapter(name)
-        if adapter is None:
-            typer.echo(f"{name}: no adapter")
-            continue
-        try:
-            result = adapter.selftest()
-        except Exception as exc:  # noqa: BLE001 - report, never crash
-            typer.echo(f"{name}: error: {exc}")
-            continue
-        status = "ok" if result.ok else "fail"
-        typer.echo(f"{name}: {status}: {result.detail}")
+
+    engines = load_yaml("engines.yaml").get("engines") or {}
+    init_db(get_engine(load_settings().db_url))
+    session = get_session(load_settings().db_url)
+    try:
+        for name in names:
+            adapter = get_adapter(name)
+            enabled = bool((engines.get(name) or {}).get("enabled"))
+            if not enabled:
+                status = "disabled"
+                detail = "disabled in engines.yaml"
+                if isinstance(adapter, UnverifiedAdapter):
+                    # no network - the shared unverified selftest is static
+                    probe = adapter.selftest()
+                    status, detail = "unverified", probe.detail
+                    session.add(
+                        SearchRun(
+                            engine=name,
+                            query=None,
+                            started_at=datetime.now(UTC),
+                            ok=False,
+                            result_count=0,
+                            error=detail,
+                        )
+                    )
+                typer.echo(f"{name}: {status}: {detail}")
+                continue
+            if adapter is None:
+                typer.echo(f"{name}: no adapter")
+                continue
+            try:
+                result = adapter.selftest()
+            except Exception as exc:  # noqa: BLE001 - report, never crash
+                typer.echo(f"{name}: error: {exc}")
+                continue
+            status = getattr(result, "status", "") or ("ok" if result.ok else "fail")
+            typer.echo(f"{name}: {status}: {result.detail}")
+            session.add(
+                SearchRun(
+                    engine=name,
+                    query=f"selftest ({name})",
+                    started_at=datetime.now(UTC),
+                    ok=result.ok,
+                    result_count=getattr(result, "result_count", 0),
+                    error=None if result.ok else result.detail,
+                )
+            )
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
 
 
 @app.command("search-test")

@@ -62,12 +62,8 @@ class DuckDuckGoAdapter:
             raise EngineError(self.name, str(exc), captcha="captcha" in str(exc).lower()) from exc
 
     def selftest(self) -> SelftestResult:
-        try:
-            # a query that actually matches documents - a nonsense phrase
-            # would report a healthy engine as failing
-            rows = search_text("herbs importer", max_results=1)
-        except Exception as exc:  # noqa: BLE001
-            return SelftestResult(engine=self.name, ok=False, detail=str(exc)[:200])
-        return SelftestResult(
-            engine=self.name, ok=bool(rows), detail="results" if rows else "no results"
-        )
+        # a query that actually matches documents - a nonsense phrase
+        # would report a healthy engine as failing
+        from buyerintel.search.adapters.selftest import live_query_selftest
+
+        return live_query_selftest(self.name, search_text, probe_query="herbs importer")

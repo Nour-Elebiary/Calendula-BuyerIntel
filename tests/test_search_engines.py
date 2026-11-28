@@ -225,7 +225,9 @@ def test_search_selftest_cli_prints_truthful_status(tmp_path, monkeypatch):
         def selftest(self):
             return SelftestResult(engine="bing", ok=True, detail="live query")
 
-    class Unverified:
+    from buyerintel.search.adapters.unverified import UnverifiedAdapter
+
+    class Unverified(UnverifiedAdapter):
         name = "brave"
 
         def selftest(self):
@@ -233,6 +235,9 @@ def test_search_selftest_cli_prints_truthful_status(tmp_path, monkeypatch):
                 engine="brave", ok=False, detail="unverified: no response fixture"
             )
 
+    # s8.7 (M9.5.6): the full run reports ok / blocked / parse_failed /
+    # unverified / disabled; disabled engines with an unverified adapter
+    # report `unverified` (static probe, no network), the rest `disabled`.
     fake = {"bing": Ok(), "brave": Unverified()}
     import buyerintel.search.adapters as adapters_pkg
 

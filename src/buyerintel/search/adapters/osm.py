@@ -216,8 +216,8 @@ class OsmAdapter:
         return search_rows(q, session=session)
 
     def selftest(self) -> SelftestResult:
-        """One real Nominatim + Overpass round trip with an empty-ish
-        result set is fine; only a network/HTTP failure is a failure."""
+        """One real Nominatim + Overpass round trip: features -> ok; a
+        network/HTTP block -> blocked (s8.7 vocabulary)."""
         try:
             area = parse_nominatim(
                 _get_json(NOMINATIM_URL, params={"q": "Hamburg", "format": "json", "limit": 1})
@@ -225,8 +225,18 @@ class OsmAdapter:
             time.sleep(MIN_INTERVAL_S)
             data = _get_json(OVERPASS_URL, data={"data": build_overpass_query(area["bbox"])})
         except EngineError as exc:
-            return SelftestResult(engine=self.name, ok=False, detail=f"blocked: {exc}")
+            return SelftestResult(
+                engine=self.name, ok=False, detail=f"blocked: {exc}", status="blocked"
+            )
         except Exception as exc:  # noqa: BLE001
-            return SelftestResult(engine=self.name, ok=False, detail=str(exc)[:200])
+            return SelftestResult(
+                engine=self.name, ok=False, detail=str(exc)[:200], status="blocked"
+            )
         rows = parse_overpass(data)
-        return SelftestResult(engine=self.name, ok=True, detail=f"live: {len(rows)} features")
+        return SelftestResult(
+            engine=self.name,
+            ok=True,
+            detail=f"live: {len(rows)} features",
+            status="ok",
+            result_count=len(rows),
+        )

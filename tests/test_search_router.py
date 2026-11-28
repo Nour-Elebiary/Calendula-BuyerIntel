@@ -156,19 +156,31 @@ def test_escalation_rung_runs_only_when_enabled(session, monkeypatch):
 
 
 def test_engine_without_adapter_is_skipped(session):
-    # M9.5.4 updated: baidu IS registered now - as an UNVERIFIED adapter
-    # (no fixture, R3). It never returns invented results: its adapter
-    # raises EngineError, which the router treats like any engine failure.
+    # M9.5.6 updated: the M3 hard-coded country map is GONE - `_engine_order`
+    # reads the `routing:` block only. A listed engine WITHOUT a registered
+    # adapter is skipped (never crashes); a country with no routing entry
+    # falls to the default list.
     router = SearchRouter(
         session,
         config={
             "engines": {"baidu": {"enabled": True}, "duckduckgo": {"enabled": True}},
+            "routing": {"CHN": ["baidu", "duckduckgo"]},
             "politeness": {"default_delay_s": 0, "jitter_s": 0},
         },
     )
     order = router._engine_order(type("Q", (), {"engines": []})(), country="CHN")
-    assert "baidu" in order  # registered (unverified, disabled in yaml)
+    assert "baidu" in order  # registered, enabled, listed in routing
     assert "duckduckgo" in order
+    router2 = SearchRouter(
+        session,
+        config={
+            "engines": {"duckduckgo": {"enabled": True}},
+            "routing": {"CHN": ["ghost", "duckduckgo"]},
+            "politeness": {"default_delay_s": 0, "jitter_s": 0},
+        },
+    )
+    order2 = router2._engine_order(type("Q", (), {"engines": []})(), country="CHN")
+    assert order2 == ["duckduckgo"]  # 'ghost' has no adapter - skipped
     with pytest.raises(EngineError) as exc_info:
         router._call_adapter("baidu", "q", 10)
     assert "unverified" in str(exc_info.value)

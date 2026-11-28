@@ -6,9 +6,9 @@ Spec: `docs/04_M9_PIPELINE.md`. Read order at session start: `01_SPEC.md`, `02_W
 
 ## Current
 
-- Task: none in progress (M9.5.5 done and committed; see the Completed list).
-- Files touched in M9.5.5: `src/buyerintel/search/adapters/osm.py` (new: Nominatim/Overpass with the real fixtures, IntakeRow conversion, search_cache, the 1 req/s rule), `src/buyerintel/search/adapters/google_maps.py` (new, unverified), `src/buyerintel/search/adapters/__init__.py` (registry 9 -> 11 engines), `src/buyerintel/search/router.py` (`_osm_search`/`_google_maps_search`), `config/engines.yaml` (`osm` enabled, `google_maps` disabled), `tests/fixtures/search/osm_{nominatim,overpass}.json` (REAL responses captured 2026-11-28), `tests/test_search_maps.py` (new, 11 tests), fallout in `tests/test_search_engines.py`/`tests/test_search_adapters.py` (registry sets + flags), plus this file and `docs/DECISIONS.md`.
-- Next exact step: start M9.5.6 (s8.3 + s8.7: the `routing:` block in engines.yaml, `_engine_order` reading it, the full `search-selftest`, and the `_escalate` decision recorded in DECISIONS; acceptance: routing tests CHN->baidu first, KOR->naver first, default->duckduckgo first, fallback when disabled).
+- Task: none in progress (M9.5.6 done and committed; see the Completed list).
+- Files touched in M9.5.6: `config/engines.yaml` (new `routing:` block - s8.3), `src/buyerintel/search/router.py` (`_routing_key` ISO-3 normalizer, `_engine_order` reads `routing:` - the M3 hard-coded country map is deleted, `_escalate` never returns an empty success), `src/buyerintel/search/adapters/base.py` (`SelftestResult` gains `status`/`result_count`), `src/buyerintel/search/adapters/selftest.py` (new: `live_query_selftest` mapping onto the s8.7 vocabulary), `src/buyerintel/search/adapters/{duckduckgo,bing,naver,yahoo_japan,osm,google,unverified}.py` (status mapping), `src/buyerintel/cli.py` (`search-selftest` full s8.7 behavior: enabled engines probed + `search_run` per engine, disabled ones reported without network), `tests/test_routing_selftest.py` (new, 12 tests), fallout in `tests/test_search_router.py`/`tests/test_search_engines.py`, plus this file and `docs/DECISIONS.md`.
+- Next exact step: start M9.5.7 (s8.8?: `SEARCH_RUN` and `SOURCE_SEED` jobs with classification routing, `sources-seed` name-to-site searches; acceptance: fake-engine run with one company site, one directory, one expo page creates one company and two probe jobs).
 
 ## Completed (task, date, proof)
 
@@ -847,7 +847,34 @@ M9.5 Door B (search engines):
   ```
 
   Acceptance coverage: the real fixture converts (>= 5 rows with name+address; websites/phones where present); the Nominatim parser (bbox order + osm_id); the query builder (all documented shop tags + the four contact filters + bbox + out center); unnamed elements skipped; the address composition ('Wandsbeker Chaussee 123, 22089 Hamburg'); the adapter contract (search -> SearchResults, rows -> IntakeRows) with the 1 req/s sleep observed; search_cache caching (second call = zero network calls); the osm selftest (live, truthful); google_maps unverified with NO network; registry/flags parity.
-- [ ] **M9.5.6** `routing:` block, `_engine_order` reading it, `search-selftest`, `_escalate` decision in DECISIONS. Proof: routing tests per country and disabled-engine fallback.
+- [x] **M9.5.6** (2026-11-28) **`routing:` block + `_engine_order` + full `search-selftest` + `_escalate` decision** (s8.3 + s8.7): `config/engines.yaml` gains the s8.3 `routing:` block (default [duckduckgo, google, bing, brave]; CHN [baidu, ...], RUS/BLR/KAZ [yandex, ...], TUR [google, ...], KOR [naver, ...], JPN [yahoo_japan, ...]; purposes: maps [google_maps, osm], find_sources/find_domain) - each list is the COMPLETE order for its case (the default list is NOT appended to country/purpose lists). `_routing_key` normalizes the stored country format (full English names, M9.0.1) or ISO-2 to the ISO-3 routing key; `_engine_order` reads `routing:` (purpose list -> country list -> default), keeps query engine hints leading, and skips disabled/unverified/cooling-down engines - the M3 hard-coded `country_map` is DELETED. `_escalate` (s8.7 decision): the old branch returned [] after a FlareSolverr fetch ("HTML parsing lands with M4" - it never landed), which CACHED AN EMPTY SUCCESS - deleted; without a fixture-built parser (R3) the fetched page cannot become results, so rung 5 is attempted for the record only (`stats.escalations`) and never returns results; nothing is cached as empty. `SelftestResult` gains `status` (ok/blocked/parse_failed/unverified) + `result_count`; `adapters/selftest.py::live_query_selftest` is the shared mapping (results -> ok; block/challenge/captcha -> blocked; fetched-but-nothing-parsed or a 'no results' exception -> parse_failed) used by duckduckgo/bing/naver/yahoo_japan; osm maps live/block itself; google (keys) and the unverified family report unverified. `search-selftest` full s8.7 behavior: ONE fixed harmless query per ENABLED engine, reports ok/blocked/parse_failed/unverified with the reason, writes a `search_run` per engine; disabled engines are reported `unverified` (static probe, no network) or `disabled` without touching the network. Proof:
+
+  ```text
+  $ uv run pytest tests/test_routing_selftest.py -q --junitxml=...
+  tests=12 failures=0 errors=0
+  $ uv run buyerintel search-selftest        # LIVE (final code; Overpass hit a transient 502 on this run - reported truthfully, cleared on retry in M9.5.5)
+  duckduckgo: ok: live query returned results
+  google: disabled: disabled in engines.yaml
+  searxng: disabled: disabled in engines.yaml
+  bing: ok: live query returned results
+  brave: unverified: unverified: no response fixture (light=429, ...)
+  yandex: unverified: unverified: no response fixture (showcaptchafast ...)
+  baidu: unverified: unverified: no response fixture (seccaptcha ...)
+  naver: ok: live query returned results
+  yahoo_japan: ok: live query returned results
+  osm: blocked: blocked: osm: status 502
+  google_maps: unverified: unverified: no response fixture (...)
+  (exit 0; a search_run per engine written)
+  $ uv run pytest tests/test_search_engines.py ... tests/test_challenges_and_catalog.py --junitxml=...   # search-family + cluster
+  tests=73 failures=0 errors=0
+  $ uv run ruff check ...   # on all touched files, AFTER the last --fix/format pass
+  All checks passed!
+  $ uv run pytest -q --tb=short --junitxml=...   # FULL suite, after the last ruff pass
+  EXIT=0
+  tests=941 failures=0 errors=0 skipped=0    (929 before + 12 new)
+  ```
+
+  Acceptance coverage: the routing tests per country (CHN->baidu first, KOR->naver first, RUS->yandex first; the stored format 'China' resolves the same), default->duckduckgo first, disabled-engine fallback (baidu disabled -> bing leads), purpose routing (maps -> osm leads while google_maps is unverified; find_sources standalone), query hints still lead, lists not padded with the default tail; `_escalate` never an empty success (escalation recorded, search unhealthy, nothing cached); `search-selftest` statuses + `search_run` per engine + disabled skip without network; the real adapters map their outcomes onto the s8.7 vocabulary (bing ok from the fixture, blocked on captcha, naver parse_failed on an empty page, osm blocked on a 502, brave unverified).
 - [ ] **M9.5.7** `SEARCH_RUN` and `SOURCE_SEED` jobs with classification routing, `sources-seed` name-to-site searches. Proof: fake-engine run with one company site, one directory, one expo page creates one company and two probe jobs.
 
 M9.6 User interface:

@@ -71,3 +71,20 @@ budgets:
     google: 90        # when the API is used (free quota)
     default: 200
   per_run: 60
+
+# s8.3 region routing (M9.5.6): the complete engine order per case; keys are
+# ISO-3 (the stored country format - full names - is normalized to ISO-3 by
+# the router). Disabled/unverified/cooling-down engines are skipped.
+routing:
+  default:   [duckduckgo, google, bing, brave]
+  CHN:       [baidu, bing, duckduckgo]
+  RUS:       [yandex, google, duckduckgo]
+  BLR:       [yandex, google, duckduckgo]
+  KAZ:       [yandex, google, duckduckgo]
+  TUR:       [google, yandex, duckduckgo]
+  KOR:       [naver, google, duckduckgo]
+  JPN:       [yahoo_japan, google, duckduckgo]
+  purposes:
+    maps:          [google_maps, osm]
+    find_sources:  [google, duckduckgo, bing]
+    find_domain:   [duckduckgo, google, bing]

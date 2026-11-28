@@ -28,11 +28,18 @@ class EngineQuery:
 
 @dataclass
 class SelftestResult:
-    """Outcome of `EngineAdapter.selftest()`."""
+    """Outcome of `EngineAdapter.selftest()`.
+
+    s8.7 (M9.5.6): `status` is the truthful vocabulary the
+    `search-selftest` command reports - one of ok / blocked /
+    parse_failed / unverified ("" = derive from `ok`).
+    """
 
     engine: str
     ok: bool
     detail: str = ""
+    status: str = ""
+    result_count: int = 0
 
 
 @dataclass

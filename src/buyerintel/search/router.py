@@ -181,6 +181,37 @@ def _google_maps_search(query: str, *, max_results: int) -> list[SearchResult]:
     )
 
 
+# s8.3: the routing block's keys are ISO-3; the stored country format is
+# full English names (M9.0.1 decision) - the router normalizes the
+# incoming country to ISO-3 for the lookup.
+_ROUTING_ISO2_TO_ISO3 = {
+    "CN": "CHN",
+    "RU": "RUS",
+    "BY": "BLR",
+    "KZ": "KAZ",
+    "TR": "TUR",
+    "KR": "KOR",
+    "JP": "JPN",
+}
+
+
+def _routing_key(country: str) -> str:
+    """A country in the stored format (full name), ISO-2 or ISO-3 ->
+    the ISO-3 key the `routing:` block uses."""
+    text = (country or "").strip()
+    if not text:
+        return ""
+    upper = text.upper()
+    if len(upper) == 3:
+        return upper
+    if len(upper) == 2:
+        return _ROUTING_ISO2_TO_ISO3.get(upper, upper)
+    from buyerintel.intake.normalize import country_to_iso2
+
+    iso2 = country_to_iso2(text)
+    return _ROUTING_ISO2_TO_ISO3.get(iso2 or "", iso2 or upper)
+
+
 class SearchRouter:
     """Engine selection, health, cache, fallback, escalation."""
 
@@ -190,6 +221,7 @@ class SearchRouter:
         self.engines: dict[str, dict] = cfg.get("engines") or {}
         self.politeness = cfg.get("politeness") or {}
         self.escalation = cfg.get("escalation") or {}
+        self.routing: dict = cfg.get("routing") or {}
         self.health: dict[str, EngineHealth] = {}
 
     # ---------------------------------------------------------------- health
@@ -205,21 +237,26 @@ class SearchRouter:
         return self._health(engine).available(now)
 
     def _engine_order(self, query, country: str | None) -> list[str]:
-        """Query engines first, then country preferences, then general ones."""
+        """s8.3 (M9.5.6): the `routing:` block decides the order - the
+        purpose list (purposes: maps/find_sources/find_domain), then the
+        country list (ISO-3 key, stored-format accepted), else the default.
+        Each list is the COMPLETE order for its case (the default list is
+        not appended to country/purpose lists). Query engine hints lead
+        whenever present. Disabled, unverified or cooling-down engines are
+        skipped (s8.3)."""
         now = datetime.now(UTC)
+        routing = self.routing or {}
+        purpose_map = routing.get("purposes") or {}
         preferred: list[str] = []
         for e in getattr(query, "engines", []) or []:
             preferred.append(e)
-        if country:
-            country_map = {
-                "RUS": ["yandex"],
-                "TUR": ["yandex"],
-                "CHN": ["baidu"],
-                "KOR": ["naver"],
-                "JPN": ["yahoo_japan"],
-            }
-            preferred.extend(country_map.get(country, []))
-        preferred.extend(["duckduckgo", "google", "searxng", "bing"])
+        purpose = getattr(query, "purpose", None) or getattr(query, "query_type", None)
+        if purpose and purpose in purpose_map:
+            preferred.extend(purpose_map[purpose])
+        elif country:
+            preferred.extend(routing.get(_routing_key(country)) or [])
+        if not preferred:
+            preferred.extend(routing.get("default") or ["duckduckgo", "google", "searxng", "bing"])
         seen: set[str] = set()
         order: list[str] = []
         for engine in preferred:
@@ -289,11 +326,10 @@ class SearchRouter:
             self._cache_put(results, engine, query)
             return results, stats
 
-        # Every engine failed: escalation rungs 5-6 (both off by default).
-        results = self._escalate(query, max_results, stats)
-        if results is not None:
-            self._cache_put(results, "flaresolverr", query)
-            return results, stats
+        # Every engine failed: escalation rung 5 (off by default) is
+        # attempted for the record only - it cannot produce results (no
+        # fixture-built parser, s8.7) and never returns an empty success.
+        self._escalate(query, max_results, stats)
         stats.unhealthy.append(",".join(order))
         return [], stats
 
@@ -330,17 +366,29 @@ class SearchRouter:
         max_results: int,
         stats: RouterStats,
     ) -> list[SearchResult] | None:
-        """Rung 5 (FlareSolverr) then rung 6 (CAPTCHA solver), flags off by default."""
+        """Rung 5 (FlareSolverr), flag off by default (rung 6, the CAPTCHA
+        solver, is config-staged but not implemented).
+
+        s8.7 (M9.5.6): the old branch returned [] after a FlareSolverr
+        fetch ("HTML parsing lands with M4" - it never landed), which
+        cached an EMPTY SUCCESS. Deleted: without a fixture-built HTML
+        parser the fetched page cannot become results, so the attempt is
+        a RECORDED FAILURE (never silently empty). Implementing the
+        parser requires a fixture of a FlareSolverr-fetched page first
+        (R3, same as every other parser).
+        """
         from buyerintel.enrich.challenges import flaresolverr_fetch
 
         fs_cfg = self.escalation.get("flaresolverr") or {}
-        if fs_cfg.get("enabled"):
-            stats.escalations += 1
-            page = flaresolverr_fetch(self._ddg_url(query))
-            if page is not None:
-                # HTML parsing lands with the enrichment engine (M4); for now the
-                # fetch itself proves the challenge passed and is cached as empty.
-                return []
+        if not fs_cfg.get("enabled"):
+            return None
+        stats.escalations += 1
+        page = flaresolverr_fetch(self._ddg_url(query))
+        if page is None:
+            return None
+        # The challenge may have passed, but there is no parser for the
+        # fetched page (R3) - record the attempt as the failure it is
+        # instead of caching an empty success.
         return None
 
     @staticmethod
