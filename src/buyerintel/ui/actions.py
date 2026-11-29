@@ -132,3 +132,79 @@ def set_source_status(source_id: int, status: str) -> bool:
         return True
 
     return _run(run)
+
+
+# ------------------------------------------------------- worker (s10.4)
+
+WORK_ARGS = ["work", "--max-idle", "30"]  # 'Process queue now' (s10.4)
+
+
+def _spawn(args: list[str]):
+    """Start `buyerintel <args>` as a subprocess (seam; tests replace)."""
+    import shutil
+    import subprocess
+    import sys
+
+    exe = shutil.which("buyerintel") or [sys.executable, "-m", "buyerintel"]
+    argv = ([exe] if isinstance(exe, str) else list(exe)) + args
+    return subprocess.Popen(argv, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+
+def _kill_pid(pid: int) -> None:
+    """Terminate one pid cross-platform (seam; tests replace)."""
+    import os
+    import signal
+    import subprocess
+
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True)
+    else:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+
+
+def start_worker() -> int | None:
+    """'Process queue now' (s10.4): start `buyerintel work --max-idle 30`
+    as a subprocess and record its PID in worker_heartbeat. Returns the
+    pid, or None when the spawn failed (the error is shown, not hidden)."""
+    from datetime import UTC, datetime
+
+    from buyerintel.db.models import WorkerHeartbeat
+
+    try:
+        proc = _spawn(WORK_ARGS)
+    except Exception:
+        return None
+    pid = proc.pid
+
+    def run(session) -> int:
+        session.add(
+            WorkerHeartbeat(
+                worker_id=f"ui-{pid}",
+                pid=pid,
+                started_at=datetime.now(UTC),
+                last_beat_at=datetime.now(UTC),
+                current_job=None,
+            )
+        )
+        return pid
+
+    return _run(run)
+
+
+def stop_worker(worker_id: str) -> bool:
+    """'Stop' (s10.4): kill the recorded PID and clear the heartbeat row."""
+
+    def run(session) -> bool:
+        from buyerintel.db.models import WorkerHeartbeat
+
+        row = session.get(WorkerHeartbeat, worker_id)
+        if row is None:
+            return False
+        _kill_pid(row.pid)
+        session.delete(row)
+        return True
+
+    return _run(run)

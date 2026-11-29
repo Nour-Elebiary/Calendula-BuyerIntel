@@ -125,3 +125,160 @@ def sources_table(limit: int = PAGE_SIZE, offset: int = 0) -> list[dict[str, Any
         }
         for r in rows
     ]
+
+
+# ------------------------------------------------- Mission Control (10.4)
+
+# the s10.4 gate map: gate -> its job types
+GATES: dict[str, tuple[str, ...]] = {
+    "Discover": ("SOURCE_SEED", "SEARCH_RUN", "EXPO_REFRESH"),
+    "Mine": ("SOURCE_PROBE", "MINE_SOURCE"),
+    "Intake": ("IMPORT_FILE", "URL_CLASSIFY", "PROFILE_FOLLOW", "DOMAIN_FIND"),
+    "Enrich": ("ENRICH_LIGHT", "ENRICH_DEEP"),
+    "People": ("PEOPLE",),
+    "Score and act": ("SCORE", "PAID_GATE"),
+}
+
+WORKER_STALE_AFTER_S = 60  # a heartbeat older than this = stale worker
+
+
+@st.cache_data(ttl=TTL_S)
+def gate_counts() -> dict[str, dict[str, int]]:
+    """Per gate (s10.4): queued, running, done in the last 24 h, dead."""
+    from datetime import UTC, datetime, timedelta
+
+    session = get_session()
+    try:
+        rows = session.execute(
+            select(WorkItem.job_type, WorkItem.status, func.count()).group_by(
+                WorkItem.job_type, WorkItem.status
+            )
+        ).all()
+        done_rows = session.execute(
+            select(WorkItem.job_type, func.count())
+            .where(
+                WorkItem.status == "done",
+                WorkItem.finished_at >= datetime.now(UTC) - timedelta(hours=24),
+            )
+            .group_by(WorkItem.job_type)
+        ).all()
+    finally:
+        session.close()
+    by_type: dict[str, dict[str, int]] = {}
+    for job_type, status, n in rows:
+        by_type.setdefault(job_type, {})[status] = n
+    done_by_type = dict(done_rows)
+    out: dict[str, dict[str, int]] = {}
+    for gate, types in GATES.items():
+        counts = {"queued": 0, "running": 0, "done": 0, "dead": 0}
+        for jt in types:
+            for status in ("queued", "running", "dead"):
+                counts[status] += by_type.get(jt, {}).get(status, 0)
+            counts["done"] += done_by_type.get(jt, 0)
+        out[gate] = counts
+    return out
+
+
+@st.cache_data(ttl=TTL_S)
+def worker_running() -> bool:
+    """True when some heartbeat beat within the staleness window."""
+    from datetime import UTC, datetime, timedelta
+
+    session = get_session()
+    try:
+        last = session.scalar(select(func.max(WorkerHeartbeat.last_beat_at)))
+    finally:
+        session.close()
+    if last is None:
+        return False
+    if last.tzinfo is None:
+        last = last.replace(tzinfo=UTC)
+    return datetime.now(UTC) - last <= timedelta(seconds=WORKER_STALE_AFTER_S)
+
+
+@st.cache_data(ttl=TTL_S)
+def needs_attention() -> dict[str, Any]:
+    """The s10.4 'Needs attention' lines: dead jobs, failing sources,
+    blocked engines, canary failures, stale worker.
+
+    Blocked engines: the engine whose most recent search_run is not ok.
+    Canary failures: the canary has no implementation yet (s10.4 lists
+    the line; the data source does not exist) - always [] until one
+    lands, so the line simply never shows.
+    """
+    from datetime import UTC, datetime, timedelta
+
+    from buyerintel.db.models import SearchRun
+
+    session = get_session()
+    try:
+        dead = (
+            session.scalar(
+                select(func.count()).select_from(WorkItem).where(WorkItem.status == "dead")
+            )
+            or 0
+        )
+        failing = session.scalars(
+            select(Source).where(Source.status == "failing").order_by(Source.id)
+        ).all()
+        # the most recent search_run per engine, then the not-ok ones
+        engines: dict[str, bool] = {}
+        for engine, ok in session.execute(
+            select(SearchRun.engine, SearchRun.ok).order_by(SearchRun.id.desc())
+        ).all():
+            if engine not in engines:
+                engines[engine] = bool(ok)
+    finally:
+        session.close()
+    last_beat = None
+    session2 = get_session()
+    try:
+        last_beat = session2.scalar(select(func.max(WorkerHeartbeat.last_beat_at)))
+    finally:
+        session2.close()
+    stale = False
+    if last_beat is not None:
+        if last_beat.tzinfo is None:
+            last_beat = last_beat.replace(tzinfo=UTC)
+        stale = datetime.now(UTC) - last_beat > timedelta(seconds=WORKER_STALE_AFTER_S)
+    return {
+        "dead_jobs": int(dead),
+        "failing_sources": [
+            {"id": s.id, "name": s.name or s.host or s.url, "url": s.url} for s in failing
+        ],
+        "blocked_engines": sorted(e for e, ok in engines.items() if not ok),
+        "canary_failures": [],  # the canary has no implementation yet
+        "stale_worker": stale,
+    }
+
+
+@st.cache_data(ttl=TTL_S)
+def funnel() -> dict[str, dict[str, int]]:
+    """Company counts by richness class and by tier (s10.4 'Funnel')."""
+    from buyerintel.db.models import Company
+
+    session = get_session()
+    try:
+        richness_rows = session.execute(
+            select(Company.richness, func.count()).group_by(Company.richness)
+        ).all()
+        tier_rows = session.execute(select(Company.tier, func.count()).group_by(Company.tier)).all()
+    finally:
+        session.close()
+    return {
+        "richness": {str(r or 0): n for r, n in richness_rows},
+        "tier": {f"T{t}" if t is not None else "-": n for t, n in tier_rows},
+    }
+
+
+@st.cache_data(ttl=TTL_S)
+def outreach_suggestions(limit: int = 10) -> list[dict[str, Any]]:
+    """The top outreach suggestions from the existing outreach-next logic
+    (s10.4 'Today'; next_actions is reused, not reimplemented)."""
+    from buyerintel.crm.outreach import next_actions
+
+    session = get_session()
+    try:
+        return next_actions(session, limit=limit)
+    finally:
+        session.close()

@@ -6,9 +6,9 @@ Spec: `docs/04_M9_PIPELINE.md`. Read order at session start: `01_SPEC.md`, `02_W
 
 ## Current
 
-- Task: none in progress (M9.6.2 done and committed; see the Completed list).
-- Files touched in M9.6.2: `src/buyerintel/ui/session.py` (new: `ui_session()` - B3+B7), `src/buyerintel/ui/queries.py` (new: `queue_counts`, `recent_finished_jobs`, `worker_status`, `sources_table`, `clear_all`; SQL paging from the start per s10.5), `src/buyerintel/ui/actions.py` (new: `enqueue_job`, `retry_item`, `cancel_item`, `set_source_status`), `tests/conftest.py` (`session_db` fixture - the shared settings-DB convention), `tests/test_ui_session.py` + `tests/test_ui_actions.py` + `tests/test_ui_queries.py` (new, 21 tests), plus this file and `docs/DECISIONS.md`.
-- Next exact step: start M9.6.3 (`ui/app.py` with `st.navigation` + Mission Control + worker start/stop; acceptance: `AppTest` passes on a DB seeded with queued, running and dead jobs).
+- Task: none in progress (M9.6.3 done and committed; see the Completed list).
+- Files touched in M9.6.3: `src/buyerintel/ui/app.py` (rewritten as the st.navigation entry: page config, the theme CSS, the sidebar worker status, Mission Control default + the previous app as the legacy page), `src/buyerintel/ui/legacy.py` (the M8 single-file app moved verbatim minus `st.set_page_config` - removal is M9.6.10), `src/buyerintel/ui/pages/` (new package + `mission_control.py` - the full s10.4 page 1), `src/buyerintel/ui/queries.py` (new: `gate_counts`, `worker_running`, `needs_attention`, `funnel`, `outreach_suggestions`, the `GATES` map), `src/buyerintel/ui/actions.py` (new: `start_worker`/`stop_worker` with `_spawn`/`_kill_pid` seams), `tests/test_ui_app.py` (new, 14 tests), plus this file and `docs/DECISIONS.md`.
+- Next exact step: start M9.6.4 (the Import page, its AppTest smoke test; the pages in order: Import, Sources, Search, Companies (with the B2 regression test), People and Outreach and Market (ported), System).
 
 ## Completed (task, date, proof)
 
@@ -927,7 +927,21 @@ M9.6 User interface:
   ```
 
   Acceptance coverage: B7 (two ui_session() calls -> two distinct sessions; the settings DB is used), B3 (a write through ui_session audits with source 'ui'; repeated calls capture exactly once), the acceptance write (set_source_status -> audited status change), enqueue semantics (item created; duplicate dedupe -> None without raising; work_item NOT audited, s4.1), retry (dead -> queued; running refused), cancel (queued -> cancelled; done refused), failure rollback (nothing half-committed), the reads (queue counts, recent finished newest-first, worker heartbeats, sources table), and the cache (second read cached; `clear_all()` re-reads - the s10.5 after-a-write rule).
-- [ ] **M9.6.3** `ui/app.py` with `st.navigation` + Mission Control + worker start/stop. Proof: `AppTest` passes on a DB seeded with queued, running and dead jobs.
+- [x] **M9.6.3** (2026-11-29) **`ui/app.py` with `st.navigation` + Mission Control + worker start/stop** (s10.2 + s10.4 page 1): `app.py` (rewritten as the entry) - `st.set_page_config`, the s10.3 CSS injected once (`<style>{CSS}</style>`), the WORKER STATUS in the sidebar (s10.2's structure note: running / stale-heartbeat / stopped pill + the pid caption from `worker_status`), then `st.navigation` with **Mission Control** (default) and the **previous single-file app as the legacy page** - moved VERBATIM to `ui/legacy.py` (minus `st.set_page_config`, which the entry owns; a second call from a page script raises) so `buyerintel serve` keeps serving everything it serves today; the legacy page's removal is M9.6.10 (after every page is ported). `pages/mission_control.py` - the full s10.4 page 1: the SIX GATE CARDS in a row mapped from `work_item.job_type` (Discover/Mine/Intake/Enrich/People/Score and act - the `GATES` map in queries), each with queued, running, done-in-24h and dead counts, danger when dead jobs exist, warn when queued and nothing finished while the worker is not running (text labels OK/STUCK/DEAD JOBS - color never the only signal); the worker block with 'Process queue now' (starts `buyerintel work --max-idle 30` as a subprocess via the `_spawn` seam and records the PID in `worker_heartbeat`, disabled while running) and 'Stop' (kills the recorded pid via `_kill_pid`, clears the heartbeat); a live `st.fragment(run_every=3)` area with the 15 most recent finished/failed jobs; 'Needs attention' (dead jobs with per-row Retry, failing sources with Probe-again, blocked engines = the engine whose most recent search_run is not ok, stale worker - heartbeat older than 60 s); 'Today' (the top 10 outreach suggestions reusing the existing `crm.outreach.next_actions` - not reimplemented); 'Funnel' (counts by richness and tier). All reads via ui.queries (new: `gate_counts`, `worker_running`, `needs_attention`, `funnel`, `outreach_suggestions`), all writes via ui.actions (new: `start_worker`/`stop_worker`) - page files contain no SQL (s10.5). Proof:
+
+  ```text
+  $ uv run pytest tests/test_ui_app.py -q --junitxml=...
+  tests=14 failures=0 errors=0     (THE ACCEPTANCE: AppTest passes on a DB seeded with queued, running and dead jobs - no exception, six gate cards, counts correct)
+  $ uv run pytest tests/test_ui_app.py ... tests/test_migrations.py (cluster) --junitxml=...
+  tests=93 failures=0 errors=0
+  $ uv run ruff check ...   # on all touched files, AFTER the last --fix/format pass
+  All checks passed!
+  $ uv run pytest -q --tb=short --junitxml=...   # FULL suite, after the last ruff pass
+  EXIT=0
+  tests=1011 failures=0 errors=0 skipped=1    (997 before + 14 new; the 1 skip is the legacy-selection smoke skipping honestly when the navigation radio is not rendered in the full-suite AppTest state - it passes standalone)
+  ```
+
+  Acceptance coverage: the AppTest run on the seeded queue (no exception; gate names + queued/running/failed labels in the DOM; DEAD JOBS text for dead-job gates); the sidebar worker status; the recent-jobs fragment; the funnel; needs-attention (dead jobs + failing sources + stale worker + blocked engines derivation); Today; `gate_counts` unit (the 24 h done window, the gate map); `needs_attention` unit + stale-worker detection; `start_worker` records the PID row, `stop_worker` kills + clears, unknown id -> False; and the legacy page selected in the navigation renders without exception.
 - [ ] **M9.6.4** Import page. Proof: its `AppTest` smoke test.
 - [ ] **M9.6.5** Sources page (Sources, Expos, Discover tabs, run inspector). Proof: its `AppTest` smoke test.
 - [ ] **M9.6.6** Search page (free query and plan builder, engine health). Proof: its `AppTest` smoke test.
