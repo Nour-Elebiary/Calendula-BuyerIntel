@@ -27,3 +27,19 @@ def session(session_factory):
     yield s
     s.rollback()
     s.close()
+
+
+@pytest.fixture()
+def session_db(tmp_path, monkeypatch):
+    """A fresh settings-DB for modules that open their own sessions
+    (ui.session/ui.actions/ui.queries - the repo's cli_db convention):
+    BUYERINTEL_DB_URL points at a tmp sqlite, the engine globals are
+    reset, the schema is created."""
+    import buyerintel.db.engine as db_engine
+
+    url = f"sqlite:///{tmp_path / 'session_db.db'}"
+    monkeypatch.setenv("BUYERINTEL_DB_URL", url)
+    monkeypatch.setattr(db_engine, "_engine", None)
+    monkeypatch.setattr(db_engine, "_session_factory", None)
+    init_db(db_engine.get_engine(url))
+    return url

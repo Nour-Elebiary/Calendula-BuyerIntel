@@ -6,9 +6,9 @@ Spec: `docs/04_M9_PIPELINE.md`. Read order at session start: `01_SPEC.md`, `02_W
 
 ## Current
 
-- Task: none in progress (M9.6.1 done and committed; see the Completed list).
-- Files touched in M9.6.1: `src/buyerintel/ui/theme.py` (new: the s10.3 token table, BODY_PAIRS/FILL_PAIRS contrast tables, PILLS/STATUS_LABELS/CHIPS/GATE_BORDERS, typography + spacing + card geometry, ONE CSS string of 95 lines selecting only data-testid ids verified in the installed Streamlit 1.67.0 static bundle), `src/buyerintel/ui/components/` (new package: `gate_card`, `kpi_card`, `status_pill`, `tier_chip`, `empty_state`, `error_box`), `.streamlit/config.toml` (new: the theme keys checked against `streamlit config show`), `tests/test_theme_contrast.py` (new, 12 tests - THE ACCEPTANCE), `tests/test_streamlit_api.py` (new, s10.1 guard), `tests/test_ui_components.py` (new, 6 AppTest smoke tests), plus this file and `docs/DECISIONS.md`.
-- Next exact step: start M9.6.2 (s10.2: `ui/session.py` - fixes B3 and B7 - `ui/queries.py`, `ui/actions.py`; acceptance: a write through `actions` finds an `audit_log` row with source `ui`).
+- Task: none in progress (M9.6.2 done and committed; see the Completed list).
+- Files touched in M9.6.2: `src/buyerintel/ui/session.py` (new: `ui_session()` - B3+B7), `src/buyerintel/ui/queries.py` (new: `queue_counts`, `recent_finished_jobs`, `worker_status`, `sources_table`, `clear_all`; SQL paging from the start per s10.5), `src/buyerintel/ui/actions.py` (new: `enqueue_job`, `retry_item`, `cancel_item`, `set_source_status`), `tests/conftest.py` (`session_db` fixture - the shared settings-DB convention), `tests/test_ui_session.py` + `tests/test_ui_actions.py` + `tests/test_ui_queries.py` (new, 21 tests), plus this file and `docs/DECISIONS.md`.
+- Next exact step: start M9.6.3 (`ui/app.py` with `st.navigation` + Mission Control + worker start/stop; acceptance: `AppTest` passes on a DB seeded with queued, running and dead jobs).
 
 ## Completed (task, date, proof)
 
@@ -912,7 +912,21 @@ M9.6 User interface:
   ```
 
   Acceptance coverage: the WCAG ratio computed with the relative-luminance formula for every table pair (amber_deep verified at 6.32 on bg / 6.80 on surface, as the spec's table claims); the CSS single-string/150-line rule + verified test ids + no hashed emotion classes + no web fonts; the typography stacks; the spacing/card geometry; the config.toml key/value parity; the status pill's six states with text labels; the component AppTest smoke (no exceptions, the metric, the text labels in the DOM, the real button, the error box + copy area).
-- [ ] **M9.6.2** `ui/session.py`, `ui/queries.py`, `ui/actions.py`. Fixes B3, B7. Proof: a write through `actions` leaves an `audit_log` row with source `ui`.
+- [x] **M9.6.2** (2026-11-29) **`ui/session.py` + `ui/queries.py` + `ui/actions.py` - fixes B3 and B7** (s10.2): `session.py` (new) - `ui_session()` returns a NEW session per page run (B7: the old app shared ONE `@st.cache_resource` session across all tabs and threads) with the audit layer installed and `audit_source='ui'` (B3: the old app never called `install_audit`, so UI writes were missing from `audit_log` and the export Changelog); `install_audit` is called on EVERY call because it is verified idempotent (SQLAlchemy deduplicates the same listener + target) - a module-level install-once guard was TRIED and REMOVED: the class-level listener registry does not survive the test fixtures' engine rebuilds, and re-installing is free (found empirically: install in one test, write in the next -> NO audit rows; re-install -> rows). `queries.py` (new) - ALL database reads for the UI, `st.cache_data(ttl=30)`, `clear_all()`; reads open and close their own short-lived session; the foundational set for Mission Control and System (`queue_counts` per job_type/status, `recent_finished_jobs` done/failed/dead/cancelled newest first, `worker_status` from `worker_heartbeat`, `sources_table` paged in SQL - s10.5's >5,000-rows rule from the start); the module grows as pages are ported (M9.6.4+). `actions.py` (new) - ALL button-triggered writes and enqueues; every action is self-contained: own `ui_session()`, one commit, rollback + re-raise on failure, `clear_all()` always (s10.5). Actions: `enqueue_job` (generic button enqueue, dedupe returns None), `retry_item` (failed/dead -> queued; running/done refused), `cancel_item` (queued -> cancelled; the vocabulary already in models.py), `set_source_status` (validated vocabulary). Proof:
+
+  ```text
+  $ uv run pytest tests/test_ui_session.py tests/test_ui_actions.py tests/test_ui_queries.py -q --junitxml=...
+  tests=21 failures=0 errors=0     (THE ACCEPTANCE: a write through `actions.set_source_status` leaves an `audit_log` row with source 'ui' - on a TRACKED table; enqueue-only actions leave NO audit rows by s4.1's design - work_item is audit-excluded)
+  $ uv run pytest tests/test_ui_session.py ... tests/test_worker.py (cluster) --junitxml=...
+  tests=84 failures=0 errors=0
+  $ uv run ruff check ...   # on all touched files, AFTER the last --fix/format pass
+  All checks passed!
+  $ uv run pytest -q --tb=short --junitxml=...   # FULL suite, after the last ruff pass
+  EXIT=0
+  tests=997 failures=0 errors=0 skipped=0    (976 before + 21 new)
+  ```
+
+  Acceptance coverage: B7 (two ui_session() calls -> two distinct sessions; the settings DB is used), B3 (a write through ui_session audits with source 'ui'; repeated calls capture exactly once), the acceptance write (set_source_status -> audited status change), enqueue semantics (item created; duplicate dedupe -> None without raising; work_item NOT audited, s4.1), retry (dead -> queued; running refused), cancel (queued -> cancelled; done refused), failure rollback (nothing half-committed), the reads (queue counts, recent finished newest-first, worker heartbeats, sources table), and the cache (second read cached; `clear_all()` re-reads - the s10.5 after-a-write rule).
 - [ ] **M9.6.3** `ui/app.py` with `st.navigation` + Mission Control + worker start/stop. Proof: `AppTest` passes on a DB seeded with queued, running and dead jobs.
 - [ ] **M9.6.4** Import page. Proof: its `AppTest` smoke test.
 - [ ] **M9.6.5** Sources page (Sources, Expos, Discover tabs, run inspector). Proof: its `AppTest` smoke test.
