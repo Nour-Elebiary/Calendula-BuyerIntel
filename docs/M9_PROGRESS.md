@@ -6,9 +6,9 @@ Spec: `docs/04_M9_PIPELINE.md`. Read order at session start: `01_SPEC.md`, `02_W
 
 ## Current
 
-- Task: none in progress (M9.6.9 done and committed; see the Completed list).
-- Files touched in M9.6.9: `src/buyerintel/ui/pages/system.py` (new - the full s10.4 page 9, 8 tabs), `src/buyerintel/ui/app.py` (the System page added to the Pipeline navigation group), `src/buyerintel/ui/queries.py` (new: `work_items_table`, `work_type_options`, `scheduler_jobs` (list_jobs + the next fire in UTC and Cairo), `audit_log_table`, `audit_table_options`, `log_tail`, `database_info`, the `_last_run_cairo` helper), `src/buyerintel/ui/actions.py` (new: `pause_job`, `resume_job` (LookupError -> False), `backup_now` (the existing `backup_database`, keep 14)), `tests/test_ui_system.py` (new, 11 tests), plus this file and `docs/DECISIONS.md`.
-- Next exact step: start M9.6.10 (the old single-file pages removed - legacy.py gone from the navigation and the codebase or reduced to nothing; `streamlit run src/buyerintel/ui/app.py` (the serve path) still works; verify every page still runs; acceptance: the full suite + the app-entry tests still green).
+- Task: none in progress (M9.6.10 done and committed; M9.6 is COMPLETE - every page task ticked below; see the Completed list).
+- Files touched in M9.6.10: `src/buyerintel/ui/legacy.py` (DELETED - the old single-file app), `src/buyerintel/ui/app.py` (the 'Previous pages' navigation group removed; the docstring updated), `tests/test_ui_app.py` (`test_legacy_page_still_runs_when_selected` - the honest skip - REPLACED by `test_legacy_pages_are_removed` and `test_every_navigation_page_file_exists`), plus this file and `docs/DECISIONS.md`.
+- Next exact step: start M9.7.1 (`buyerintel canary` - the offline recipe-fixture check, the optional online probe of 3 sources - and its System page tab filled; acceptance: the canary run output).
 
 ## Completed (task, date, proof)
 
@@ -1028,7 +1028,19 @@ M9.6 User interface:
   EXIT=0
   tests=1086 failures=0 errors=0 skipped=1    (1075 before + 11 new; the 1 skip is the known M9.6.3 honest skip)
   ```
-- [ ] **M9.6.10** Old single-file pages removed; `streamlit run src/buyerintel/ui/app.py` still works. Proof: app starts, all `AppTest`s pass.
+- [x] **M9.6.10** (2026-11-29) **Old single-file pages removed; the serve path still works** (s10.4, M9.6.10): `src/buyerintel/ui/legacy.py` DELETED (the old M8 single-file app - the only reference anywhere was app.py's navigation path string; nothing imported it), the **'Previous pages' navigation group removed from `ui/app.py`** (the docstring updated to say the port is complete), and in `tests/test_ui_app.py` the `test_legacy_page_still_runs_when_selected` test - the M9.6.3 HONEST SKIP - was REPLACED by two real tests: `test_legacy_pages_are_removed` (legacy.py gone from disk; app.py contains no 'legacy' reference; the app - the `streamlit run` script - starts without exception) and `test_every_navigation_page_file_exists` (all 8 ported page files exist on disk AND are named in app.py - a missing file would otherwise only surface at click time). THE SERVE PATH (`buyerintel serve` -> `streamlit run src/buyerintel/ui/app.py`) is UNCHANGED and is exactly what the app-entry AppTests execute. Proof:
+
+  ```text
+  $ uv run pytest tests/test_ui_app.py -q --junitxml=...
+  tests=15 failures=0 errors=0 skipped=0     (THE ACCEPTANCE: the app starts - the app-entry AppTest runs the streamlit script - and ALL AppTests pass, now with ZERO skips in the whole suite)
+  $ uv run pytest tests/test_ui_app.py ... tests/test_cli.py (cluster) --junitxml=...
+  tests=135 failures=0 errors=0 skipped=0
+  $ uv run ruff check ...   # on all touched files, AFTER the last --fix/format pass
+  All checks passed!
+  $ uv run pytest -q --tb=short --junitxml=...   # FULL suite, after the last ruff pass
+  EXIT=0
+  tests=1087 failures=0 errors=0 skipped=0    (1086 with the 1 known skip before; the skip is GONE - replaced by the removal tests; 1087 = 1086 - 1 skip + 2 new)
+  ```
 
 M9.7 Hardening:
 

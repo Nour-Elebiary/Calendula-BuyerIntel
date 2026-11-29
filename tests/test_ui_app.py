@@ -174,15 +174,40 @@ def test_today_shows_outreach_suggestions(session_db, clear_cache):
     assert "Today" in markdown
 
 
-def test_legacy_page_still_runs_when_selected(session_db, clear_cache):
-    """The previous single-file app is kept working as a page (removed
-    only in M9.6.10) - selecting it in the navigation must not raise."""
+def test_legacy_pages_are_removed(session_db, clear_cache):
+    """M9.6.10: the old single-file pages are gone - legacy.py does not
+    exist, app.py references it nowhere, and the app (the serve path)
+    starts without a legacy navigation group."""
+    from pathlib import Path
+
+    app = Path(__file__).resolve().parent.parent / "src/buyerintel/ui/app.py"
+    legacy = app.parent / "legacy.py"
+    assert not legacy.exists(), "legacy.py still exists"
+    assert "legacy" not in app.read_text(encoding="utf-8").lower()
     at = _run_app()
-    assert len(at.exception) == 0
-    radios = at.sidebar.radio
-    if not radios:
-        pytest.skip("no navigation radio rendered")
-    radios[0].set_value("Dashboard, Companies, Outreach ... (M8 layout)").run()
+    assert len(at.exception) == 0, [str(e.value) for e in at.exception]
+
+
+def test_every_navigation_page_file_exists(session_db, clear_cache):
+    """Every st.Page entry points at a file on disk (a missing file
+    would only surface at click time)."""
+    from pathlib import Path
+
+    app_path = Path(__file__).resolve().parent.parent / "src/buyerintel/ui/app.py"
+    app_src = app_path.read_text(encoding="utf-8")
+    for page in (
+        "mission_control.py",
+        "sources.py",
+        "search.py",
+        "companies.py",
+        "people.py",
+        "outreach.py",
+        "market.py",
+        "system.py",
+    ):
+        assert (app_path.parent / "pages" / page).exists(), page
+        assert page in app_src, page
+    at = _run_app()
     assert len(at.exception) == 0, [str(e.value) for e in at.exception]
 
 

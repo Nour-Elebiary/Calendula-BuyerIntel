@@ -3,11 +3,8 @@ s10.4, task M9.6.3).
 
 Run with `buyerintel serve` (wraps `streamlit run src/buyerintel/ui/
 app.py`, unchanged). The entry owns the page config and injects the
-theme CSS (s10.3), then navigates:
-
-- Mission Control (s10.4 page 1) - the new default page;
-- the previous single-file app as the "Previous pages" entry, unchanged,
-  until every page is ported (removal is M9.6.10).
+theme CSS (s10.3), then navigates the ported pages (M9.6.10 removed
+the old single-file app):
 """
 
 from __future__ import annotations
@@ -92,13 +89,6 @@ nav = st.navigation(
                 str(_HERE / "pages" / "system.py"),
                 title="System",
                 icon="\u2699\ufe0f",
-            ),
-        ],
-        "Previous pages": [
-            st.Page(
-                str(_HERE / "legacy.py"),
-                title="Dashboard, Companies, Outreach ... (M8 layout)",
-                icon="\U0001f5c2\ufe0f",
             ),
         ],
     }
