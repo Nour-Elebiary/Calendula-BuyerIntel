@@ -6,9 +6,9 @@ Spec: `docs/04_M9_PIPELINE.md`. Read order at session start: `01_SPEC.md`, `02_W
 
 ## Current
 
-- Task: none in progress (M9.6.5 done and committed; see the Completed list).
-- Files touched in M9.6.5: `src/buyerintel/ui/pages/sources.py` (new - the full s10.4 page 2), `src/buyerintel/ui/components/run_inspector.py` (new - the run-inspector component + `ERROR_MEANINGS`), `src/buyerintel/ui/app.py` (the Sources page added to the Pipeline navigation group), `src/buyerintel/ui/actions.py` (new: `add_sources`), `src/buyerintel/ui/queries.py` (new: `source_runs`, `expo_tables` with the derived next-check window), `tests/test_ui_sources.py` (new, 12 tests), plus this file and `docs/DECISIONS.md`.
-- Next exact step: start M9.6.6 (the Search page: the query box / plan builder, the plan line with today's budget usage, 'Run' enqueueing SEARCH_RUN, recent runs + the engine health panel with the 'Self-test' button; acceptance: its AppTest smoke test).
+- Task: none in progress (M9.6.6 done and committed; see the Completed list).
+- Files touched in M9.6.6: `src/buyerintel/ui/pages/search.py` (new - the full s10.4 page 3), `src/buyerintel/ui/app.py` (the Search page added to the Pipeline navigation group), `src/buyerintel/ui/queries.py` (new: `ontology_terms`, `recent_search_runs`, `engine_health`, `budget_usage`, `country_options`), `src/buyerintel/ui/actions.py` (new: `enqueue_queries` with per-content dedupe keys, `run_selftest` via the `_spawn` seam), `tests/test_ui_search.py` (new, 10 tests), plus this file and `docs/DECISIONS.md`.
+- Next exact step: start M9.6.7 (the Companies page: the table with the s10.4 page 5 columns and filters, `ui_view` saved views, the detail tabs incl. the pipeline history with 'Re-run'; PLUS the B2 regression test - the 'recent' and 'stale' filters with a seeded outreach event; acceptance: its AppTest smoke test + the B2 test).
 
 ## Completed (task, date, proof)
 
@@ -972,7 +972,21 @@ M9.6 User interface:
   ```
 
   Acceptance coverage: the tabs + registry columns (name/kind/host/country/status/12/40/1 + the Cairo 14:00 for a 12:00 UTC stamp, from the dataframe cells); the empty state; the dialog (attempts table incl. the scenario + error, sample rows, the error class + its plain-English meaning); Probe now / Mine now / Disable from the dialog (SOURCE_PROBE / MINE_SOURCE with the source's entity_id, status 'disabled'); add-sources (one new + one duplicate, audited source 'ui', 'added 1'; invalid lines rejected + reported); the expos tables (upcoming/past, venue, list URL, count, 'due now' next check; Update now -> EXPO_REFRESH for the right expo); the discover form (SOURCE_SEED with the payload); and the ERROR_MEANINGS vocabulary unit.
-- [ ] **M9.6.6** Search page (free query and plan builder, engine health). Proof: its `AppTest` smoke test.
+- [x] **M9.6.6** (2026-11-29) **Search page (Door B) - free query + plan builder + engine health** (s10.4 page 3): `pages/search.py` (new) - LEFT: a mode radio ('Free query' default / 'Plan builder'); free query = a query box + optional country -> one SEARCH_RUN (`query_type='general'`, an empty query is refused with an info line, never enqueued); plan builder = countries multi-select, product terms multi-select (the ontology's English names from `queries.ontology_terms` - the terms ARE the ontology's), purpose select (find_companies/find_sources), languages multi-select (derived from `querygen.COUNTRY_LANG` values + en - not an invented list), engines multi-select whose OPTIONS carry health and status (`name (enabled|disabled - healthy|failing|no runs)` from the yaml + the latest `search_run` verdict); the PLAN is built per chosen country with `search.planner.plan_queries` (the s8.4 logic REUSED: role words x terms, budgets, used_today) - not reimplemented; the PLAN LINE shows `N queries - today's budget: X/Y queries used today (per-run cap Z)` (X/Y from `queries.budget_usage`: today's search_run count vs the s8.4 per-engine daily budgets of the hinted engines, or the enabled ones when none hinted); 'Run' -> `actions.enqueue_queries` (one SEARCH_RUN per plan entry, `query_type`=the plan purpose, `engines`/`country`/`language` from the plan, per-content sha dedupe keys so double-clicks and re-runs of the same plan do not duplicate). RIGHT: 'Recent runs' (engine, query, Cairo time, results or the error, classified counts); 'Engine health' (a row per engine with a status pill: disabled / healthy / failing / no runs - text labels, s10.5) and the 'Self-test' button that spawns `buyerintel search-selftest` via the existing `_spawn` seam (the CLI writes a `search_run` per engine - the network never runs in the page thread, s10.1). All reads via ui.queries (new: `ontology_terms`, `recent_search_runs`, `engine_health`, `budget_usage`, `country_options` - the countries options are the DB's working set, NOT an invented world list), all writes via ui.actions. Proof:
+
+  ```text
+  $ uv run pytest tests/test_ui_search.py -q --junitxml=...
+  tests=10 failures=0 errors=0     (THE ACCEPTANCE: the page's AppTest smoke test - free query -> one SEARCH_RUN; empty refused; the plan line + budget; engine hints -> the payload; the health panel; the self-test spawn)
+  $ uv run pytest tests/test_ui_search.py ... tests/test_search_engines.py tests/test_migrations.py (cluster) --junitxml=...
+  tests=173 failures=0 errors=0
+  $ uv run ruff check ...   # on all touched files, AFTER the last --fix/format pass
+  All checks passed!
+  $ uv run pytest -q --tb=short --junitxml=...   # FULL suite, after the last ruff pass
+  EXIT=0
+  tests=1044 failures=0 errors=0 skipped=1    (1034 before + 10 new; the 1 skip is the known M9.6.3 honest skip)
+  ```
+
+  Acceptance coverage: the smoke (subheader, mode radio defaulting to Free query, Run + Self-test buttons, both panels); the free query (payload query + query_type 'general'); the empty-query refusal; the plan builder (the plan line with the query count + budget usage; Run enqueues SEARCH_RUN with country + query_type find_companies/find_sources; zero terms -> '0 queries' + refused; the engines hint reaches the payload); the engine health (bing healthy from a seeded run, google listed as disabled); the Self-test spawn (the seam receives ['search-selftest']); the recent-runs panel (engines, queries, results, classified counts, the failure error); and the ontology-terms unit (aniseed/anise present, sorted).
 - [ ] **M9.6.7** Companies page (filters, saved views, detail tabs) including the B2 regression test. Proof: its `AppTest` smoke test.
 - [ ] **M9.6.8** People, Outreach and Market pages ported. Proof: their `AppTest` smoke tests.
 - [ ] **M9.6.9** System page (Queue, Scheduler, Engines, Canary, Audit, Backups, Logs, Database). Proof: its `AppTest` smoke test.

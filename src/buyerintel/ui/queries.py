@@ -464,3 +464,160 @@ def expo_tables() -> dict[str, list[dict[str, Any]]]:
         )
         (upcoming if is_upcoming else past).append(_row(expo))
     return {"upcoming": upcoming, "past": past}
+
+
+# -------------------------------------------------- Search page (10.4 p3)
+
+
+@st.cache_data(ttl=TTL_S)
+def ontology_terms() -> list[str]:
+    """The ontology's English product names (the plan builder's product
+    terms multi-select; the terms ARE the ontology's, the planner
+    expands nothing)."""
+    from buyerintel.db.models import ProductName
+
+    session = get_session()
+    try:
+        rows = session.scalars(select(ProductName.name).where(ProductName.language == "en")).all()
+    finally:
+        session.close()
+    return sorted({n for n in rows if n})
+
+
+@st.cache_data(ttl=TTL_S)
+def recent_search_runs(limit: int = 20) -> list[dict[str, Any]]:
+    """The most recent search_run rows, newest first (the Search page's
+    runs panel: engine, query, results, classified counts)."""
+    from buyerintel.db.models import SearchRun
+    from buyerintel.timeutil import to_local
+
+    session = get_session()
+    try:
+        rows = session.scalars(select(SearchRun).order_by(SearchRun.id.desc()).limit(limit)).all()
+    finally:
+        session.close()
+    out = []
+    for r in rows:
+        started = to_local(r.started_at) if r.started_at else None
+        out.append(
+            {
+                "id": r.id,
+                "engine": r.engine,
+                "query": r.query,
+                "ok": bool(r.ok),
+                "result_count": r.result_count,
+                "classified": dict(r.classified or {}),
+                "started_at": r.started_at,
+                "started_at_display": started.strftime("%Y-%m-%d %H:%M") if started else "-",
+                "error": r.error,
+            }
+        )
+    return out
+
+
+@st.cache_data(ttl=TTL_S)
+def engine_health() -> list[dict[str, Any]]:
+    """Per search engine: enabled, best_for, and the latest run's verdict
+    (health and status for the engines multi-select, s10.4 page 3)."""
+    from buyerintel.config import load_yaml
+    from buyerintel.db.models import SearchRun
+
+    engines = (load_yaml("engines.yaml") or {}).get("engines") or {}
+    session = get_session()
+    try:
+        latest: dict[str, bool] = {}
+        for engine, ok in session.execute(
+            select(SearchRun.engine, SearchRun.ok).order_by(SearchRun.id.desc())
+        ).all():
+            if engine not in latest:
+                latest[engine] = bool(ok)
+    finally:
+        session.close()
+    out = []
+    for name in engines:
+        cfg = engines.get(name) or {}
+        ok = latest.get(name)
+        out.append(
+            {
+                "engine": name,
+                "enabled": bool(cfg.get("enabled")),
+                "best_for": cfg.get("best_for") or "",
+                "last_ok": ok,
+            }
+        )
+    return out
+
+
+@st.cache_data(ttl=TTL_S)
+def budget_usage(engines: tuple[str, ...]) -> dict[str, Any]:
+    """Today's budget usage for the Search page's plan line: how many
+    queries ran today for the given engines and what their combined
+    per-engine daily budget is (s8.4 `budgets:`; empty engines = the
+    enabled ones). Also carries per-engine used counts for the planner's
+    used_today."""
+
+    from buyerintel.config import load_yaml
+    from buyerintel.db.models import SearchRun
+    from buyerintel.search.planner import BUDGET_DEFAULTS
+    from buyerintel.timeutil import utcnow
+
+    cfg = load_yaml("engines.yaml") or {}
+    raw = cfg.get("budgets") or {}
+    per_day = dict(BUDGET_DEFAULTS["per_engine_per_day"])
+    per_day.update(raw.get("per_engine_per_day") or {})
+    default_day = raw.get("per_engine_per_day", {}).get(
+        "default", BUDGET_DEFAULTS["default_per_engine_per_day"]
+    )
+    per_run = raw.get("per_run", BUDGET_DEFAULTS["per_run"])
+
+    all_engines = [e.get("engine") for e in engine_health()]
+    enabled = [e["engine"] for e in engine_health() if e["enabled"]]
+    targets = list(engines) if engines else enabled
+
+    midnight = utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
+    session = get_session()
+    try:
+        used_rows: dict[str, int] = {}
+        for engine, n in session.execute(
+            select(SearchRun.engine, func.count())
+            .where(
+                SearchRun.engine.in_(targets or [""]),
+                SearchRun.started_at >= midnight,
+            )
+            .group_by(SearchRun.engine)
+        ).all():
+            used_rows[engine] = n
+    finally:
+        session.close()
+
+    per_engine = {
+        e: {
+            "used": used_rows.get(e, 0),
+            "budget": per_day.get(e, default_day),
+        }
+        for e in targets
+    }
+    return {
+        "used": sum(v["used"] for v in per_engine.values()),
+        "budget": sum(v["budget"] for v in per_engine.values()),
+        "per_run": per_run,
+        "per_engine": per_engine,
+        "all_engines": all_engines,
+    }
+
+
+@st.cache_data(ttl=TTL_S)
+def country_options() -> list[str]:
+    """The working set of country names (the plan builder's countries
+    multi-select): the distinct countries already in the database
+    (companies + sources) - the tool's target markets, not an invented
+    world list."""
+    from buyerintel.db.models import Company
+
+    session = get_session()
+    try:
+        rows = session.scalars(select(Company.country).where(Company.country.isnot(None))).all()
+        rows += session.scalars(select(Source.country).where(Source.country.isnot(None))).all()
+    finally:
+        session.close()
+    return sorted({c.strip() for c in rows if c and c.strip()})

@@ -457,3 +457,56 @@ def add_sources(urls: list[str]) -> dict[str, int]:
         return {"added": added, "existing": existing, "invalid": invalid}
 
     return _run(run)
+
+
+# ------------------------------------------------ search (Door B, s10.4.3)
+
+SELFTEST_ARGS = ["search-selftest"]
+
+
+def run_selftest() -> int | None:
+    """'Self-test' (s10.4 page 3): run `buyerintel search-selftest` as a
+    subprocess (one fixed harmless query per enabled engine, writing a
+    search_run each; NETWORK - never in the page thread). Returns the
+    pid, or None when the spawn failed."""
+    try:
+        return _spawn(SELFTEST_ARGS).pid
+    except Exception:
+        return None
+
+
+def enqueue_queries(plan: list[dict]) -> dict[str, int]:
+    """The Search page's 'Run' (s10.4 page 3): one SEARCH_RUN per plan
+    entry {query, engines?, country?, language?, query_type?}. Each job
+    carries a content dedupe key, so double-clicks (or a re-run of the
+    same plan while jobs are active) do not duplicate. Returns
+    {enqueued, duplicates}."""
+    import hashlib
+
+    def run(session) -> dict[str, int]:
+        enqueued = duplicates = 0
+        for entry in plan:
+            payload = {
+                "query": entry["query"],
+                "query_type": entry.get("query_type") or "general",
+            }
+            for key in ("engines", "country", "language"):
+                if entry.get(key):
+                    payload[key] = entry[key]
+            digest = hashlib.sha256(
+                repr(sorted(payload.items(), key=lambda kv: kv[0])).encode("utf-8")
+            ).hexdigest()[:16]
+            item = enqueue(
+                session,
+                "SEARCH_RUN",
+                payload=payload,
+                priority=60,
+                dedupe_key=f"search:{digest}",
+            )
+            if item is None:
+                duplicates += 1
+            else:
+                enqueued += 1
+        return {"enqueued": enqueued, "duplicates": duplicates}
+
+    return _run(run)

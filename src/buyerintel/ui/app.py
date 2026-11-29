@@ -63,6 +63,11 @@ nav = st.navigation(
                 title="Sources",
                 icon="\U0001f5fa",
             ),
+            st.Page(
+                str(_HERE / "pages" / "search.py"),
+                title="Search",
+                icon="\U0001f50d",
+            ),
         ],
         "Previous pages": [
             st.Page(
