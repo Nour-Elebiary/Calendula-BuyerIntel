@@ -6,9 +6,9 @@ Spec: `docs/04_M9_PIPELINE.md`. Read order at session start: `01_SPEC.md`, `02_W
 
 ## Current
 
-- Task: none in progress (M9.7.2 done and committed; see the Completed list).
-- Files touched in M9.7.2: `config/schedules.yaml` (the `backup` job added - nightly `0 1 * * *` UTC = 03:00 Cairo, task `backup`, enabled), `src/buyerintel/sched/tasks.py` (the `backup` task registered - the one task that ACTS: runs `backup_database` on the scheduler host, own connections, no dirty state), `tests/test_backup_schedule.py` (new, 5 tests), `tests/test_sched_m9.py` (the seed count 9 -> 10 - M9.7.2's legitimate 10th job), plus this file and `docs/DECISIONS.md`.
-- Next exact step: start M9.7.3 (the README rewrite: setup, how to run the UI and the worker on Windows, the three doors, the pipeline diagram from section 3, troubleshooting; acceptance: the README covers the listed sections).
+- Task: none in progress (M9.7.3 done and committed; see the Completed list).
+- Files touched in M9.7.3: `README.md` (REWRITTEN - the M8 single-file-era README replaced: the three doors, the section-3 pipeline diagram verbatim, Setup (uv sync, db-upgrade, seed-products, optional seeds), Run the UI (serve + the page list), Run the worker (work --max-idle / Process queue now / jobs-import + scheduler), the key-commands table, Troubleshooting (dead jobs, failing sources, engine health + selftest, the canary, backups, logs, schema), the docs table and the security rules kept), `tests/test_readme.py` (new, 6 tests - a DOCS-VS-CODE GATE), plus this file and `docs/DECISIONS.md`.
+- Next exact step: start M9.7.4 (coverage: overall at least 80 percent, `intake/`, `pipeline/`, `imports/`, `sources/` at least 90 percent, `cli.py` at least 60 percent; measure with pytest-cov, close the worst gaps or document the honest blockers; acceptance: the coverage run output meeting the thresholds).
 
 ## Completed (task, date, proof)
 
@@ -1070,7 +1070,19 @@ M9.7 Hardening:
   EXIT=0
   tests=1106 failures=0 errors=0 skipped=0    (1101 before + 5 new; test_sched_m9's seed-count pin updated 9 -> 10 - M9.7.2's legitimate 10th job)
   ```
-- [ ] **M9.7.3** README rewrite (setup, UI + worker on Windows, three doors, pipeline diagram, troubleshooting). Proof: README sections present.
+- [x] **M9.7.3** (2026-11-30) **README rewritten** (setup, run the UI and the worker on Windows (PowerShell commands - spec 12.5), the three doors, the pipeline diagram from section 3, troubleshooting): the M8-era README replaced; the section-3 diagram carried VERBATIM (the three doors -> INTAKE `intake_rows()` -> the SHARED JOB QUEUE (`work_item`) -> DOMAIN_FIND/PROFILE_FOLLOW/ENRICH_LIGHT/SCORE/ENRICH_DEEP -> PEOPLE -> READY) with the P1-P9 principles named; Setup (uv sync, `db-upgrade`, `seed-products`, the optional `sources-seed`/`ingest-expo`, the config/ and data/ layout); Run the UI (`buyerintel serve` = `streamlit run src/buyerintel/ui/app.py` + the 9-page list); Run the worker (`buyerintel work --max-idle 30` - the SAME command the UI's spawn seam runs - or Mission Control's 'Process queue now'; `pipeline-status`; the optional `jobs-import` + `scheduler` nightly loop); a key-commands table (all real commands); Troubleshooting (dead jobs -> the Queue tab's Retry/Cancel + `pipeline-status`; failing sources -> the scrape_run report + Re-probe + `canary --online`; engines -> the Self-test/`search-selftest`; recipes -> `canary`; backups; logs; schema -> `db-status`/`db-upgrade`). Proof:
+
+  ```text
+  $ uv run pytest tests/test_readme.py -q --junitxml=...
+  tests=6 failures=0 errors=0     (THE ACCEPTANCE: the README-section tests - the 6 required sections present; EVERY `buyerintel <cmd>` mention is a REAL registered command (checked against typer.main.get_command(app).commands - a docs-vs-code gate, no invented commands); the doors + diagram markers; the worker section's --max-idle matching the spawn seam; Setup's uv sync + db-upgrade; Troubleshooting's real remedies pipeline-status/selftest/canary/backup)
+  $ uv run pytest tests/test_readme.py tests/test_cli.py ... (cluster) --junitxml=...
+  tests=25 failures=0 errors=0
+  $ uv run ruff check ...   # on the touched test file, AFTER the last --fix/format pass
+  All checks passed!
+  $ uv run pytest -q --tb=short --junitxml=...   # FULL suite, after the last ruff pass
+  EXIT=0
+  tests=1112 failures=0 errors=0 skipped=0    (1106 before + 6 new)
+  ```
 - [ ] **M9.7.4** Coverage: overall 80 percent; `intake/`, `pipeline/`, `imports/`, `sources/` 90 percent; `cli.py` 60 percent. Proof: coverage report.
 - [ ] **M9.7.5** `tests/test_e2e_pipeline.py` (12.1). Proof: the test passes in under 90 seconds offline.
 
