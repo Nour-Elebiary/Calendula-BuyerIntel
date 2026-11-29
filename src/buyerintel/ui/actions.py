@@ -18,6 +18,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any, TypeVar
 
+from sqlalchemy import select
+
 from buyerintel.db.models import Source, WorkItem
 from buyerintel.pipeline.queue import enqueue
 from buyerintel.ui.queries import clear_all
@@ -427,5 +429,31 @@ def save_mapping(preview: dict, roles_by_sheet: dict[str, dict[str, str]]) -> bo
             stored["columns"] = columns
             save_memo(session, part.get("signature") or preview["signature"], stored)
         return True
+
+    return _run(run)
+
+
+def add_sources(urls: list[str]) -> dict[str, int]:
+    """'Add sources' (s10.4 page 2): one `upsert_source` per URL. The
+    second call for the same URL fills only empty fields - duplicates are
+    not new rows. Returns {added, existing, invalid} counts."""
+    from buyerintel.sources.registry import upsert_source
+
+    def run(session) -> dict[str, int]:
+        added = existing = invalid = 0
+        for url in urls:
+            url = (url or "").strip()
+            if not url:
+                continue
+            if "://" not in url and "." not in url:
+                invalid += 1
+                continue
+            before = session.scalars(select(Source.id).where(Source.url == url)).first()
+            upsert_source(session, url, discovered_via="manual")
+            if before is None:
+                added += 1
+            else:
+                existing += 1
+        return {"added": added, "existing": existing, "invalid": invalid}
 
     return _run(run)

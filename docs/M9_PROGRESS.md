@@ -6,9 +6,9 @@ Spec: `docs/04_M9_PIPELINE.md`. Read order at session start: `01_SPEC.md`, `02_W
 
 ## Current
 
-- Task: none in progress (M9.6.4 done and committed; see the Completed list).
-- Files touched in M9.6.4: `src/buyerintel/ui/pages/import_data.py` (new - the full s10.4 page 4), `src/buyerintel/ui/app.py` (the Import page added to the Pipeline navigation group), `src/buyerintel/ui/actions.py` (new: `stage_upload`, `start_import`, `save_mapping`, `IMPORT_ROLES`), `src/buyerintel/ui/queries.py` (new: `import_batches`, `matches_existing`), `src/buyerintel/imports/rows.py` (new: `predict_richness`), `src/buyerintel/imports/batch.py` (`run_import_file` now honors payload expo_name/expo_year), `tests/test_ui_import.py` (new, 11 tests), plus this file and `docs/DECISIONS.md`.
-- Next exact step: start M9.6.5 (the Sources page: tabs Sources/Expos/Discover, the run-inspector dialog, 'Add sources', 'Update now', the SOURCE_SEED form; acceptance: its AppTest smoke test).
+- Task: none in progress (M9.6.5 done and committed; see the Completed list).
+- Files touched in M9.6.5: `src/buyerintel/ui/pages/sources.py` (new - the full s10.4 page 2), `src/buyerintel/ui/components/run_inspector.py` (new - the run-inspector component + `ERROR_MEANINGS`), `src/buyerintel/ui/app.py` (the Sources page added to the Pipeline navigation group), `src/buyerintel/ui/actions.py` (new: `add_sources`), `src/buyerintel/ui/queries.py` (new: `source_runs`, `expo_tables` with the derived next-check window), `tests/test_ui_sources.py` (new, 12 tests), plus this file and `docs/DECISIONS.md`.
+- Next exact step: start M9.6.6 (the Search page: the query box / plan builder, the plan line with today's budget usage, 'Run' enqueueing SEARCH_RUN, recent runs + the engine health panel with the 'Self-test' button; acceptance: its AppTest smoke test).
 
 ## Completed (task, date, proof)
 
@@ -957,7 +957,21 @@ M9.6 User interface:
   ```
 
   Acceptance coverage: the empty page (uploader + next action); THE SMOKE (upload -> sheet/label + header row + mapping table + richness + existing-match count in the DOM; `import_batch` status 'parsed' with the ORIGINAL filename; every audit row for it carries source 'ui'); auto-confirm queues IMPORT_FILE on upload with entity_id = the batch id; low confidence waits for the click (nothing queued before, queued after, the review note shown); the second click dedupes; edited roles reach both the batch mapping and the memo (times_used 1, untouched roles survive); the expo inputs prefill from the title rows (ANUGA / 2027); the history result card (counts, richness, jobs by type, deduped top warnings); the error-rows CSV builder (pure function, since AppTest exposes the download button only as a pressed-state bool); the history empty state; and `predict_richness` mirrors the s5.4 precedence.
-- [ ] **M9.6.5** Sources page (Sources, Expos, Discover tabs, run inspector). Proof: its `AppTest` smoke test.
+- [x] **M9.6.5** (2026-11-29) **Sources page (Door A) - Sources / Expos / Discover tabs + the run-inspector dialog** (s10.4 page 2): `pages/sources.py` (new) - **Sources tab**: the registry table (name, kind, host, country, status, last mined in CAIRO time via `timeutil.to_local`, rows last run, total rows, fail count - from `queries.sources_table`); the run-inspector DIALOG opened from an 'Inspect a source' selectbox (index=None placeholder) with the `scrape_run` history from the new `run_inspector` component (the latest run's error class with its PLAIN-ENGLISH meaning, per-run expanders with the attempts as a table (scenario, ok, rows, milliseconds, error) and the sample rows; dialog buttons Probe now / Mine now / Disable-Re-enable / Close - the buttons re-render the dialog with fresh state via `st.rerun`); an 'Add sources' text area (one URL per line -> `actions.add_sources` -> `upsert_source(discovered_via='manual')`, duplicates are no-ops, lines that are not URLs are reported as `could not read N line(s)`, the `source` writes audited with source `ui`); **Expos tab**: upcoming and past tables (dates, venue, country, list URL, last mined, count, next check) with an 'Update now' action enqueueing `EXPO_REFRESH` (dedupe key `expo:<id>`); the next check is DERIVED like the scheduler does (s7.6 via `expo_refresh_enqueue`: next_start within 120 days -> 7 days, later -> 30 days, past -> 90 days; never checked = 'due now'); **Discover tab**: a `st.form` (kind expo|directory|association, country optional, query optional) enqueueing `SOURCE_SEED` with the payload `{kind, country?, query?}` (s7.2's contract - a query makes one targeted search, without it the calendar sweep runs). `components/run_inspector.py` (new - the last of the s10.2 components) - `run_inspector(runs)` render-only + the `ERROR_MEANINGS` map for the s7.7 vocabulary (network, timeout, blocked, needs_js, no_list, parse_empty, unknown). All reads via ui.queries (new: `source_runs`, `expo_tables`), all writes via ui.actions (new: `add_sources`; Probe/Mine/Disable reuse `enqueue_job`/`set_source_status`). Proof:
+
+  ```text
+  $ uv run pytest tests/test_ui_sources.py -q --junitxml=...
+  tests=12 failures=0 errors=0     (THE ACCEPTANCE: the page's AppTest smoke test - tabs + registry columns + dialog history + the three dialog actions + add-sources + expos + discover, no exception)
+  $ uv run pytest tests/test_ui_sources.py ... tests/test_sources_registry.py tests/test_migrations.py (cluster) --junitxml=...
+  tests=136 failures=0 errors=0
+  $ uv run ruff check ...   # on all touched files, AFTER the last --fix/format pass
+  All checks passed!
+  $ uv run pytest -q --tb=short --junitxml=...   # FULL suite, after the last ruff pass
+  EXIT=0
+  tests=1034 failures=0 errors=0 skipped=1    (1022 before + 12 new; the 1 skip is the known M9.6.3 honest skip)
+  ```
+
+  Acceptance coverage: the tabs + registry columns (name/kind/host/country/status/12/40/1 + the Cairo 14:00 for a 12:00 UTC stamp, from the dataframe cells); the empty state; the dialog (attempts table incl. the scenario + error, sample rows, the error class + its plain-English meaning); Probe now / Mine now / Disable from the dialog (SOURCE_PROBE / MINE_SOURCE with the source's entity_id, status 'disabled'); add-sources (one new + one duplicate, audited source 'ui', 'added 1'; invalid lines rejected + reported); the expos tables (upcoming/past, venue, list URL, count, 'due now' next check; Update now -> EXPO_REFRESH for the right expo); the discover form (SOURCE_SEED with the payload); and the ERROR_MEANINGS vocabulary unit.
 - [ ] **M9.6.6** Search page (free query and plan builder, engine health). Proof: its `AppTest` smoke test.
 - [ ] **M9.6.7** Companies page (filters, saved views, detail tabs) including the B2 regression test. Proof: its `AppTest` smoke test.
 - [ ] **M9.6.8** People, Outreach and Market pages ported. Proof: their `AppTest` smoke tests.

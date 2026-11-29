@@ -358,3 +358,109 @@ def matches_existing(canonical_names: tuple[str, ...], domains: tuple[str, ...])
         return bool(name and name in known_names) or bool(domain and domain in known_domains)
 
     return sum(1 for n, d in zip(canonical_names, domains, strict=False) if _hit(n, d))
+
+
+# ------------------------------------------------ Sources page (10.4 p2)
+
+
+@st.cache_data(ttl=TTL_S)
+def source_runs(source_id: int, limit: int = 20) -> list[dict[str, Any]]:
+    """A source's scrape_run history, newest first (the run-inspector
+    dialog, s10.4 page 2)."""
+    from buyerintel.db.models import ScrapeRun
+    from buyerintel.timeutil import to_local
+
+    session = get_session()
+    try:
+        rows = session.scalars(
+            select(ScrapeRun)
+            .where(ScrapeRun.source_id == source_id)
+            .order_by(ScrapeRun.id.desc())
+            .limit(limit)
+        ).all()
+    finally:
+        session.close()
+    out = []
+    for r in rows:
+        started = to_local(r.started_at) if r.started_at else None
+        out.append(
+            {
+                "id": r.id,
+                "url": r.url,
+                "started_at": r.started_at,
+                "started_at_display": started.strftime("%Y-%m-%d %H:%M") if started else "-",
+                "ok": bool(r.ok),
+                "strategy": r.strategy,
+                "rung": r.rung,
+                "pages": r.pages,
+                "rows_found": r.rows_found,
+                "rows_new": r.rows_new,
+                "attempts": list(r.attempts or []),
+                "sample": list(r.sample or []),
+                "error_class": r.error_class,
+                "notes": r.notes,
+            }
+        )
+    return out
+
+
+@st.cache_data(ttl=TTL_S)
+def expo_tables() -> dict[str, list[dict[str, Any]]]:
+    """The upcoming and past expos for the Sources page's Expos tab,
+    with the derived next-check date (s7.6: no next_check column - the
+    window comes from next_start: within 120 days -> 7 days, later ->
+    30 days, past -> 90 days; never checked = due now)."""
+    from datetime import timedelta
+
+    from buyerintel.db.models import Expo
+    from buyerintel.sources.config import load_sources_config
+    from buyerintel.timeutil import as_utc, utcnow
+
+    days = load_sources_config().expo_check_days
+    now = as_utc(utcnow())
+    today = now.date()
+
+    def _next_check(expo) -> str:
+        if expo.next_start is not None:
+            delta = (expo.next_start - today).days
+            window = (
+                days.past
+                if delta < 0
+                else (days.soon if delta <= days.soon_window_days else days.later)
+            )
+        else:
+            window = days.later
+        checked = as_utc(expo.last_checked_at) if expo.last_checked_at else None
+        if checked is None:
+            return "due now"
+        due = checked + timedelta(days=window)
+        return "due now" if due <= now else due.strftime("%Y-%m-%d")
+
+    def _row(expo) -> dict[str, Any]:
+        dates = "-"
+        if expo.next_start is not None:
+            dates = str(expo.next_start) + (f" - {expo.next_end}" if expo.next_end else "")
+        return {
+            "id": expo.id,
+            "name": expo.name,
+            "dates": dates,
+            "venue": expo.venue or "",
+            "country": expo.country or "",
+            "list_url": expo.exhibitor_list_url or "",
+            "last_mined_at": expo.last_mined_at,
+            "count": expo.rows_last,
+            "next_check": _next_check(expo),
+        }
+
+    session = get_session()
+    try:
+        rows = session.scalars(select(Expo).order_by(Expo.id)).all()
+    finally:
+        session.close()
+    upcoming, past = [], []
+    for expo in rows:
+        is_upcoming = expo.status == "upcoming" or (
+            expo.status is None and expo.next_start is not None and expo.next_start >= today
+        )
+        (upcoming if is_upcoming else past).append(_row(expo))
+    return {"upcoming": upcoming, "past": past}

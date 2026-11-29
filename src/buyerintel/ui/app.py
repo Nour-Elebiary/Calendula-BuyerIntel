@@ -58,6 +58,11 @@ nav = st.navigation(
                 title="Import",
                 icon="\U0001f4e5",
             ),
+            st.Page(
+                str(_HERE / "pages" / "sources.py"),
+                title="Sources",
+                icon="\U0001f5fa",
+            ),
         ],
         "Previous pages": [
             st.Page(
