@@ -73,6 +73,21 @@ nav = st.navigation(
                 title="Companies",
                 icon="\U0001f3e2",
             ),
+            st.Page(
+                str(_HERE / "pages" / "people.py"),
+                title="People",
+                icon="\U0001f465",
+            ),
+            st.Page(
+                str(_HERE / "pages" / "outreach.py"),
+                title="Outreach",
+                icon="\U0001f4e3",
+            ),
+            st.Page(
+                str(_HERE / "pages" / "market.py"),
+                title="Market",
+                icon="\U0001f4c8",
+            ),
         ],
         "Previous pages": [
             st.Page(

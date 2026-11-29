@@ -545,3 +545,100 @@ def reenrich(company_id: int | None) -> int | None:
             dedupe_key=f"company:{company_id}",
         )
     )
+
+
+# ------------------------------------------ outreach (s10.4 page 7)
+
+# the outcome DROPDOWN (the spec's page-7 change: outcome is a dropdown,
+# not free text). The legacy caption's own examples + 'other'.
+OUTCOME_OPTIONS = ("sent", "replied", "no_reply", "bounced", "other")
+
+
+def log_outreach(
+    company_id: int | None,
+    *,
+    channel: str,
+    direction: str = "out",
+    outcome: str | None = None,
+    subject: str | None = None,
+    notes: str | None = None,
+) -> int | None:
+    """Log an OutreachEvent from the Outreach page's form (the event's
+    channel/outcome are the dropdowns' values)."""
+    if company_id is None:
+        raise ValueError("log_outreach: company_id is required")
+    from buyerintel.crm.outreach import log_outreach as _log
+
+    def run(session) -> int:
+        event = _log(
+            session,
+            company_id=company_id,
+            channel=channel,
+            direction=direction,
+            outcome=outcome or None,
+            subject=subject or None,
+            notes=notes or None,
+        )
+        session.flush()
+        return event.id
+
+    return _run(run)
+
+
+def log_quote(
+    company_id: int | None,
+    *,
+    price: float,
+    currency: str = "USD",
+    incoterm: str = "FOB",
+    qty: float | None = None,
+) -> int | None:
+    """Log a Quote from the Outreach page's form."""
+    if company_id is None:
+        raise ValueError("log_quote: company_id is required")
+    from buyerintel.crm.quotes import log_quote as _log
+
+    def run(session) -> int:
+        quote = _log(
+            session,
+            company_id=company_id,
+            price=price,
+            currency=currency,
+            incoterm=incoterm,
+            qty=qty or None,
+        )
+        session.flush()
+        return quote.id
+
+    return _run(run)
+
+
+def offer_sample(company_id: int | None) -> int | None:
+    """Log a sample offer with the fixed SAMPLE_TERMS."""
+    if company_id is None:
+        raise ValueError("offer_sample: company_id is required")
+    from buyerintel.crm.samples import offer_sample as _offer
+
+    def run(session) -> int:
+        sample = _offer(session, company_id=company_id)
+        session.flush()
+        return sample.id
+
+    return _run(run)
+
+
+def set_sample_status(sample_id: int | None, status: str) -> bool:
+    """Apply a samples-table st.data_editor status edit. False (no
+    exception) for an unknown sample id or an unknown status."""
+    if sample_id is None:
+        return False
+    from buyerintel.crm.samples import set_status
+
+    def run(session) -> bool:
+        set_status(session, sample_id, status)
+        return True
+
+    try:
+        return _run(run)
+    except (LookupError, ValueError):
+        return False

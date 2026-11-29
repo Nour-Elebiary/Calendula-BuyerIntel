@@ -930,3 +930,357 @@ def tag_options(limit: int = 200) -> list[str]:
     for row in rows:
         tags.update(t for t in (row or []) if t)
     return sorted(tags)[:limit]
+
+
+# -------------------------------------- People / Outreach / Market (p6-p8)
+
+
+@st.cache_data(ttl=TTL_S)
+def people_table(
+    filters: dict | None = None, limit: int = PAGE_SIZE, offset: int = 0
+) -> dict[str, Any]:
+    """The People table (s10.4 page 6): name, company (with its #id - the
+    same reference the Companies page's picker uses), title, seniority,
+    decision-maker flag, and the channels available (the person's
+    contact-point kinds)."""
+    from buyerintel.db.models import Company, ContactPoint, Person
+
+    filters = filters or {}
+    session = get_session()
+    try:
+        where = []
+        if filters.get("seniority"):
+            where.append(Person.seniority == filters["seniority"])
+        if filters.get("decision_maker_only"):
+            where.append(Person.is_decision_maker.is_(True))
+        if filters.get("company_id") is not None:
+            where.append(Person.company_id == filters["company_id"])
+        total = session.scalar(select(func.count()).select_from(Person).where(*where)) or 0
+        people = session.scalars(
+            select(Person).where(*where).order_by(Person.id).limit(limit).offset(offset)
+        ).all()
+        ids = [p_.id for p_ in people]
+        kinds: dict[int, set[str]] = {}
+        companies: dict[int, tuple[str, str]] = {}
+        if ids:
+            for owner_id, kind in session.execute(
+                select(ContactPoint.owner_id, ContactPoint.kind).where(
+                    ContactPoint.owner_type == "person", ContactPoint.owner_id.in_(ids)
+                )
+            ).all():
+                kinds.setdefault(owner_id, set()).add(kind)
+        company_ids = [p_.company_id for p_ in people]
+        if company_ids:
+            for cid, name, display in session.execute(
+                select(Company.id, Company.canonical_name, Company.display_name).where(
+                    Company.id.in_(company_ids)
+                )
+            ).all():
+                companies[cid] = (name, display)
+    finally:
+        session.close()
+    rows = []
+    for p_ in people:
+        name, display = companies.get(p_.company_id, (None, None))
+        label = display or name or "-"
+        rows.append(
+            {
+                "id": p_.id,
+                "name": p_.full_name,
+                "company": label,
+                "company_ref": f"{label} (#{p_.company_id})",
+                "company_id": p_.company_id,
+                "title": p_.title or "-",
+                "seniority": p_.seniority or "-",
+                "decision_maker": bool(p_.is_decision_maker),
+                "channels": ", ".join(sorted(kinds.get(p_.id, set()))) or "-",
+            }
+        )
+    return {"rows": rows, "count": int(total)}
+
+
+@st.cache_data(ttl=TTL_S)
+def seniority_options() -> list[str]:
+    """The distinct person seniorities (the People page's filter)."""
+    from buyerintel.db.models import Person
+
+    session = get_session()
+    try:
+        rows = session.scalars(select(Person.seniority).distinct()).all()
+    finally:
+        session.close()
+    return sorted({s_ for s_ in rows if s_})
+
+
+@st.cache_data(ttl=TTL_S)
+def company_options() -> list[dict[str, Any]]:
+    """The companies for pickers (id + label), sorted by name - the
+    People and Outreach pages' company selectboxes (and the prefill)."""
+    from buyerintel.db.models import Company
+
+    session = get_session()
+    try:
+        rows = session.execute(
+            select(Company.id, Company.canonical_name, Company.display_name)
+        ).all()
+    finally:
+        session.close()
+    out = [{"id": cid, "label": display or name} for cid, name, display in rows]
+    return sorted(out, key=lambda r: r["label"].lower())
+
+
+@st.cache_data(ttl=TTL_S)
+def next_action_rows(
+    tiers: tuple[int, ...] | None = None, limit: int = 100
+) -> list[dict[str, Any]]:
+    """The next-action engine's recommendations (s10.4 page 7's log)."""
+    from buyerintel.crm.outreach import next_actions
+
+    session = get_session()
+    try:
+        return next_actions(session, tiers=list(tiers) if tiers else None, limit=limit)
+    finally:
+        session.close()
+
+
+@st.cache_data(ttl=TTL_S)
+def quotes_table(limit: int = PAGE_SIZE) -> list[dict[str, Any]]:
+    """The quotes (s10.4 page 7)."""
+    from buyerintel.db.models import Company, Quote
+
+    session = get_session()
+    try:
+        q_rows = session.execute(
+            select(Quote, Company.canonical_name, Company.display_name)
+            .join(Company, Company.id == Quote.company_id)
+            .order_by(Quote.id.desc())
+            .limit(limit)
+        ).all()
+    finally:
+        session.close()
+    return [
+        {
+            "id": q.id,
+            "company": display or cname,
+            "date": _cairo_dt(q.date),
+            "price": q.price,
+            "currency": q.currency,
+            "incoterm": q.incoterm,
+            "qty": q.qty,
+            "status": q.status,
+            "products": ", ".join(q.products or []) or "-",
+        }
+        for q, cname, display in q_rows
+    ]
+
+
+@st.cache_data(ttl=TTL_S)
+def samples_table(limit: int = PAGE_SIZE) -> dict[str, Any]:
+    """The samples (s10.4 page 7): rows for the st.data_editor (whose
+    status column is the edit surface, not a typed id) + the row id
+    order the editor's row indexes map to."""
+    from buyerintel.db.models import Company, Sample
+
+    session = get_session()
+    try:
+        s_rows = session.execute(
+            select(Sample, Company.canonical_name, Company.display_name)
+            .join(Company, Company.id == Sample.company_id)
+            .order_by(Sample.id)
+            .limit(limit)
+        ).all()
+    finally:
+        session.close()
+    rows = [
+        {
+            "id": s_.id,
+            "company": display or cname,
+            "date": _cairo_dt(s_.date),
+            "status": s_.status or "offered",
+            "terms": s_.shipping_terms or "-",
+        }
+        for s_, cname, display in s_rows
+    ]
+    return {"rows": rows, "ids": [r["id"] for r in rows]}
+
+
+@st.cache_data(ttl=TTL_S)
+def market_exports(year: str | None) -> list[dict[str, Any]]:
+    """Egypt's exports by partner (the Market page's first table)."""
+    from buyerintel.market import report
+
+    session = get_session()
+    try:
+        flows = report.exports_by_partner(session, year=year or None)
+    finally:
+        session.close()
+    return [
+        {
+            "period": f.period,
+            "hs": f.hs,
+            "partner": f.partner,
+            "value_usd": f.value_usd,
+            "qty": f.qty,
+            "unit_value": f.unit_value,
+        }
+        for f in flows
+    ]
+
+
+@st.cache_data(ttl=TTL_S)
+def market_imports(hs: str | None) -> list[dict[str, Any]]:
+    """Destination imports per HS (EU27 from Egypt)."""
+    from buyerintel.market import report
+
+    session = get_session()
+    try:
+        flows = report.imports_by_year(session, hs=hs or None)
+    finally:
+        session.close()
+    return [
+        {
+            "period": f.period,
+            "hs": f.hs,
+            "partner": f.partner,
+            "value_usd": f.value_usd,
+            "qty": f.qty,
+            "unit_value": f.unit_value,
+        }
+        for f in flows
+    ]
+
+
+@st.cache_data(ttl=TTL_S)
+def market_unit_values(year: str | None) -> list[tuple]:
+    """Unit values (USD/kg) per period/hs/partner."""
+    from buyerintel.market import report
+
+    session = get_session()
+    try:
+        return report.unit_values(session, year=year or None)
+    finally:
+        session.close()
+
+
+@st.cache_data(ttl=TTL_S)
+def market_digest() -> dict[str, Any]:
+    """The market digest metrics (trade rows, HS codes, latest EUR/USD)."""
+    from buyerintel.market import report
+
+    session = get_session()
+    try:
+        return report.market_digest(session)
+    finally:
+        session.close()
+
+
+@st.cache_data(ttl=TTL_S)
+def hs_options() -> list[str]:
+    """The HS codes with product coverage (the imports filter)."""
+    from buyerintel.market import report
+
+    session = get_session()
+    try:
+        return [code for code, _products in report.hs_products(session)]
+    finally:
+        session.close()
+
+
+@st.cache_data(ttl=TTL_S)
+def market_signals() -> list[dict[str, Any]]:
+    """The demand signals (trends, PubMed, FX, GDELT)."""
+    from buyerintel.db.models import MarketSignal
+
+    session = get_session()
+    try:
+        rows = session.scalars(
+            select(MarketSignal).order_by(MarketSignal.source, MarketSignal.subject)
+        ).all()
+    finally:
+        session.close()
+    return [
+        {"source": r.source, "subject": r.subject, "period": r.period, "value": r.value}
+        for r in rows
+    ]
+
+
+@st.cache_data(ttl=TTL_S)
+def shipments_table(
+    company_id: int | None = None, hs_contains: str = "", limit: int = PAGE_SIZE
+) -> list[dict[str, Any]]:
+    """The shipments (the Market page's bottom-left table)."""
+    from buyerintel.db.models import Company, Shipment
+
+    session = get_session()
+    try:
+        query = select(Shipment)
+        if company_id is not None:
+            query = query.where(Shipment.company_id == company_id)
+        if hs_contains:
+            query = query.where(Shipment.hs_code.ilike(f"%{hs_contains}%"))
+        ships = session.scalars(query.order_by(Shipment.date.desc()).limit(limit)).all()
+        names: dict[int, str] = {}
+        cids = [x.company_id for x in ships if x.company_id is not None]
+        if cids:
+            for cid, name, display in session.execute(
+                select(Company.id, Company.canonical_name, Company.display_name).where(
+                    Company.id.in_(cids)
+                )
+            ).all():
+                names[cid] = display or name
+    finally:
+        session.close()
+    return [
+        {
+            "company": names.get(x.company_id, "-"),
+            "date": _cairo_dt(x.date),
+            "hs": x.hs_code,
+            "qty": x.qty,
+            "unit": x.unit,
+            "value_usd": x.value_usd,
+            "origin": x.origin,
+            "dest": x.dest,
+            "shipper": x.shipper,
+            "consignee": x.consignee,
+            "source": x.source,
+        }
+        for x in ships
+    ]
+
+
+@st.cache_data(ttl=TTL_S)
+def forecasts_table(company_id: int | None = None) -> list[dict[str, Any]]:
+    """The per-company order forecasts."""
+    from buyerintel.db.models import Company, Forecast
+
+    session = get_session()
+    try:
+        query = select(Forecast)
+        if company_id is not None:
+            query = query.where(Forecast.company_id == company_id)
+        fc = session.scalars(query.order_by(Forecast.company_id)).all()
+        names: dict[int, str] = {}
+        cids = [x.company_id for x in fc if x.company_id is not None]
+        if cids:
+            for cid, name, display in session.execute(
+                select(Company.id, Company.canonical_name, Company.display_name).where(
+                    Company.id.in_(cids)
+                )
+            ).all():
+                names[cid] = display or name
+    finally:
+        session.close()
+    return [
+        {
+            "company": names.get(x.company_id, "-"),
+            "product": x.product_key,
+            "n_shipments": x.n_shipments,
+            "window": f"{x.window_start} - {x.window_end}",
+            "qty": f"{x.qty_min} - {x.qty_max}",
+            "value": f"${x.value_min_usd} - ${x.value_max_usd}",
+            "unit_value": x.unit_value_usd,
+            "uv_source": x.uv_source,
+            "confidence": x.confidence,
+        }
+        for x in fc
+    ]
