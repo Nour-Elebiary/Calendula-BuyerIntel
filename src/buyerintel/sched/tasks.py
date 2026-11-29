@@ -289,3 +289,21 @@ def source_refresh(session: Session, **params) -> str:
             enqueued += 1
     session.commit()
     return f"enqueued={enqueued}"
+
+
+@register_task("backup")
+def backup(session: Session, **params) -> str:
+    """Nightly (M9.7.2, s10.4 page 9): copy the database with
+    sqlite3.Connection.backup into data/backups/YYYYMMDD-HHMM.db, keep
+    the newest 14.
+
+    The ONE task that acts instead of enqueueing (the M9.4.5 rule is
+    about the pipeline jobs): the backup must happen on the scheduler
+    host - it is a file copy of the local sqlite file, not queue work.
+    Runs outside the session (own connections); no dirty state.
+    """
+    from buyerintel.config import load_settings
+    from buyerintel.db.engine import backup_database
+
+    target = backup_database(load_settings().db_url)
+    return f"backup written: {target}"

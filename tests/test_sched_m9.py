@@ -276,7 +276,7 @@ def test_schedules_yaml_only_enqueues_and_keeps_the_crons(session):
     assert {"pipeline_sweep", "expo_refresh_enqueue", "source_refresh"} <= ids
     assert "enrich_queue" not in ids
     assert "expo_refresh" not in ids
-    assert result["total"] == 9  # the 8 cron jobs + source_refresh
+    assert result["total"] == 10  # the 8 cron jobs + source_refresh + backup (M9.7.2)
     # the deleted tasks are really gone from the registry
     assert "enrich_queue" not in TASKS
     assert "expo_refresh" not in TASKS

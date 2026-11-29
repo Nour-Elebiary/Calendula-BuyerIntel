@@ -43,3 +43,12 @@ jobs:
     cron: "0 2 * * 1"
     task: source_refresh
     enabled: true
+
+  # M9.7.2: the nightly database backup (s10.4 page 9: the scheduler
+  # also runs the backup nightly). 01:00 UTC = 03:00 Cairo - outside
+  # the 05:00-08:00 job cluster. The task runs backup_database on the
+  # scheduler host (sqlite3.Connection.backup, keep the newest 14).
+  - id: backup
+    cron: "0 1 * * *"
+    task: backup
+    enabled: true

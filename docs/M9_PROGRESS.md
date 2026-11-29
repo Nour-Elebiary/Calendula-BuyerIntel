@@ -6,9 +6,9 @@ Spec: `docs/04_M9_PIPELINE.md`. Read order at session start: `01_SPEC.md`, `02_W
 
 ## Current
 
-- Task: none in progress (M9.7.1 done and committed; see the Completed list).
-- Files touched in M9.7.1: `src/buyerintel/sources/canary.py` (new - `run_offline` (every hand recipe vs its fixture), `run_online_probe` (up to 3 active sources via the existing `probe_source`, drops = under half of last_rows), `save_report`/`load_report` (data/canary.json), `run_all`), `src/buyerintel/cli.py` (the `canary` command: `--online` opt-in, `--sites-dir`, exit 1 on failures), `src/buyerintel/ui/queries.py` (new: `canary_results`), `src/buyerintel/ui/actions.py` (new: `run_canary` spawning `canary --offline` via the `_spawn` seam), `src/buyerintel/ui/pages/system.py` (the Canary placeholder tab FILLED: the report's ran_at/checked/passed/failed, per-recipe ok/FAIL pills with the error class + notes, skipped learned files, per-probe results, the 'Run canary' button), `tests/test_canary.py` (new, 11 tests) + `tests/test_ui_system.py` (3 Canary-tab tests), plus this file and `docs/DECISIONS.md`.
-- Next exact step: start M9.7.2 (the nightly backup job in config/schedules.yaml - seed_jobs already upserts schedules.yaml into the job table; the backup task exists as the CLI `backup`; verify the scheduler runs it nightly and the System page's Scheduler tab shows it; acceptance: the job row + a run output).
+- Task: none in progress (M9.7.2 done and committed; see the Completed list).
+- Files touched in M9.7.2: `config/schedules.yaml` (the `backup` job added - nightly `0 1 * * *` UTC = 03:00 Cairo, task `backup`, enabled), `src/buyerintel/sched/tasks.py` (the `backup` task registered - the one task that ACTS: runs `backup_database` on the scheduler host, own connections, no dirty state), `tests/test_backup_schedule.py` (new, 5 tests), `tests/test_sched_m9.py` (the seed count 9 -> 10 - M9.7.2's legitimate 10th job), plus this file and `docs/DECISIONS.md`.
+- Next exact step: start M9.7.3 (the README rewrite: setup, how to run the UI and the worker on Windows, the three doors, the pipeline diagram from section 3, troubleshooting; acceptance: the README covers the listed sections).
 
 ## Completed (task, date, proof)
 
@@ -1057,7 +1057,19 @@ M9.7 Hardening:
   EXIT=0
   tests=1101 failures=0 errors=0 skipped=0    (1087 before + 14 new)
   ```tput.
-- [ ] **M9.7.2** Nightly backup job in `config/schedules.yaml`. Proof: job listed and runs.
+- [x] **M9.7.2** (2026-11-30) **The nightly backup job in `config/schedules.yaml`** (s10.4 page 9: "the scheduler also runs it nightly"): the **`backup` job added** - cron `0 1 * * *` (UTC, nightly; 01:00 UTC = 03:00 Cairo, outside the 05:00-08:00 job cluster), `task: backup`, enabled - and the **`backup` task registered in `sched/tasks.py`** (`@register_task`): it calls the EXISTING `db.engine.backup_database(load_settings().db_url)` (sqlite3.Connection.backup into data/backups/YYYYMMDD-HHMM.db, keep the newest 14 - the M9.0.7 implementation, unchanged) and returns `backup written: <target>`. The runner machinery needs NO change: `seed_jobs` upserts the yaml (total 10 now) and `run_job` dispatches `params['_task']` -> TASKS['backup'], records the JobRun and honors retries/backoff. The System page's Scheduler tab lists the job automatically (cron in UTC + the next run in Cairo time, M9.6.9) once the jobs are seeded. Proof:
+
+  ```text
+  $ uv run pytest tests/test_backup_schedule.py -q --junitxml=...
+  tests=5 failures=0 errors=0     (THE ACCEPTANCE: the yaml has exactly one `backup` job whose cron fires ONCE PER DAY (two consecutive CronTrigger fires 24h apart), task backup, enabled; the task is in TASKS; run_job over a seeded Job writes ONE .db into tmp data/backups and records JobRun ok; a failing backup_database (disk full) is RECORDED (status error, message kept) and never raised; seed_jobs over the real yaml seeds the backup row with params['_task']=='backup')
+  $ uv run pytest tests/test_backup_schedule.py tests/test_sched.py tests/test_sched_m9.py ... (cluster) --junitxml=...
+  tests=67 failures=0 errors=0
+  $ uv run ruff check ...   # on all touched files, AFTER the last --fix/format pass
+  All checks passed!
+  $ uv run pytest -q --tb=short --junitxml=...   # FULL suite, after the last ruff pass
+  EXIT=0
+  tests=1106 failures=0 errors=0 skipped=0    (1101 before + 5 new; test_sched_m9's seed-count pin updated 9 -> 10 - M9.7.2's legitimate 10th job)
+  ```
 - [ ] **M9.7.3** README rewrite (setup, UI + worker on Windows, three doors, pipeline diagram, troubleshooting). Proof: README sections present.
 - [ ] **M9.7.4** Coverage: overall 80 percent; `intake/`, `pipeline/`, `imports/`, `sources/` 90 percent; `cli.py` 60 percent. Proof: coverage report.
 - [ ] **M9.7.5** `tests/test_e2e_pipeline.py` (12.1). Proof: the test passes in under 90 seconds offline.
