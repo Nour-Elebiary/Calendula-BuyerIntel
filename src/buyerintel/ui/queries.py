@@ -17,7 +17,7 @@ from __future__ import annotations
 from typing import Any
 
 import streamlit as st
-from sqlalchemy import func, select
+from sqlalchemy import String, func, select
 
 from buyerintel.db.engine import get_session
 from buyerintel.db.models import Source, WorkerHeartbeat, WorkItem
@@ -621,3 +621,312 @@ def country_options() -> list[str]:
     finally:
         session.close()
     return sorted({c.strip() for c in rows if c and c.strip()})
+
+
+# ---------------------------------------------- Companies page (10.4 p5)
+
+OUTREACH_WINDOW_DAYS = 30  # the 'recent (30d)' / 'stale (>30d)' filter
+
+
+@st.cache_data(ttl=TTL_S)
+def companies_table(
+    filters: dict | None = None, limit: int = PAGE_SIZE, offset: int = 0
+) -> dict[str, Any]:
+    """The filtered Companies table (s10.4 page 5): rows + the matching
+    count.
+
+    Filters: country, tier, tags, richness, needs, has_email, has_phone,
+    has_linkedin, outreach ('never'|'recent'|'stale'), source (the
+    source_record.source string), batch_id (via the batch's
+    'csv:<filename>' source - the s9.5 mechanism). Everything is SQL
+    EXCEPT the outreach window: the max(ts) pairs are compared in
+    PYTHON with the None/naive/aware-safe recency helpers - that is the
+    B2 fix path (a raw datetime comparison crashed on aware events).
+    """
+    from buyerintel.crm.recency import is_recent, is_stale
+    from buyerintel.db.models import Company, ContactPoint, ImportBatch, OutreachEvent, SourceRecord
+    from buyerintel.timeutil import utcnow
+
+    filters = filters or {}
+    session = get_session()
+    try:
+        where = []
+        if filters.get("country"):
+            where.append(Company.country == filters["country"])
+        if filters.get("tier") is not None:
+            where.append(Company.tier == filters["tier"])
+        if filters.get("richness"):
+            where.append(Company.richness == filters["richness"])
+        for tag in filters.get("tags") or []:
+            where.append(Company.tags.cast(String).like(f'%"{tag}"%'))
+        for need in filters.get("needs") or []:
+            where.append(Company.needs.cast(String).like(f'%"{need}"%'))
+        for kind, flag in (
+            ("email", "has_email"),
+            ("phone", "has_phone"),
+            ("linkedin", "has_linkedin"),
+        ):
+            if filters.get(flag):
+                where.append(
+                    Company.id.in_(
+                        select(ContactPoint.owner_id).where(
+                            ContactPoint.owner_type == "company",
+                            ContactPoint.kind == kind,
+                        )
+                    )
+                )
+        if filters.get("source"):
+            where.append(
+                Company.id.in_(
+                    select(SourceRecord.company_id).where(SourceRecord.source == filters["source"])
+                )
+            )
+        if filters.get("batch_id") is not None:
+            batch = session.get(ImportBatch, filters["batch_id"])
+            src = f"csv:{batch.filename}" if batch else "csv:<gone>"
+            where.append(
+                Company.id.in_(select(SourceRecord.company_id).where(SourceRecord.source == src))
+            )
+
+        outreach = filters.get("outreach")
+        if outreach in ("recent", "stale"):
+            pairs = session.execute(
+                select(OutreachEvent.company_id, func.max(OutreachEvent.ts)).group_by(
+                    OutreachEvent.company_id
+                )
+            ).all()
+            now = utcnow()
+            window = OUTREACH_WINDOW_DAYS
+            ok = {
+                cid
+                for cid, ts in pairs
+                if (
+                    is_recent(ts, window, now=now)
+                    if outreach == "recent"
+                    else is_stale(ts, window, now=now)
+                )
+            }
+            where.append(Company.id.in_(ok or [-1]))
+        elif outreach == "never":
+            contacted = {
+                cid for (cid,) in session.execute(select(OutreachEvent.company_id).distinct()).all()
+            }
+            where.append(Company.id.not_in(contacted or [-1]))
+
+        total = session.scalar(select(func.count()).select_from(Company).where(*where)) or 0
+        rows = session.scalars(
+            select(Company)
+            .where(*where)
+            .order_by(Company.score.desc(), Company.id)
+            .limit(limit)
+            .offset(offset)
+        ).all()
+        page_ids = [c.id for c in rows]
+        kinds_by_company: dict[int, set[str]] = {}
+        if page_ids:
+            for owner_id, kind in session.execute(
+                select(ContactPoint.owner_id, ContactPoint.kind).where(
+                    ContactPoint.owner_type == "company",
+                    ContactPoint.owner_id.in_(page_ids),
+                )
+            ).all():
+                kinds_by_company.setdefault(owner_id, set()).add(kind)
+        outreach_by_company: dict[int, Any] = {}
+        if page_ids:
+            for cid, ts in session.execute(
+                select(OutreachEvent.company_id, func.max(OutreachEvent.ts))
+                .where(OutreachEvent.company_id.in_(page_ids))
+                .group_by(OutreachEvent.company_id)
+            ).all():
+                outreach_by_company[cid] = ts
+    finally:
+        session.close()
+
+    out_rows = []
+    for c in rows:
+        kinds = kinds_by_company.get(c.id, set())
+        flags = [k for k in ("email", "phone", "linkedin") if k in kinds]
+        last_ts = outreach_by_company.get(c.id)
+        out_rows.append(
+            {
+                "id": c.id,
+                "name": c.display_name or c.canonical_name,
+                "country": c.country or "-",
+                "tier": c.tier,
+                "score": c.score,
+                "richness": c.richness or "-",
+                "needs": ", ".join(c.needs or []) or "-",
+                "last_enriched": _cairo_dt(c.last_enriched),
+                "last_outreach": _cairo_dt(last_ts),
+                "contacts": " + ".join(flags) if flags else "-",
+                "source": c.first_source or "-",
+            }
+        )
+    return {"rows": out_rows, "count": int(total)}
+
+
+def _cairo_dt(dt) -> str:
+    """A naive-UTC datetime as a Cairo-time string ('-' for None)."""
+    if dt is None:
+        return "-"
+    from buyerintel.timeutil import to_local
+
+    return to_local(dt).strftime("%Y-%m-%d %H:%M")
+
+
+@st.cache_data(ttl=TTL_S)
+def company_detail(company_id: int) -> dict[str, Any] | None:
+    """The s10.4 page 5 detail: overview, contacts, people, evidence and
+    the pipeline (the stage history + the work items, newest first)."""
+    from buyerintel.db.models import (
+        Company,
+        CompanyStage,
+        ContactPoint,
+        OutreachEvent,
+        Person,
+        WorkItem,
+    )
+
+    session = get_session()
+    try:
+        c = session.get(Company, company_id)
+        if c is None:
+            return None
+        contacts = session.scalars(
+            select(ContactPoint)
+            .where(ContactPoint.owner_type == "company", ContactPoint.owner_id == company_id)
+            .order_by(ContactPoint.kind)
+        ).all()
+        people = session.scalars(
+            select(Person).where(Person.company_id == company_id).order_by(Person.id)
+        ).all()
+        events = session.scalars(
+            select(OutreachEvent)
+            .where(OutreachEvent.company_id == company_id)
+            .order_by(OutreachEvent.ts.desc())
+            .limit(50)
+        ).all()
+        stages = session.scalars(
+            select(CompanyStage).where(CompanyStage.company_id == company_id)
+        ).all()
+        items = session.scalars(
+            select(WorkItem)
+            .where(WorkItem.entity_type == "company", WorkItem.entity_id == company_id)
+            .order_by(WorkItem.id.desc())
+            .limit(50)
+        ).all()
+    finally:
+        session.close()
+    return {
+        "overview": {
+            "name": c.display_name or c.canonical_name,
+            "legal_name": c.legal_name or "-",
+            "domain": c.domain or "-",
+            "website": c.website_url or "-",
+            "country": c.country or "-",
+            "city": c.city or "-",
+            "address": c.address or "-",
+            "tier": c.tier,
+            "score": c.score,
+            "richness": c.richness or "-",
+            "needs": list(c.needs or []),
+            "tags": list(c.tags or []),
+            "state": c.state,
+            "state_reason": c.state_reason or "-",
+            "size_band": c.size_band or "-",
+        },
+        "contacts": [
+            {
+                "kind": k.kind,
+                "value": k.value,
+                "verified": k.verified_status,
+                "confidence": k.confidence,
+            }
+            for k in contacts
+        ],
+        "people": [
+            {
+                "name": p.full_name,
+                "title": p.title or "-",
+                "seniority": p.seniority or "-",
+                "decision_maker": bool(p.is_decision_maker),
+            }
+            for p in people
+        ],
+        "evidence": {
+            "first_source": c.first_source or "-",
+            "intake_door": c.intake_door or "-",
+            "state_reason": c.state_reason or "-",
+            "attributes": dict(c.attributes or {}),
+        },
+        "outreach": [
+            {
+                "channel": e.channel,
+                "direction": e.direction or "-",
+                "ts": _cairo_dt(e.ts),
+                "subject": e.subject or "-",
+                "outcome": e.outcome or "-",
+            }
+            for e in events
+        ],
+        "pipeline": {
+            "stages": [
+                {"stage": s_.stage, "status": s_.status, "updated_at": _cairo_dt(s_.updated_at)}
+                for s_ in stages
+            ],
+            "items": [
+                {
+                    "id": w.id,
+                    "job_type": w.job_type,
+                    "status": w.status,
+                    "error": (w.error or "")[:120],
+                    "attempts": w.attempts,
+                }
+                for w in items
+            ],
+        },
+    }
+
+
+@st.cache_data(ttl=TTL_S)
+def saved_views() -> list[dict[str, Any]]:
+    """The saved Companies views (ui_view; s10.4 page 5)."""
+    from buyerintel.db.models import UiView
+
+    session = get_session()
+    try:
+        rows = session.scalars(select(UiView).order_by(UiView.id)).all()
+    finally:
+        session.close()
+    return [{"id": v.id, "name": v.name, "filters": dict(v.filters or {})} for v in rows]
+
+
+@st.cache_data(ttl=TTL_S)
+def source_filter_options(limit: int = 200) -> list[str]:
+    """The distinct source_record.source values (the Companies page's
+    source filter)."""
+    from buyerintel.db.models import SourceRecord
+
+    session = get_session()
+    try:
+        rows = session.scalars(select(SourceRecord.source).distinct().limit(limit)).all()
+    finally:
+        session.close()
+    return sorted(rows)
+
+
+@st.cache_data(ttl=TTL_S)
+def tag_options(limit: int = 200) -> list[str]:
+    """The distinct company tags (the Companies page's tags multi-
+    select)."""
+    from buyerintel.db.models import Company
+
+    session = get_session()
+    try:
+        rows = session.scalars(select(Company.tags)).all()
+    finally:
+        session.close()
+    tags: set[str] = set()
+    for row in rows:
+        tags.update(t for t in (row or []) if t)
+    return sorted(tags)[:limit]

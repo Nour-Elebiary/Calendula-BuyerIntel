@@ -6,9 +6,9 @@ Spec: `docs/04_M9_PIPELINE.md`. Read order at session start: `01_SPEC.md`, `02_W
 
 ## Current
 
-- Task: none in progress (M9.6.6 done and committed; see the Completed list).
-- Files touched in M9.6.6: `src/buyerintel/ui/pages/search.py` (new - the full s10.4 page 3), `src/buyerintel/ui/app.py` (the Search page added to the Pipeline navigation group), `src/buyerintel/ui/queries.py` (new: `ontology_terms`, `recent_search_runs`, `engine_health`, `budget_usage`, `country_options`), `src/buyerintel/ui/actions.py` (new: `enqueue_queries` with per-content dedupe keys, `run_selftest` via the `_spawn` seam), `tests/test_ui_search.py` (new, 10 tests), plus this file and `docs/DECISIONS.md`.
-- Next exact step: start M9.6.7 (the Companies page: the table with the s10.4 page 5 columns and filters, `ui_view` saved views, the detail tabs incl. the pipeline history with 'Re-run'; PLUS the B2 regression test - the 'recent' and 'stale' filters with a seeded outreach event; acceptance: its AppTest smoke test + the B2 test).
+- Task: none in progress (M9.6.7 done and committed; see the Completed list).
+- Files touched in M9.6.7: `src/buyerintel/ui/pages/companies.py` (new - the full s10.4 page 5), `src/buyerintel/ui/app.py` (the Companies page added to the Pipeline navigation group), `src/buyerintel/ui/queries.py` (new: `companies_table` (filtered rows + matching count), `company_detail` (overview/contacts/people/evidence/outreach/pipeline), `saved_views`, `source_filter_options`, `tag_options`, the `_cairo_dt` helper), `src/buyerintel/ui/actions.py` (new: `save_view`, `reenrich` with the intake dedupe key), `tests/test_ui_companies.py` (new, 11 tests - INCL. THE B2 REGRESSION), plus this file and `docs/DECISIONS.md`.
+- Next exact step: start M9.6.8 (People and Outreach and Market ported: `pages/people.py` (s10.4 page 6), `pages/outreach.py` (page 7: dropdowns for outcome/channel, the samples table via st.data_editor, forms openable prefilled), `pages/market.py` (page 8: existing content restyled); acceptance: their AppTest smoke tests).
 
 ## Completed (task, date, proof)
 
@@ -987,7 +987,21 @@ M9.6 User interface:
   ```
 
   Acceptance coverage: the smoke (subheader, mode radio defaulting to Free query, Run + Self-test buttons, both panels); the free query (payload query + query_type 'general'); the empty-query refusal; the plan builder (the plan line with the query count + budget usage; Run enqueues SEARCH_RUN with country + query_type find_companies/find_sources; zero terms -> '0 queries' + refused; the engines hint reaches the payload); the engine health (bing healthy from a seeded run, google listed as disabled); the Self-test spawn (the seam receives ['search-selftest']); the recent-runs panel (engines, queries, results, classified counts, the failure error); and the ontology-terms unit (aniseed/anise present, sorted).
-- [ ] **M9.6.7** Companies page (filters, saved views, detail tabs) including the B2 regression test. Proof: its `AppTest` smoke test.
+- [x] **M9.6.7** (2026-11-29) **Companies page - table + filters + saved views + detail tabs, INCL. THE B2 REGRESSION TEST** (s10.4 page 5): `pages/companies.py` (new) - the TABLE (display name, country, tier, score, richness, needs, last enriched and last outreach in CAIRO time, the contact flags ('email + phone + linkedin' as text flags), source) from `queries.companies_table` (SQL filtered rows + the MATCHING COUNT, paged); the FILTERS in a collapsible `st.expander` (country, tier, tags, richness, needs, has-email/phone/LinkedIn checkboxes, the last-outreach window 'never contacted / recent (30d) / stale (>30d)', the source string, the batch id); SAVED VIEWS (ui_view): a picker applying the stored filters + 'Save view' (the current filters JSON, audited source 'ui'); the DETAIL opened on the same page from an 'Open a company' selectbox (the Sources pattern - AppTest cannot drive dataframe selection) with tabs **Overview, Contacts, People, Evidence, Outreach and Pipeline** - the pipeline tab lists the CompanyStage rows and the company's WorkItems (which gates ran, status, errors) with a **'Re-run' button that enqueues ENRICH_LIGHT** (`actions.reenrich`, the intake dedupe key `company:<id>` - no double queue). THE B2 FIX PATH HONORED: the outreach-window filter compares the max(outreach_event.ts) pairs in PYTHON with the None/naive/aware-safe `is_recent`/`is_stale` helpers (the M9.0.2 fix) - never a raw datetime comparison; everything else is SQL (tags/needs JSON-overlap via cast-to-text LIKE; contact flags and source/batch via EXISTS subqueries; the batch via its `csv:<filename>` source_record.source - the s9.5 mechanism, since source_record has NO batch_id column and intake_rows ignores its batch_id parameter). Proof:
+
+  ```text
+  $ uv run pytest tests/test_ui_companies.py -q --junitxml=...
+  tests=11 failures=0 errors=0     (THE ACCEPTANCE: the AppTest smoke test + the B2 regression - the 'recent (30d)'/'stale' filters with a SEEDED OUTREACH EVENT (aware ts, the exact B2 input) select correctly with no TypeError, at the queries level AND through the page)
+  $ uv run pytest tests/test_ui_companies.py ... tests/test_recency.py tests/test_migrations.py (cluster) --junitxml=...
+  tests=141 failures=0 errors=0
+  $ uv run ruff check ...   # on all touched files, AFTER the last --fix/format pass
+  All checks passed!
+  $ uv run pytest -q --tb=short --junitxml=...   # FULL suite, after the last ruff pass
+  EXIT=0
+  tests=1055 failures=0 errors=0 skipped=1    (1044 before + 11 new; the 1 skip is the known M9.6.3 honest skip)
+  ```
+
+  Acceptance coverage: the smoke (table cells, the count line, the filters expander); THE B2 REGRESSION (recent/stale/never each select exactly the right company; the aware-ts event no longer crashes - queries level AND through the page with '1 companies shown'); the contact/tier/country/richness/needs/tags filters; the source and batch filters; the contacts flags column; the saved-views roundtrip (save -> list with the filters JSON) and applying a view from the page ('2 companies shown' for the Germans view); the detail tabs (Overview fields, Contacts values, People + decision-maker flag, Evidence with first source + intake door); the pipeline history (the dead ENRICH_LIGHT + its error) and 'Re-run' -> one queued ENRICH_LIGHT for the company; and reenrich refusing a company with an active job (None).
 - [ ] **M9.6.8** People, Outreach and Market pages ported. Proof: their `AppTest` smoke tests.
 - [ ] **M9.6.9** System page (Queue, Scheduler, Engines, Canary, Audit, Backups, Logs, Database). Proof: its `AppTest` smoke test.
 - [ ] **M9.6.10** Old single-file pages removed; `streamlit run src/buyerintel/ui/app.py` still works. Proof: app starts, all `AppTest`s pass.

@@ -510,3 +510,38 @@ def enqueue_queries(plan: list[dict]) -> dict[str, int]:
         return {"enqueued": enqueued, "duplicates": duplicates}
 
     return _run(run)
+
+
+# -------------------------------------------------- companies (s10.4.5)
+
+
+def save_view(name: str, filters: dict) -> int | None:
+    """Save a Companies-page view into ui_view (s10.4 page 5; the write
+    is audited with source 'ui')."""
+    from buyerintel.db.models import UiView
+
+    def run(session) -> int:
+        view = UiView(name=name, filters=dict(filters or {}))
+        session.add(view)
+        session.flush()
+        return view.id
+
+    return _run(run)
+
+
+def reenrich(company_id: int | None) -> int | None:
+    """'Re-run' (s10.4 page 5, the Pipeline tab): enqueue ENRICH_LIGHT
+    for the company. Uses the intake dedupe key company:<id>, so a
+    company with an active enrichment is not queued twice."""
+    if company_id is None:
+        raise ValueError("reenrich: company_id is required")
+    return _run(
+        lambda s: enqueue(
+            s,
+            "ENRICH_LIGHT",
+            entity_type="company",
+            entity_id=company_id,
+            priority=60,
+            dedupe_key=f"company:{company_id}",
+        )
+    )
