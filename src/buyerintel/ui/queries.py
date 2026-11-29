@@ -1494,3 +1494,12 @@ def database_info() -> dict[str, Any]:
                 n = None
             tables.append((name, int(n) if n is not None else None))
     return {"revision": revision, "tables": tables}
+
+
+@st.cache_data(ttl=TTL_S)
+def canary_results() -> dict[str, Any] | None:
+    """The last canary report (data/canary.json, written by
+    `buyerintel canary`); None when the canary never ran."""
+    from buyerintel.sources.canary import load_report
+
+    return load_report()

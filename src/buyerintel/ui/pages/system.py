@@ -193,10 +193,67 @@ with tab_e:
 with tab_c:
     st.markdown("**Canary**")
     st.caption(
-        "No canary runs yet - `buyerintel canary` (the offline "
-        "recipe-fixture check and the optional online probe) lands with "
-        "M9.7.1; its failures will be listed here."
+        "The canary re-runs every hand recipe (config/sites/) against its "
+        "saved fixture - offline, must always pass. With --online it also "
+        "re-probes up to 3 active sources and reports rows dropped under "
+        "half of last_rows."
     )
+    try:
+        report = queries.canary_results()
+    except Exception as e:
+        error_box("Could not read the canary report", exception=e)
+        report = None
+    if report is None:
+        st.caption(
+            "No canary run yet - use 'Run canary' below (or "
+            "`buyerintel canary`; the nightly schedule is M9.7.2)."
+        )
+    else:
+        st.caption(
+            f"Last run {report.get('ran_at', '?')} - checked "
+            f"{report.get('checked', 0)}, passed {report.get('passed', 0)}, "
+            f"failed {report.get('failed', 0)}."
+        )
+        for r in report.get("results") or []:
+            if r["ok"]:
+                status_pill(
+                    f"{r['recipe']}: {r['rows']} rows via {r['winner'] or '-'}",
+                    "done",
+                )
+            else:
+                status_pill(f"{r['recipe']}: FAIL", "failing")
+                st.caption(
+                    f"{r['host'] or '-'} - {r['error_class'] or 'error'} - "
+                    + ("; ".join(r["notes"]) or "no notes")
+                )
+        for s_ in report.get("skipped") or []:
+            st.caption(f"skip {s_['recipe']}: {s_['reason']}")
+        for o in report.get("online") or []:
+            if o["ok"] and not o["dropped"]:
+                status_pill(
+                    f"probe {o['name'] or o['url']}: {o['rows_found']} rows "
+                    f"(last {o['last_rows']})",
+                    "done",
+                )
+            else:
+                status_pill(f"probe {o['name'] or o['url']}: FAIL", "failing")
+                st.caption(
+                    f"{o['rows_found']} rows vs last {o['last_rows']} - "
+                    + ("; ".join(o["notes"]) or "no notes")
+                )
+    if st.button(
+        "Run canary",
+        key="sys_canary",
+        help="Runs `buyerintel canary --offline` (every recipe vs its fixture; no network).",
+    ):
+        pid = actions.run_canary()
+        if pid is None:
+            st.error("Could not start the canary process - see the logs.")
+        else:
+            st.success(
+                f"Canary running (pid {pid}) - the failures appear here "
+                "when it has written data/canary.json."
+            )
 
 # ----------------------------------------------------------------- Audit
 

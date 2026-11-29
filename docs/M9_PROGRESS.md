@@ -6,9 +6,9 @@ Spec: `docs/04_M9_PIPELINE.md`. Read order at session start: `01_SPEC.md`, `02_W
 
 ## Current
 
-- Task: none in progress (M9.6.10 done and committed; M9.6 is COMPLETE - every page task ticked below; see the Completed list).
-- Files touched in M9.6.10: `src/buyerintel/ui/legacy.py` (DELETED - the old single-file app), `src/buyerintel/ui/app.py` (the 'Previous pages' navigation group removed; the docstring updated), `tests/test_ui_app.py` (`test_legacy_page_still_runs_when_selected` - the honest skip - REPLACED by `test_legacy_pages_are_removed` and `test_every_navigation_page_file_exists`), plus this file and `docs/DECISIONS.md`.
-- Next exact step: start M9.7.1 (`buyerintel canary` - the offline recipe-fixture check, the optional online probe of 3 sources - and its System page tab filled; acceptance: the canary run output).
+- Task: none in progress (M9.7.1 done and committed; see the Completed list).
+- Files touched in M9.7.1: `src/buyerintel/sources/canary.py` (new - `run_offline` (every hand recipe vs its fixture), `run_online_probe` (up to 3 active sources via the existing `probe_source`, drops = under half of last_rows), `save_report`/`load_report` (data/canary.json), `run_all`), `src/buyerintel/cli.py` (the `canary` command: `--online` opt-in, `--sites-dir`, exit 1 on failures), `src/buyerintel/ui/queries.py` (new: `canary_results`), `src/buyerintel/ui/actions.py` (new: `run_canary` spawning `canary --offline` via the `_spawn` seam), `src/buyerintel/ui/pages/system.py` (the Canary placeholder tab FILLED: the report's ran_at/checked/passed/failed, per-recipe ok/FAIL pills with the error class + notes, skipped learned files, per-probe results, the 'Run canary' button), `tests/test_canary.py` (new, 11 tests) + `tests/test_ui_system.py` (3 Canary-tab tests), plus this file and `docs/DECISIONS.md`.
+- Next exact step: start M9.7.2 (the nightly backup job in config/schedules.yaml - seed_jobs already upserts schedules.yaml into the job table; the backup task exists as the CLI `backup`; verify the scheduler runs it nightly and the System page's Scheduler tab shows it; acceptance: the job row + a run output).
 
 ## Completed (task, date, proof)
 
@@ -1044,7 +1044,19 @@ M9.6 User interface:
 
 M9.7 Hardening:
 
-- [ ] **M9.7.1** `buyerintel canary` (offline recipe check, optional online probe of 3 sources) + System tab. Proof: canary run output.
+- [x] **M9.7.1** (2026-11-29) **`buyerintel canary` - the offline recipe-fixture check, the optional online probe of 3 sources, and the System page's Canary tab FILLED** (s7.7 line 573 + s10.4 page 9): `sources/canary.py` (new) - **`run_offline`**: every hand recipe in `config/sites/*.yaml` (rglob, `_learned/` files SKIPPED with a note - they carry no fixture by design, never a failure) is re-run against its saved fixture: `load_recipe` validates (an ignored/invalid recipe IS a canary failure - recipes must always pass), the fixture path resolves ABSOLUTE as-is else against the REPO ROOT (CONFIG_DIR.parent - CWD-independent), `run_ladder(ctx, min_rows, recipe)` must produce a winner with >= min_rows rows (the s7.5 rule 1 check, the same mechanics `tests/test_recipes.py` proves); the report = {ran_at, checked, passed, failed, results (ok/rows/winner/error_class/notes), skipped, online}. **`run_online_probe`**: up to 3 ACTIVE sources (oldest probe first, nulls-first) re-probed with the EXISTING `probe_source` (s7.3 - it writes the scrape_run and updates last_rows; a crashed probe is a failure entry, not a crash); a drop = ok=False or `rows_found < last_rows/2`. **`save_report`/`load_report`**: data/canary.json (the file read at call time from buyerintel.config.DATA_DIR so tests patch it). `cli.py`: the **`canary` command** (`--online` adds the probe, `--sites-dir` for tests; echoes checked/passed/failed + per-recipe ok/FAIL/skip lines + per-probe lines; writes canary.json; **exit 1 on failures**). The System page's Canary placeholder tab now lists the report (text labels per s10.5: ok pills, `FAIL` pills + the error class and notes, skipped files, probe results, the last ran_at) and has a **'Run canary' button** spawning `buyerintel canary --offline` via the `_spawn` seam (offline only from the UI - no network, s10.1). Proof:
+
+  ```text
+  $ uv run pytest tests/test_canary.py tests/test_ui_system.py -q --junitxml=...
+  tests=25 failures=0 errors=0     (THE ACCEPTANCE: the canary run output - 11 canary tests: offline passes on a good recipe; fails on missing fixture / invalid recipe / no-list ladder; learned files skipped not failed; the json roundtrip; the online probe limits to 3 and reports drops under half of last_rows, probes only active sources; the CLI exit 0 + canary.json written on pass, exit 1 + FAIL lines on failure, --online probes; + 3 System-tab tests: failures listed with FAIL labels, honest 'No canary' when nothing ran, the button spawning ['canary', '--offline'])
+  $ uv run pytest tests/test_canary.py ... tests/test_recipes.py (cluster) --junitxml=...
+  tests=164 failures=0 errors=0
+  $ uv run ruff check ...   # on all touched files, AFTER the last --fix/format pass
+  All checks passed!
+  $ uv run pytest -q --tb=short --junitxml=...   # FULL suite, after the last ruff pass
+  EXIT=0
+  tests=1101 failures=0 errors=0 skipped=0    (1087 before + 14 new)
+  ```tput.
 - [ ] **M9.7.2** Nightly backup job in `config/schedules.yaml`. Proof: job listed and runs.
 - [ ] **M9.7.3** README rewrite (setup, UI + worker on Windows, three doors, pipeline diagram, troubleshooting). Proof: README sections present.
 - [ ] **M9.7.4** Coverage: overall 80 percent; `intake/`, `pipeline/`, `imports/`, `sources/` 90 percent; `cli.py` 60 percent. Proof: coverage report.

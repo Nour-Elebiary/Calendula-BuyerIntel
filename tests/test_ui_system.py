@@ -16,6 +16,7 @@ from pathlib import Path as _Path
 import pytest
 from sqlalchemy import select
 
+import buyerintel.sources.canary as canary
 import buyerintel.ui.queries as queries
 from buyerintel.db.models import AuditLog, Company, Job, JobRun, WorkItem
 
@@ -71,7 +72,7 @@ def _df_texts(at) -> str:
 
 # button order on the page (AppTest buttons expose no label):
 # [0] Retry | [1] Cancel | [2] Pause | [3] Resume | [4] Self-test
-# | [5] Back up now
+# | [5] Run canary | [6] Back up now
 
 
 def _seed():
@@ -127,7 +128,7 @@ def test_smoke(session_db, clear_cache):
     assert len(at.exception) == 0, [str(e.value) for e in at.exception]
     assert "System" in _text(at)
     assert len(at.tabs) == 8  # the 8 spec tabs
-    assert len(at.button) == 6  # Retry..Back up now
+    assert len(at.button) == 7  # Retry..Run canary..Back up now
     text = _text(at) + "\n" + _df_texts(at)
     assert "ENRICH_LIGHT" in text  # the Queue explorer
     assert "pipeline-sweep" in text  # the Scheduler
@@ -299,3 +300,77 @@ def test_database_info_revision_and_counts(session_db, clear_cache):
     tables = {name: n for name, n in info["tables"]}
     assert tables.get("company") == 1
     assert tables.get("work_item") == 2
+
+
+# ------------------------------------------------------------- Canary tab
+
+
+def test_canary_tab_lists_failures(session_db, clear_cache, tmp_path, monkeypatch):
+    """M9.7.1: the Canary tab lists the canary's failures from
+    data/canary.json (ok=False recipes), with text labels."""
+    import buyerintel.config as config
+
+    report = {
+        "ran_at": "2026-11-29 20:00",
+        "checked": 2,
+        "passed": 1,
+        "results": [
+            {
+                "recipe": "example_com",
+                "host": "example.com",
+                "fixture": "f.html",
+                "ok": True,
+                "rows": 5,
+                "winner": "L1",
+                "error_class": None,
+                "notes": [],
+            },
+            {
+                "recipe": "gone_com",
+                "host": "gone.example",
+                "fixture": "nope.html",
+                "ok": False,
+                "rows": 0,
+                "winner": None,
+                "error_class": "no_list",
+                "notes": ["fixture missing: nope.html"],
+            },
+        ],
+        "online": [],
+        "skipped": [],
+    }
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    canary.save_report(report)
+    at = _run_app()
+    assert len(at.exception) == 0, [str(e.value) for e in at.exception]
+    text = _text(at)
+    assert "gone_com" in text  # the failing recipe
+    assert "FAIL" in text  # the text label
+    assert "example_com" in text  # the passing one
+    assert "2026-11-29 20:00" in text  # the last ran_at
+
+
+def test_canary_tab_honest_when_nothing_ran(session_db, clear_cache, tmp_path, monkeypatch):
+    import buyerintel.config as config
+
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    at = _run_app()
+    assert len(at.exception) == 0, [str(e.value) for e in at.exception]
+    assert "No canary" in _text(at)
+
+
+def test_canary_tab_run_button_spawns_offline(session_db, clear_cache, monkeypatch):
+    import buyerintel.ui.actions as actions
+
+    _seed()
+    calls = []
+
+    class _FakeProc:
+        pid = 7777
+
+    monkeypatch.setattr(actions, "_spawn", lambda args: calls.append(args) or _FakeProc())
+    at = _run_app()
+    assert len(at.button) == 7  # +1: 'Run canary'
+    at.button[5].set_value(True).run()  # Run canary
+    assert len(at.exception) == 0, [str(e.value) for e in at.exception]
+    assert calls == [["canary", "--offline"]]

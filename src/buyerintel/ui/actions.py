@@ -689,3 +689,17 @@ def backup_now(backups_dir=None) -> str | None:
     except Exception:
         return None
     return str(target)
+
+
+CANARY_ARGS = ["canary", "--offline"]
+
+
+def run_canary() -> int | None:
+    """The System page's 'Run canary' (s10.4 page 9): run `buyerintel
+    canary --offline` as a subprocess (every recipe vs its fixture - no
+    network; the report lands in data/canary.json for the tab to list).
+    Returns the pid, or None when the spawn failed."""
+    try:
+        return _spawn(CANARY_ARGS).pid
+    except Exception:
+        return None

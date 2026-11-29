@@ -560,6 +560,61 @@ def db_status() -> None:
         typer.echo("pending: 0")
 
 
+@app.command("canary")
+def canary(
+    online: bool = typer.Option(
+        False, "--online", help="Also re-probe up to 3 active sources (network)."
+    ),
+    sites_dir: Path = typer.Option(
+        None, "--sites-dir", help="Recipes directory (default config/sites)."
+    ),
+) -> None:
+    """Re-run every hand recipe against its saved fixture (offline, must
+    always pass) and - with --online - re-probe up to 3 active sources,
+    reporting any whose rows dropped under half of last_rows (04_M9 s7.7,
+    task M9.7.1). Writes data/canary.json for the System page; exits 1 on
+    failures. The nightly schedule runs this offline (M9.7.2); network
+    probing is an explicit opt-in flag.
+    """
+    from buyerintel.config import load_settings
+    from buyerintel.db.engine import get_engine, get_session, init_db
+    from buyerintel.sources import canary
+
+    report = canary.run_offline(sites_dir=sites_dir)
+    if online:
+        init_db(get_engine(load_settings().db_url))
+        session = get_session(load_settings().db_url)
+        try:
+            report["online"] = canary.run_online_probe(session)
+            session.commit()
+        finally:
+            session.close()
+    canary.save_report(report)
+
+    typer.echo(
+        f"canary: checked {report['checked']} passed {report['passed']} failed {report['failed']}"
+    )
+    if online:
+        typer.echo(f"online: probed {len(report['online'])}")
+    for r in report["results"]:
+        mark = "ok  " if r["ok"] else "FAIL"
+        typer.echo(
+            f"  {mark} {r['recipe']} ({r['host']}) rows={r['rows']} "
+            f"winner={r['winner'] or '-'}"
+            + (" notes: " + "; ".join(r["notes"]) if r["notes"] else "")
+        )
+    for s_ in report["skipped"]:
+        typer.echo(f"  skip {s_['recipe']}: {s_['reason']}")
+    for o in report["online"]:
+        mark = "ok  " if o["ok"] and not o["dropped"] else "FAIL"
+        typer.echo(
+            f"  {mark} probe {o['name'] or o['url']} rows={o['rows_found']} "
+            f"(last_rows {o['last_rows']})"
+        )
+    if report["failed"] or any(o["dropped"] or not o["ok"] for o in report["online"]):
+        raise typer.Exit(1)
+
+
 @app.command("backup")
 def backup() -> None:
     """Copy the database into data/backups/YYYYMMDD-HHMM.db, keep the newest 14."""
