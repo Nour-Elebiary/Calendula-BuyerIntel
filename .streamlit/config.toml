@@ -1,0 +1,12 @@
+# Calendula BuyerIntel - Streamlit theme (04_M9 s10.3 + s10.1, M9.6.1).
+# Keys verified against `streamlit config show` (1.67.0); the same tokens
+# as src/buyerintel/ui/theme.py (the contrast test checks both).
+[theme]
+base = "light"
+primaryColor = "#E8870F"
+backgroundColor = "#FBF6EC"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#2B2A26"
+borderColor = "#E7DFCF"
+headingFont = "serif"
+font = "sans serif"

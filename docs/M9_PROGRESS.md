@@ -6,9 +6,9 @@ Spec: `docs/04_M9_PIPELINE.md`. Read order at session start: `01_SPEC.md`, `02_W
 
 ## Current
 
-- Task: none in progress (M9.5.7 done and committed; see the Completed list).
-- Files touched in M9.5.7: `src/buyerintel/search/run_query.py` (new: the shared run-and-route engine - router -> classifier -> routing, one `search_run` row with the s8.5 `classified` counts per run), `src/buyerintel/pipeline/jobs/door_b.py` (new: the `SEARCH_RUN` + `SOURCE_SEED` handlers, registered in `pipeline/jobs/__init__.py`), `src/buyerintel/sources/expo_sites.py` (new: `find_expo_sites` - the s7.2 method-1 name-to-official-site searches with load+token verification), `src/buyerintel/search/router.py` (`RouterStats.used` + `search(engines=, language=)` passthrough), `src/buyerintel/cli.py` (`sources-seed` now runs the official-site searches), `tests/test_search_jobs.py` (new, 14 tests), plus this file and `docs/DECISIONS.md`.
-- Next exact step: start M9.6.1 (s10.3: `ui/theme.py`, `.streamlit/config.toml`, the component functions, `tests/test_theme_contrast.py`; acceptance: the contrast test passes). This was the last M9.5.x task.
+- Task: none in progress (M9.6.1 done and committed; see the Completed list).
+- Files touched in M9.6.1: `src/buyerintel/ui/theme.py` (new: the s10.3 token table, BODY_PAIRS/FILL_PAIRS contrast tables, PILLS/STATUS_LABELS/CHIPS/GATE_BORDERS, typography + spacing + card geometry, ONE CSS string of 95 lines selecting only data-testid ids verified in the installed Streamlit 1.67.0 static bundle), `src/buyerintel/ui/components/` (new package: `gate_card`, `kpi_card`, `status_pill`, `tier_chip`, `empty_state`, `error_box`), `.streamlit/config.toml` (new: the theme keys checked against `streamlit config show`), `tests/test_theme_contrast.py` (new, 12 tests - THE ACCEPTANCE), `tests/test_streamlit_api.py` (new, s10.1 guard), `tests/test_ui_components.py` (new, 6 AppTest smoke tests), plus this file and `docs/DECISIONS.md`.
+- Next exact step: start M9.6.2 (s10.2: `ui/session.py` - fixes B3 and B7 - `ui/queries.py`, `ui/actions.py`; acceptance: a write through `actions` finds an `audit_log` row with source `ui`).
 
 ## Completed (task, date, proof)
 
@@ -893,7 +893,25 @@ M9.5 Door B (search engines):
 
 M9.6 User interface:
 
-- [ ] **M9.6.1** `ui/theme.py`, `.streamlit/config.toml`, components, `tests/test_theme_contrast.py`. Proof: contrast test passes.
+- [x] **M9.6.1** (2026-11-29) **`ui/theme.py` + `.streamlit/config.toml` + components + the contrast test** (s10.3 + s10.1): `theme.py` (new) - the s10.3 token table EXACTLY (bg/surface/ink/muted/calendula/amber_deep/leaf/sage/danger/warn + the warn_text variant + the card border), `BODY_PAIRS` (13 text/background pairs, 4.5:1) and `FILL_PAIRS` (dark text on the calendula/warn fills, 3.0:1), the status-pill table (6 states, each (text, bg) as small text 4.5:1), the tier-chip table, the gate-card border map with its TEXT state labels (OK/STUCK/DEAD JOBS - color is never the only signal), typography stacks (Georgia serif headings, Segoe UI body, NO web fonts), the spacing scale (4/8/12/16/24/32), card geometry (radius 10, border #E7DFCF, no heavy shadows), and ONE CSS string (95 lines, at most 150) selecting only `data-testid` ids the installed Streamlit 1.67.0 actually renders - every id verified against the static bundle (never copied from memory). `components/` (new package): `gate_card` (name, big count, queued/running/failed small counts, coloured left border + text state label), `kpi_card` (native st.metric), `status_pill` (text + colour, 6 states), `tier_chip` (T1/T2/T3 + muted dash), `empty_state` (one sentence + a REAL button), `error_box` (st.error + expander + a 'copy details' text area). `.streamlit/config.toml` (new): the theme keys verified against `uv run streamlit config show` (1.67.0 - base/primaryColor/backgroundColor/secondaryBackgroundColor/textColor/borderColor/headingFont/font). `tests/test_streamlit_api.py` (new, s10.1 rule): every Streamlit name the UI uses exists in the pinned 1.67.0 (the s10.1 list + the components' names). Proof:
+
+  ```text
+  $ uv run pytest tests/test_theme_contrast.py -q --junitxml=...
+  tests=12 failures=0 errors=0     (THE ACCEPTANCE: the contrast test passes - all 13 body pairs >= 4.5:1, the fills >= 3.0:1, every pill/chip pair >= 4.5:1)
+  $ uv run pytest tests/test_theme_contrast.py tests/test_streamlit_api.py tests/test_ui_components.py --junitxml=...
+  tests=21 failures=0 errors=0
+  $ uv run pytest tests/test_search_jobs.py ... (cluster) --junitxml=...
+  tests=148 failures=0 errors=0
+  $ uv run ruff check ...   # on all touched files, AFTER the last --fix/format pass
+  All checks passed!
+  $ uv run pytest -q --tb=short --junitxml=...   # FULL suite, after the last ruff pass
+  EXIT=0
+  tests=976 failures=0 errors=0 skipped=0    (955 before + 21 new)
+  $ uv run streamlit config show   # the new config.toml parses cleanly
+  exit: 0
+  ```
+
+  Acceptance coverage: the WCAG ratio computed with the relative-luminance formula for every table pair (amber_deep verified at 6.32 on bg / 6.80 on surface, as the spec's table claims); the CSS single-string/150-line rule + verified test ids + no hashed emotion classes + no web fonts; the typography stacks; the spacing/card geometry; the config.toml key/value parity; the status pill's six states with text labels; the component AppTest smoke (no exceptions, the metric, the text labels in the DOM, the real button, the error box + copy area).
 - [ ] **M9.6.2** `ui/session.py`, `ui/queries.py`, `ui/actions.py`. Fixes B3, B7. Proof: a write through `actions` leaves an `audit_log` row with source `ui`.
 - [ ] **M9.6.3** `ui/app.py` with `st.navigation` + Mission Control + worker start/stop. Proof: `AppTest` passes on a DB seeded with queued, running and dead jobs.
 - [ ] **M9.6.4** Import page. Proof: its `AppTest` smoke test.
