@@ -14,6 +14,7 @@ foundational set for Mission Control and System (s10.4 pages 1 and 9).
 
 from __future__ import annotations
 
+from datetime import UTC
 from typing import Any
 
 import streamlit as st
@@ -1284,3 +1285,212 @@ def forecasts_table(company_id: int | None = None) -> list[dict[str, Any]]:
         }
         for x in fc
     ]
+
+
+# ------------------------------------------------- System page (10.4 p9)
+
+
+def _last_run_cairo(last_run) -> str:
+    """list_jobs' last_run is an isoformat string (naive UTC); '-' for
+    None/unparseable."""
+    if not last_run:
+        return "-"
+    from datetime import datetime
+
+    from buyerintel.timeutil import to_local
+
+    try:
+        dt = last_run if isinstance(last_run, datetime) else datetime.fromisoformat(str(last_run))
+    except ValueError:
+        return str(last_run)
+    return to_local(dt).strftime("%Y-%m-%d %H:%M")
+
+
+@st.cache_data(ttl=TTL_S)
+def work_items_table(
+    filters: dict | None = None, limit: int = 200, offset: int = 0
+) -> dict[str, Any]:
+    """The filterable work_item explorer (the System page's Queue tab):
+    filters job_type and status, newest first, with the attempts, the
+    error and the Cairo timestamps."""
+    from buyerintel.db.models import WorkItem
+
+    filters = filters or {}
+    session = get_session()
+    try:
+        where = []
+        if filters.get("job_type"):
+            where.append(WorkItem.job_type == filters["job_type"])
+        if filters.get("status"):
+            where.append(WorkItem.status == filters["status"])
+        total = session.scalar(select(func.count()).select_from(WorkItem).where(*where)) or 0
+        items = session.scalars(
+            select(WorkItem).where(*where).order_by(WorkItem.id.desc()).limit(limit).offset(offset)
+        ).all()
+    finally:
+        session.close()
+    rows = [
+        {
+            "id": w.id,
+            "job_type": w.job_type,
+            "entity": f"{w.entity_type}#{w.entity_id}" if w.entity_type else "-",
+            "status": w.status,
+            "attempts": w.attempts,
+            "error": (w.error or "")[:80],
+            "run_after": _cairo_dt(w.run_after),
+        }
+        for w in items
+    ]
+    return {"rows": rows, "count": int(total)}
+
+
+@st.cache_data(ttl=TTL_S)
+def work_type_options() -> list[str]:
+    """The distinct work_item job types (the Queue tab's filter)."""
+    from buyerintel.db.models import WorkItem
+
+    session = get_session()
+    try:
+        rows = session.scalars(select(WorkItem.job_type).distinct()).all()
+    finally:
+        session.close()
+    return sorted(r for r in rows if r)
+
+
+@st.cache_data(ttl=TTL_S)
+def scheduler_jobs() -> list[dict[str, Any]]:
+    """The scheduler jobs (sched.runner.list_jobs) + the NEXT FIRE of
+    each cron in UTC and in Cairo time (s10.4 page 9)."""
+
+    from apscheduler.triggers.cron import CronTrigger
+
+    from buyerintel.db.models import Job
+    from buyerintel.sched.runner import list_jobs
+    from buyerintel.timeutil import to_local, utcnow
+
+    session = get_session()
+    try:
+        jobs = list_jobs(session)
+        crons = dict(session.execute(select(Job.job_id, Job.cron)).all())
+    finally:
+        session.close()
+    now = utcnow()
+    out = []
+    for j in jobs:
+        next_utc = next_cairo = None
+        cron = j.get("cron") or crons.get(j["job_id"])
+        if cron:
+            try:
+                trigger = CronTrigger.from_crontab(cron, timezone=UTC)
+                fire = trigger.get_next_fire_time(None, now)
+                if fire is not None:
+                    next_utc = fire.strftime("%Y-%m-%d %H:%M UTC")
+                    next_cairo = to_local(fire).strftime("%Y-%m-%d %H:%M")
+            except ValueError:
+                next_utc = next_cairo = None
+        out.append(
+            {
+                "job_id": j["job_id"],
+                "cron": cron or "-",
+                "enabled": bool(j["enabled"]),
+                "retries": j.get("retries"),
+                "task": j.get("task") or "-",
+                "last_run": j.get("last_run"),
+                "last_run_cairo": _last_run_cairo(j.get("last_run")),
+                "last_status": j.get("last_status") or "-",
+                "next_run_utc": next_utc,
+                "next_run_cairo": next_cairo,
+            }
+        )
+    return out
+
+
+@st.cache_data(ttl=TTL_S)
+def audit_log_table(
+    filters: dict | None = None, limit: int = 200, offset: int = 0
+) -> dict[str, Any]:
+    """The audit_log, READ-ONLY, with table/source filters (the System
+    page's Audit tab)."""
+    from buyerintel.db.models import AuditLog
+
+    filters = filters or {}
+    session = get_session()
+    try:
+        where = []
+        if filters.get("table_name"):
+            where.append(AuditLog.table_name == filters["table_name"])
+        if filters.get("source"):
+            where.append(AuditLog.source == filters["source"])
+        total = session.scalar(select(func.count()).select_from(AuditLog).where(*where)) or 0
+        rows = session.scalars(
+            select(AuditLog).where(*where).order_by(AuditLog.id.desc()).limit(limit).offset(offset)
+        ).all()
+    finally:
+        session.close()
+    out = [
+        {
+            "id": r.id,
+            "ts": _cairo_dt(r.ts),
+            "table": r.table_name,
+            "row": r.row_id or "-",
+            "field": r.field,
+            "old": r.old_value or "-",
+            "new": r.new_value or "-",
+            "source": r.source or "-",
+        }
+        for r in rows
+    ]
+    return {"rows": out, "count": int(total)}
+
+
+@st.cache_data(ttl=TTL_S)
+def audit_table_options() -> list[str]:
+    """The distinct audited table names (the Audit tab's filter)."""
+    from buyerintel.db.models import AuditLog
+
+    session = get_session()
+    try:
+        rows = session.scalars(select(AuditLog.table_name).distinct()).all()
+    finally:
+        session.close()
+    return sorted(r for r in rows if r)
+
+
+@st.cache_data(ttl=TTL_S)
+def log_tail(lines: int = 200) -> list[str]:
+    """The last N lines of data/logs/buyerintel.log (the System page's
+    Logs tab); an empty list when the file does not exist yet."""
+    from buyerintel.logging_setup import LOG_FILE
+
+    try:
+        content = LOG_FILE.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    return content.splitlines()[-lines:]
+
+
+@st.cache_data(ttl=TTL_S)
+def database_info() -> dict[str, Any]:
+    """The Database tab: the alembic revision and a row count per table
+    (the table names come from the database itself)."""
+    from sqlalchemy import inspect as sa_inspect
+    from sqlalchemy import text
+
+    from buyerintel.config import load_settings
+    from buyerintel.db.engine import current_revision, get_engine
+
+    url = load_settings().db_url
+    engine = get_engine(url)
+    revision = current_revision(url)
+    inspector = sa_inspect(engine)
+    tables = []
+    with engine.connect() as conn:
+        for name in sorted(inspector.get_table_names()):
+            if name == "alembic_version":
+                continue
+            try:
+                n = conn.execute(text(f'SELECT COUNT(*) FROM "{name}"')).scalar()
+            except Exception:
+                n = None
+            tables.append((name, int(n) if n is not None else None))
+    return {"revision": revision, "tables": tables}

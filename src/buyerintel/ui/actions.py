@@ -642,3 +642,50 @@ def set_sample_status(sample_id: int | None, status: str) -> bool:
         return _run(run)
     except (LookupError, ValueError):
         return False
+
+
+# ------------------------------------------------ system (s10.4 page 9)
+
+
+def pause_job(job_id: str) -> bool:
+    """Disable a scheduler job (the System page's Scheduler tab).
+    False (no exception) for an unknown job id."""
+    from buyerintel.sched.runner import pause
+
+    def run(session) -> bool:
+        pause(session, job_id)
+        return True
+
+    try:
+        return _run(run)
+    except LookupError:
+        return False
+
+
+def resume_job(job_id: str) -> bool:
+    """Re-enable a scheduler job. False for an unknown job id."""
+    from buyerintel.sched.runner import resume
+
+    def run(session) -> bool:
+        resume(session, job_id)
+        return True
+
+    try:
+        return _run(run)
+    except LookupError:
+        return False
+
+
+def backup_now(backups_dir=None) -> str | None:
+    """'Back up now' (s10.4 page 9): `sqlite3.Connection.backup` into
+    data/backups/YYYYMMDD-HHMM.db, keep the newest 14 (the scheduler's
+    nightly backup job is M9.7.2). Returns the target path, or None on
+    failure."""
+    from buyerintel.config import load_settings
+    from buyerintel.db.engine import backup_database
+
+    try:
+        target = backup_database(load_settings().db_url, backups_dir=backups_dir, keep=14)
+    except Exception:
+        return None
+    return str(target)

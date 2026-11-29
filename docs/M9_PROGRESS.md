@@ -6,9 +6,9 @@ Spec: `docs/04_M9_PIPELINE.md`. Read order at session start: `01_SPEC.md`, `02_W
 
 ## Current
 
-- Task: none in progress (M9.6.8 done and committed; see the Completed list).
-- Files touched in M9.6.8: `src/buyerintel/ui/pages/people.py` (new - s10.4 page 6), `src/buyerintel/ui/pages/outreach.py` (new - page 7: dropdowns for outcome and channel, the samples status edited via st.data_editor, forms prefilled via the 'company' query parameter), `src/buyerintel/ui/pages/market.py` (new - page 8: the legacy Market Intelligence content restyled + the Shipments-and-Forecast sections folded in), `src/buyerintel/ui/app.py` (People, Outreach, Market added to the Pipeline navigation group), `src/buyerintel/ui/queries.py` (new: `people_table`, `seniority_options`, `company_options`, `next_action_rows`, `quotes_table`, `samples_table`, `market_exports`, `market_imports`, `market_unit_values`, `market_digest`, `hs_options`, `market_signals`, `shipments_table`, `forecasts_table`), `src/buyerintel/ui/actions.py` (new: `log_outreach`, `log_quote`, `offer_sample`, `set_sample_status`, `OUTCOME_OPTIONS`), `tests/test_ui_people.py` + `tests/test_ui_outreach.py` + `tests/test_ui_market.py` (new, 20 tests), plus this file and `docs/DECISIONS.md`.
-- Next exact step: start M9.6.9 (the System page: tabs Queue (filterable work_item explorer with retry and cancel), Scheduler (jobs, cron in UTC and next run in Cairo time, enable/disable), Engines, Canary, Audit, Backups, Logs, Database; acceptance: its AppTest smoke test).
+- Task: none in progress (M9.6.9 done and committed; see the Completed list).
+- Files touched in M9.6.9: `src/buyerintel/ui/pages/system.py` (new - the full s10.4 page 9, 8 tabs), `src/buyerintel/ui/app.py` (the System page added to the Pipeline navigation group), `src/buyerintel/ui/queries.py` (new: `work_items_table`, `work_type_options`, `scheduler_jobs` (list_jobs + the next fire in UTC and Cairo), `audit_log_table`, `audit_table_options`, `log_tail`, `database_info`, the `_last_run_cairo` helper), `src/buyerintel/ui/actions.py` (new: `pause_job`, `resume_job` (LookupError -> False), `backup_now` (the existing `backup_database`, keep 14)), `tests/test_ui_system.py` (new, 11 tests), plus this file and `docs/DECISIONS.md`.
+- Next exact step: start M9.6.10 (the old single-file pages removed - legacy.py gone from the navigation and the codebase or reduced to nothing; `streamlit run src/buyerintel/ui/app.py` (the serve path) still works; verify every page still runs; acceptance: the full suite + the app-entry tests still green).
 
 ## Completed (task, date, proof)
 
@@ -1015,7 +1015,19 @@ M9.6 User interface:
   EXIT=0
   tests=1075 failures=0 errors=0 skipped=1    (1055 before + 20 new; the 1 skip is the known M9.6.3 honest skip)
   ```
-- [ ] **M9.6.9** System page (Queue, Scheduler, Engines, Canary, Audit, Backups, Logs, Database). Proof: its `AppTest` smoke test.
+- [x] **M9.6.9** (2026-11-29) **System page - the 8 spec tabs** (s10.4 page 9): `pages/system.py` (new) - **Queue**: status + job-type filter selects -> `queries.work_items_table` (newest first, attempts/error/Cairo run_after, the matching count) and a `st.dataframe` explorer with `on_select='rerun'` single-row selection + **Retry** and **Cancel** buttons acting on the selected row (one-click per s10.4; AppTest cannot drive dataframe row selection - DECISIONS M9.6.5 - and the actions' DB contracts were already unit-tested in M9.6.2); **Scheduler**: the jobs from `queries.scheduler_jobs` (`sched.runner.list_jobs` + the NEXT FIRE of each cron computed with `CronTrigger.from_crontab(cron, timezone=UTC).get_next_fire_time` shown in UTC and CAIRO time), the job picker + **Pause**/`pause` / **Resume**/`resume` buttons (the existing runner functions through audited `_run`; an unknown job id -> False, not an exception); **Engines**: the per-engine health pills (enabled + the latest search_run verdict) + the **Self-test** button spawning `buyerintel search-selftest` via the `_spawn` seam (network never in the page thread); **Canary**: an honest PLACEHOLDER - the canary command and its data land in M9.7.1 (nothing to run or list today; the tab names it and says so); **Audit**: READ-ONLY (no mutators exist in queries/actions - asserted) with table + source filters, newest first; **Backups**: the **'Back up now'** button -> `actions.backup_now` -> the EXISTING `db.engine.backup_database` (sqlite3.Connection.backup, data/backups/YYYYMMDD-HHMM.db, keep the newest 14 - the nightly scheduler job is M9.7.2); **Logs**: the last 200 lines of `logging_setup.LOG_FILE` in an st.code block; **Database**: the revision from `db.engine.current_revision` (alembic_version) + a row count per table (table names from the database itself). Proof:
+
+  ```text
+  $ uv run pytest tests/test_ui_system.py -q --junitxml=...
+  tests=11 failures=0 errors=0     (THE ACCEPTANCE: the AppTest smoke test - 8 tabs, 6 buttons, every tab's content; the queue filters; the scheduler's next-run computation; pause/resume through the page AND the DB; the self-test spawn; the audit filters + read-only; the backup action keeping the newest 14; the log tail's last-200 window; the database revision + counts)
+  $ uv run pytest tests/test_ui_system.py ... tests/test_sched.py tests/test_sched_m9.py (cluster) --junitxml=...
+  tests=154 failures=0 errors=0
+  $ uv run ruff check ...   # on all touched files, AFTER the last --fix/format pass
+  All checks passed!
+  $ uv run pytest -q --tb=short --junitxml=...   # FULL suite, after the last ruff pass
+  EXIT=0
+  tests=1086 failures=0 errors=0 skipped=1    (1075 before + 11 new; the 1 skip is the known M9.6.3 honest skip)
+  ```
 - [ ] **M9.6.10** Old single-file pages removed; `streamlit run src/buyerintel/ui/app.py` still works. Proof: app starts, all `AppTest`s pass.
 
 M9.7 Hardening:

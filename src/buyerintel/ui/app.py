@@ -88,6 +88,11 @@ nav = st.navigation(
                 title="Market",
                 icon="\U0001f4c8",
             ),
+            st.Page(
+                str(_HERE / "pages" / "system.py"),
+                title="System",
+                icon="\u2699\ufe0f",
+            ),
         ],
         "Previous pages": [
             st.Page(
