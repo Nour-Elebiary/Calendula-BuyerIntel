@@ -282,3 +282,79 @@ def outreach_suggestions(limit: int = 10) -> list[dict[str, Any]]:
         return next_actions(session, limit=limit)
     finally:
         session.close()
+
+
+# ------------------------------------------------- Import page (10.4 p4)
+
+
+@st.cache_data(ttl=TTL_S)
+def import_batches(limit: int = PAGE_SIZE, offset: int = 0) -> list[dict[str, Any]]:
+    """The import_batch history, newest first (the Import page's result
+    cards, s9.5); the per-part warnings come from the stored mapping."""
+    from buyerintel.db.models import ImportBatch
+
+    session = get_session()
+    try:
+        rows = session.scalars(
+            select(ImportBatch).order_by(ImportBatch.id.desc()).limit(limit).offset(offset)
+        ).all()
+    finally:
+        session.close()
+    out = []
+    for r in rows:
+        parts = (r.mapping or {}).get("parts", [])
+        warnings = [w for p in parts for w in (p.get("mapping", {}) or {}).get("warnings", [])]
+        out.append(
+            {
+                "id": r.id,
+                "filename": r.filename,
+                "label": r.label,
+                "status": r.status,
+                "row_count": r.row_count,
+                "rows_new": r.rows_new,
+                "rows_merged": r.rows_merged,
+                "rows_skipped": r.rows_skipped,
+                "rows_error": r.rows_error,
+                "richness_counts": dict(r.richness_counts or {}),
+                "warnings": warnings,
+                "started_at": r.started_at,
+                "finished_at": r.finished_at,
+                "error_rows": list(r.error_rows or []),
+            }
+        )
+    return out
+
+
+@st.cache_data(ttl=TTL_S)
+def matches_existing(canonical_names: tuple[str, ...], domains: tuple[str, ...]) -> int:
+    """How many preview rows already match an existing company by
+    canonical name or domain (the Import page preview line)."""
+    from buyerintel.db.models import Company
+
+    names = [n for n in canonical_names if n]
+    doms = [d for d in domains if d]
+    if not names and not doms:
+        return 0
+    session = get_session()
+    try:
+        known_names = set()
+        for i in range(0, len(names), 500):
+            known_names.update(
+                session.scalars(
+                    select(Company.canonical_name).where(
+                        Company.canonical_name.in_(names[i : i + 500])
+                    )
+                )
+            )
+        known_domains = set()
+        for i in range(0, len(doms), 500):
+            known_domains.update(
+                session.scalars(select(Company.domain).where(Company.domain.in_(doms[i : i + 500])))
+            )
+    finally:
+        session.close()
+
+    def _hit(name: str | None, domain: str | None) -> bool:
+        return bool(name and name in known_names) or bool(domain and domain in known_domains)
+
+    return sum(1 for n, d in zip(canonical_names, domains, strict=False) if _hit(n, d))

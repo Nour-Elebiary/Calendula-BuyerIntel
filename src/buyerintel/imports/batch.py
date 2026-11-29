@@ -226,7 +226,10 @@ def run_import_batch(
 
 @register("IMPORT_FILE")
 def run_import_file(session, item):
-    """The IMPORT_FILE job (s6.2): run the batch by id; payload {}."""
+    """The IMPORT_FILE job (s6.2): run the batch by id; payload {}.
+
+    An optional payload expo_name/expo_year (the Import page's optional
+    inputs, s10.4 page 4) is passed through to the intake."""
     from buyerintel.db.models import ImportBatch
     from buyerintel.pipeline.worker import JobOutcome
 
@@ -238,5 +241,9 @@ def run_import_file(session, item):
     batch = session.get(ImportBatch, batch_id)
     if batch is None:
         raise ValueError(f"import batch {batch_id} not found")
-    result = run_import_batch(session, batch)
+    payload = item.payload or {}
+    expo_name = payload.get("expo_name")
+    expo_year = payload.get("expo_year")
+    expo = (expo_name, expo_year) if expo_name else None
+    result = run_import_batch(session, batch, expo=expo)
     return JobOutcome(result=result)

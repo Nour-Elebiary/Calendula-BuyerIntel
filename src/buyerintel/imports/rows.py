@@ -284,3 +284,34 @@ def rows_from_part(part: SheetPart, mapping) -> RowResult:
         _apply_bracket_country(row)
         result.rows.append(row)
     return result
+
+
+def predict_richness(rows) -> dict[str, int]:
+    """Preview estimate of the s5.4 richness classes for converted rows
+    (the Import page shows it before the intake runs).
+
+    Mirrors `intake.classify.classify_richness` precedence per IntakeRow:
+    rich (website + country + contact) > site_only (website) >
+    profile_link > located (location or contact) > name_only. `url_only`
+    is not distinguishable from an IntakeRow (the website field covers
+    both domain and unclassified URL), so rows that would resolve to it
+    after normalization are estimated as site_only; the exact classes
+    come from the batch result card after the import runs.
+    """
+    out: dict[str, int] = {}
+    for row in rows:
+        has_domain = bool(row.website)
+        has_contact = bool(row.emails or row.phones)
+        has_location = bool(row.country or row.city or row.address)
+        if has_domain and row.country and has_contact:
+            cls = "rich"
+        elif has_domain:
+            cls = "site_only"
+        elif row.profile_url:
+            cls = "profile_link"
+        elif has_location or has_contact:
+            cls = "located"
+        else:
+            cls = "name_only"
+        out[cls] = out.get(cls, 0) + 1
+    return out

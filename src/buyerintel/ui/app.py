@@ -53,6 +53,11 @@ nav = st.navigation(
                 icon="\U0001f33c",
                 default=True,
             ),
+            st.Page(
+                str(_HERE / "pages" / "import_data.py"),
+                title="Import",
+                icon="\U0001f4e5",
+            ),
         ],
         "Previous pages": [
             st.Page(

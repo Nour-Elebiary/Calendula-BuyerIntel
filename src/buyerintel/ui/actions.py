@@ -208,3 +208,224 @@ def stop_worker(worker_id: str) -> bool:
         return True
 
     return _run(run)
+
+
+# ----------------------------------------------- import (Door C, s10.4.4)
+
+# the preview's row cap: prediction + matching run on the first N rows of
+# each part so the upload stays inside the 2-second script rule (s10.1);
+# the exact counts come from the batch result card after the job runs.
+PREVIEW_ROWS_CAP = 2000
+
+# the full s9.3 role vocabulary for the mapping table's dropdown
+IMPORT_ROLES = tuple(sorted(__import__("buyerintel.imports.detect", fromlist=["ROLES"]).ROLES)) + (
+    "ignore",
+)
+
+
+def stage_upload(data: bytes, filename: str, *, label: str | None = None) -> dict:
+    """Stage an uploaded file and build the s10.4 preview (the page stores
+    it in st.session_state).
+
+    Creates the `import_batch` row (status 'parsed', audited source 'ui')
+    via `imports.batch.prepare_import`, converts the first
+    PREVIEW_ROWS_CAP rows per part and returns the preview dict:
+    parts with sheet/label/header row/columns (role, confidence, method,
+    three sample values), the predicted richness distribution, the
+    canonical-name/domain pairs for the existing-match query, the title
+    notes for the expo prefill, and the auto-confirm verdict (s9.1.3).
+    """
+    import shutil
+    import tempfile
+    from pathlib import Path
+
+    from buyerintel.imports.batch import prepare_import
+    from buyerintel.imports.detect import memo_signature
+    from buyerintel.imports.rows import predict_richness, rows_from_part
+    from buyerintel.intake.config import load_intake_config
+    from buyerintel.intake.normalize import normalize_row
+
+    def run(session) -> dict:
+        # keep the ORIGINAL name: create_batch stages <sha12>_<name> from
+        # file_path.name, so the temp file must carry it (a bare mkstemp
+        # name would end up as the batch's filename)
+        workdir = Path(tempfile.mkdtemp())
+        tmp = workdir / Path(filename).name
+        try:
+            tmp.write_bytes(data)
+            prep = prepare_import(session, tmp, label=label)
+            config = load_intake_config()
+            parts = []
+            all_names: list[str] = []
+            all_domains: list[str] = []
+            notes: list[str] = []
+            for part, proposal in zip(prep.parts, prep.proposals, strict=False):
+                result = rows_from_part(part, proposal)
+                capped = result.rows[:PREVIEW_ROWS_CAP]
+                for row in capped:
+                    normalized = normalize_row(row, config=config)
+                    all_names.append(normalized.canonical_name)
+                    all_domains.append(normalized.domain)
+                if part.notes:
+                    # the reader keeps the title rows as ONE string
+                    notes.append(str(part.notes))
+                columns = []
+                for header in part.header:
+                    entry = proposal.columns.get(header)
+                    samples = [
+                        r[str(header)].strip() for r in _sample_rows(part, header) if r[str(header)]
+                    ][:3]
+                    columns.append(
+                        {
+                            "column": header,
+                            "role": (entry or {}).get("role", "unmapped"),
+                            "confidence": round((entry or {}).get("score", 0.0), 2),
+                            "method": (entry or {}).get("method", ""),
+                            "sample 1": samples[0] if len(samples) > 0 else "",
+                            "sample 2": samples[1] if len(samples) > 1 else "",
+                            "sample 3": samples[2] if len(samples) > 2 else "",
+                        }
+                    )
+                parts.append(
+                    {
+                        "sheet": part.sheet,
+                        "label": part.label,
+                        "header_row": part.header_row,
+                        "headers": list(part.header),
+                        "columns": columns,
+                        "unmapped": list(proposal.unmapped),
+                        "warnings": list(proposal.warnings),
+                        "signature": proposal.signature,
+                        "row_count": len(part.rows),
+                        "conversion_errors": len(result.errors),
+                        "richness": predict_richness(capped),
+                        "richness_capped": len(result.rows) > PREVIEW_ROWS_CAP,
+                    }
+                )
+            signature = memo_signature([h for p in prep.parts for h in p.header])
+            return {
+                "batch_id": prep.batch.id,
+                "filename": filename,
+                "label": label,
+                "confidence": round(prep.confidence, 2),
+                "auto_confirm": prep.confidence >= config.import_config.auto_confirm_threshold
+                and prep.has_name,
+                "parts": parts,
+                "names": all_names,
+                "domains": all_domains,
+                "signature": signature,
+                "notes": notes,
+            }
+        finally:
+            shutil.rmtree(workdir, ignore_errors=True)
+
+    return _run(run)
+
+
+def _sample_rows(part, header: str) -> list[dict]:
+    """Up to 3 rows with a non-empty cell in this column (for the preview
+    table's sample values)."""
+    rows = []
+    for row in part.rows:
+        value = (row.get(header) or "").strip() if isinstance(row, dict) else ""
+        if value:
+            rows.append(row)
+        if len(rows) >= 3:
+            break
+    return rows
+
+
+def _apply_roles(session, preview: dict, roles_by_sheet: dict[str, dict[str, str]]):
+    """The edited roles merged into the batch's stored mapping on the
+    CALLER's session (start_import uses this before enqueueing)."""
+    from buyerintel.db.models import ImportBatch
+
+    batch = session.get(ImportBatch, preview["batch_id"])
+    if batch is None:
+        return None
+    mapping = dict(batch.mapping or {})
+    parts = []
+    for part in mapping.get("parts", []):
+        part = dict(part)
+        overrides = (roles_by_sheet or {}).get(part.get("sheet") or "")
+        stored = dict(part.get("mapping") or {})
+        if overrides:
+            columns = dict(stored.get("columns") or {})
+            for column, role in overrides.items():
+                entry = dict(columns.get(column) or {})
+                if entry.get("role") != role:
+                    entry = {
+                        "role": role,
+                        "score": entry.get("score", 0.0),
+                        "method": "manual",
+                    }
+                columns[column] = entry
+            stored["columns"] = columns
+        part["mapping"] = stored
+        parts.append(part)
+    mapping["parts"] = parts
+    batch.mapping = mapping
+    return batch
+
+
+def start_import(
+    preview: dict,
+    roles_by_sheet: dict[str, dict[str, str]],
+    *,
+    expo_name: str | None = None,
+    expo_year: int | None = None,
+) -> int | None:
+    """The Import button (s10.4 page 4): apply the edited roles to the
+    batch mapping and enqueue IMPORT_FILE (the heavy intake is a job,
+    s10.1). Returns the work-item id, or None for a duplicate."""
+    payload: dict = {"batch_id": preview["batch_id"]}
+    if expo_name:
+        payload["expo_name"] = expo_name
+    if expo_year:
+        payload["expo_year"] = expo_year
+
+    def run(session) -> int | None:
+        from buyerintel.pipeline.queue import enqueue
+
+        _apply_roles(session, preview, roles_by_sheet)
+        return enqueue(
+            session,
+            "IMPORT_FILE",
+            entity_type="import_batch",
+            entity_id=preview["batch_id"],
+            payload=payload,
+            dedupe_key=f"import_batch:{preview['batch_id']}",
+        )
+
+    return _run(run)
+
+
+def save_mapping(preview: dict, roles_by_sheet: dict[str, dict[str, str]]) -> bool:
+    """The 'Save mapping' button: store the (edited) per-part mapping in
+    the memo under its signature (s9.3.7, times_used += 1)."""
+    from buyerintel.imports.detect import save_memo
+
+    def run(session) -> bool:
+        from buyerintel.db.models import ImportBatch
+
+        batch = session.get(ImportBatch, preview["batch_id"])
+        if batch is None:
+            return False
+        parts = (batch.mapping or {}).get("parts", [])
+        for part in parts:
+            sheet = part.get("sheet") or ""
+            overrides = (roles_by_sheet or {}).get(sheet)
+            if overrides is None:
+                continue
+            stored = dict(part.get("mapping") or {})
+            columns = dict(stored.get("columns") or {})
+            for column, role in overrides.items():
+                entry = dict(columns.get(column) or {})
+                if entry.get("role") != role:
+                    entry = {"role": role, "score": entry.get("score", 0.0), "method": "manual"}
+                columns[column] = entry
+            stored["columns"] = columns
+            save_memo(session, part.get("signature") or preview["signature"], stored)
+        return True
+
+    return _run(run)
