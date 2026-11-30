@@ -161,6 +161,9 @@ uv run buyerintel scheduler        # run the scheduler loop (UTC cron)
 | `docs/02_WHAT_THE_USER_TOLD_ME.md` | Record of the owner's instructions |
 | `docs/03_ADDITIONS.md` | Living addendum - overrides the spec on any conflict |
 | `docs/04_M9_PIPELINE.md` | M9 build spec: unified source-to-people pipeline (overrides `01_SPEC` on discovery, import, enrichment order, scheduling and the UI) |
+| `docs/05_M10_FULL_ACCESS.md` | M10 build spec: full access layer - all search engines, Google Maps, proxies, fingerprints, CAPTCHA solving (overrides `04_M9` wherever it restricts access capabilities) |
+| `docs/M10_PROGRESS.md` | M10 progress: the single memory between sessions |
+| `docs/M10_CAPTURE_LOG.md` | M10 live-capture log: every external surface captured, per rule A4 |
 | `docs/DECISIONS.md` | Log of every override and deviation |
 | `docs/Calendula Herbs Group Buyer & Purchaser Personas.md` | 15 buyer personas + scoring signals (source of `config/personas.yaml` v2 and `config/weights.yaml` v2) |
 
