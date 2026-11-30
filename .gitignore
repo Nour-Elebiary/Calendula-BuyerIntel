@@ -1,5 +1,6 @@
-# Secrets - never commit (spec section 0, 03_ADDITIONS rule 1)
+# Secrets - never commit (spec section 0, 03_ADDITIONS rule 1, 05_M10 A3)
 config/secrets.yaml
+config/proxies.txt
 .env
 *.key
 
