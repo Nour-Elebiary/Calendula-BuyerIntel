@@ -70,6 +70,17 @@ def site_server():
     routes["/blocked"] = (403, "<html><body>forbidden</body></html>", "text/html")
     routes["/empty.html"] = (200, "<html><body><p>nothing here</p></body></html>",
                              "text/html")
+    # a JS shell: visible text under 500 chars + >= 3 scripts (s7.7)
+    routes["/shell.html"] = (
+        200, "<html><head><script src='a.js'></script>"
+        "<script src='b.js'></script><script>c()</script></head>"
+        "<body>loading app</body></html>",
+        "text/html")
+    # a hub page whose only list-ish signal is a candidate link (s7.3 step 3)
+    routes["/hub.html"] = (
+        200, "<html><body><h1>Trade fair portal</h1>"
+        "<a href='/expo/exhibitors.html'>Exhibitors A-Z</a></body></html>",
+        "text/html")
     # a list page whose URL carries expo keywords (s7.3 step 2 classification)
     routes["/expo/exhibitors.html"] = (
         200, (SITES / "L1" / "table.html").read_text(encoding="utf-8"),
@@ -328,3 +339,62 @@ def test_ladder_nothing_applies_gets_no_list():
     assert report.error_class == "no_list"
     assert report.applied == 0
     assert not report.attempts
+
+
+# ------------------------------------------------- gap paths (M9.7.4)
+
+
+def test_probe_unroutable_url_gets_network(session, site_server, monkeypatch):
+    """A fetch that raises a GENERIC exception (DNS/TLS) is error_class
+    'network' (s7.7 first match), the source goes failing, and the
+    scrape_run records it."""
+    import buyerintel.sources.probe as probe_mod
+    from buyerintel.sources.probe import probe_source
+
+    class _DeadLadder:
+        def __init__(self, session, config=None):
+            pass
+
+        def fetch(self, url):
+            raise OSError("DNS lookup failed")
+
+    monkeypatch.setattr(probe_mod, "FetchLadder", _DeadLadder)
+    src = _source_for(session, "https://gone.example/list")
+    report = probe_source(session, src, ladder_config=LADDER_CFG)
+    session.commit()
+    assert report.ok is False
+    assert report.error_class == "network"
+    assert "DNS lookup failed" in " ".join(report.notes)
+    assert src.status == "dormant"          # s7.3: a failed probe -> dormant
+    run = session.scalar(select(ScrapeRun).where(ScrapeRun.source_id == src.id))
+    assert run is not None
+    assert run.error_class == "network"
+    assert run.ok is False
+
+
+def test_probe_follows_a_candidate_list_page(session, site_server):
+    """s7.3 step 3: the start page is not a list - follow up to 3
+    candidate list pages and keep the best."""
+    from buyerintel.sources.probe import probe_source
+
+    src = _source_for(session, f"{site_server}/hub.html")
+    report = probe_source(session, src, ladder_config=LADDER_CFG)
+    assert report.ok is True, report.notes
+    assert report.rows_found >= 5
+    assert report.list_page.endswith("/expo/exhibitors.html")
+
+
+def test_probe_render_failure_gets_needs_js(session, site_server):
+    """A JS shell WITH a render callable: the browser rung is tried and
+    its failure is the needs_js class with the reason (s7.7)."""
+    from buyerintel.sources.probe import probe_source
+
+    src = _source_for(session, f"{site_server}/shell.html")
+
+    def _boom(url):
+        raise RuntimeError("no browser installed")
+
+    report = probe_source(session, src, render=_boom, ladder_config=LADDER_CFG)
+    assert report.ok is False
+    assert report.error_class == "needs_js"
+    assert "browser render failed" in " ".join(report.notes)

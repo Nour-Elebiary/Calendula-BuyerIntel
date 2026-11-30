@@ -44,6 +44,16 @@ packages = ["src/buyerintel"]
 testpaths = ["tests"]
 addopts = "-q"
 
+[tool.coverage.run]
+source = ["src/buyerintel"]
+
+[tool.coverage.report]
+# M9.7.4 gates: overall >= 80; intake/, pipeline/, imports/, sources/
+# >= 90; cli.py >= 60 (the per-package gates are asserted by
+# tests/test_coverage_gate.py against the measured run).
+fail_under = 80
+precision = 1
+
 [tool.ruff]
 line-length = 100
 target-version = "py312"

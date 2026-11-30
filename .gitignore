@@ -20,6 +20,7 @@ build/
 dist/
 .pytest_cache/
 .coverage
+.coverage_gate.json
 htmlcov/
 .ruff_cache/
 

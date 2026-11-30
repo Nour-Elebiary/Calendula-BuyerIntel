@@ -290,3 +290,21 @@ def test_scrape_run_records_learned_recipe_use(session, site_server, tmp_path):
     runs = session.scalars(select(ScrapeRun).order_by(ScrapeRun.id)).all()
     assert len(runs) == 1
     assert runs[0].attempts and runs[0].attempts[0]["scenario"] == "L1"
+
+
+def test_learned_file_without_learned_on_is_ignored(tmp_path):
+    """s7.5: a learned recipe without learned_on is IGNORED (None, None)
+    - the canary then reports it as a failure, not a pass."""
+    from buyerintel.sources.recipes import learned_path, load_recipe
+
+    sites = tmp_path / "sites"
+    _write_yaml(learned_path("no_meta.example", sites_dir=sites),
+                {"host": "no_meta.example", "scenario": "L1",
+                 "scenarios": ["L1"]})
+    loaded, path = load_recipe(_NoMetaSrc(), sites_dir=sites)
+    assert loaded is None and path is None
+
+
+class _NoMetaSrc:
+    recipe = None
+    url = "https://no_meta.example/list"

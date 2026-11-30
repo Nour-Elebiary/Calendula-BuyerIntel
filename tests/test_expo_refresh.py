@@ -300,3 +300,109 @@ def test_mine_writes_edition_counts(session, site_server, tmp_path,
     assert edition.exhibitor_count == summary["rows_found"]
     assert edition.mined_at is not None
     assert expo.rows_last == summary["rows_found"]
+
+
+# ------------------------------------------------ gap paths (M9.7.4)
+
+
+def test_mk_date_rejects_impossible_dates():
+    from buyerintel.sources.expo_refresh import _mk_date
+
+    assert _mk_date(2028, 2, 30) is None
+    assert _mk_date(2028, 10, 15) is not None
+
+
+def test_dates_from_text_kinds():
+    """_parse_date and _dates_from_text: the ISO / dot / slash / us
+    kinds (s7.6's date parsing)."""
+    from datetime import date
+
+    from buyerintel.sources.expo_refresh import _dates_from_text, _parse_date
+
+    assert _parse_date(None) is None
+    assert _parse_date("2028-10-15") == date(2028, 10, 15)
+    assert _parse_date("15.10.2028") == date(2028, 10, 15)
+    assert _parse_date("15/10/2028") == date(2028, 10, 15)
+    assert _parse_date("2028-02-30") is None           # impossible date
+    # the us_range / us_single / ymd / single kinds
+    start, end = _dates_from_text("<p>Dates: October 15-19, 2028</p>")[0]
+    assert (start, end) == (date(2028, 10, 15), date(2028, 10, 19))
+    start, end = _dates_from_text("<p>Dates: October 15, 2028</p>")[0]
+    assert (start, end) == (date(2028, 10, 15), None)
+    start, end = _dates_from_text("<p>Dates: 15 October 2028</p>")[0]
+    assert (start, end) == (date(2028, 10, 15), None)
+    start, end = _dates_from_text("<p>Dates: 2028-10-15</p>")[0]
+    assert (start, end) == (date(2028, 10, 15), None)
+    start, end = _dates_from_text("<p>Dates: 15.10.2028</p>")[0]
+    assert (start, end) == (date(2028, 10, 15), None)
+
+
+def test_events_from_jsonld_walks_graphs_and_skips_bad_blocks():
+    from buyerintel.sources.expo_refresh import _event_candidate, _events_from_jsonld
+
+    html = (
+        "<script type='application/ld+json'>{not json}</script>"
+        "<script type='application/ld+json'>{\"@graph\": [{\"@type\": \"Event\","
+        " \"startDate\": \"2028-10-15\", \"endDate\": \"2028-10-19\","
+        " \"location\": {\"name\": \"Koelnmesse\", \"address\":"
+        " {\"addressLocality\": \"Cologne\"}}}]}</script>"
+        "<script type='application/ld+json'>[{\"@type\": \"Event\","
+        " \"startDate\": \"2029-01-10\", \"location\": \"Berlin fair\"}]</script>"
+    )
+    events = _events_from_jsonld(html)
+    assert len(events) == 2
+    start, end, venue, city = _event_candidate(events[0])
+    assert (start, end) == (_date(2028, 10, 15), _date(2028, 10, 19))
+    assert venue == "Koelnmesse" and city == "Cologne"
+    start, end, venue, city = _event_candidate(events[1])
+    assert venue == "Berlin fair" and city is None
+    assert _event_candidate({"startDate": None}) is None
+
+
+def _date(y, m, d):
+    from datetime import date
+
+    return date(y, m, d)
+
+
+def test_find_expo_sites_fetch_failed_and_empty_page(session, monkeypatch):
+    """s7.2: a blocked/unreachable top page is NOT verified (a reason,
+    not an exception); an empty page likewise."""
+    import buyerintel.search.run_query as rq_mod
+    import buyerintel.sources.expo_sites as expo_sites
+    from buyerintel.db.models import Expo
+    from buyerintel.sources.expo_sites import find_expo_sites
+
+    s = session
+    s.add(Expo(name="Anuga Novermber", website=None))
+    s.commit()
+
+    class _Report:
+        kept = [type("K", (), {"url": "https://anuga.example/"})()]
+
+    monkeypatch.setattr(rq_mod, "run_query", lambda *a, **kw: _Report())
+
+    class _DeadFetch:
+        def fetch(self, url):
+            raise RuntimeError("blocked: 403")
+
+    monkeypatch.setattr(expo_sites, "_make_fetch_ladder", lambda s2: _DeadFetch())
+    report = find_expo_sites(s, search=object())
+    assert report["verified"] == 0
+    assert report["unverified"] >= 1                     # the 8 seed expos too
+    assert any("fetch failed" in r for r in report["reasons"])
+
+    class _EmptyFetch:
+        def fetch(self, url):
+            return type("R", (), {"html": ""})()
+
+    monkeypatch.setattr(expo_sites, "_make_fetch_ladder", lambda s2: _EmptyFetch())
+    report = find_expo_sites(s, search=object())
+    assert report["unverified"] >= 1
+    assert any("empty page" in r for r in report["reasons"])
+
+
+def test_verify_without_tokens_is_false():
+    from buyerintel.sources.expo_sites import _verify
+
+    assert _verify("<h1>Fair</h1>", "!!") is False      # no name tokens

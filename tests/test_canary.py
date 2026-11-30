@@ -251,3 +251,65 @@ def test_cli_canary_online_probes(session_db, monkeypatch, tmp_path):
     assert len(loaded["online"]) == 2
     assert loaded["online"][0]["dropped"] is False  # 60 >= 100/2: holds
     assert loaded["online"][1]["dropped"] is False
+
+
+# ------------------------------------------------ gap paths (M9.7.4)
+
+
+def test_run_all_saves_and_returns(session_db, tmp_path, monkeypatch):
+    import buyerintel.config as config
+
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    report = canary.run_all(_db(), online=False, sites_dir=_sites(tmp_path))
+    assert report["checked"] == 1
+    assert (tmp_path / "canary.json").exists()   # save_report ran
+    assert canary.load_report()["ran_at"] == report["ran_at"]
+
+
+def test_online_probe_crash_is_recorded_as_a_failure(session_db, monkeypatch):
+    """A probe that RAISES becomes a failure entry (with the exception
+    in the notes) - the canary reports breakage, it does not crash."""
+    from buyerintel.db.models import Source as _S
+
+    def _boom(session, src):
+        raise RuntimeError("browser exploded")
+
+    s = _db()
+    s.add(_S(url="https://crash.example/", host="crash.example",
+             status="active", last_rows=50))
+    s.commit()
+    s.close()
+    monkeypatch.setattr(canary, "probe_source", _boom)
+    rows = canary.run_online_probe(_db(), limit=3)
+    assert len(rows) == 1
+    assert rows[0]["ok"] is False and rows[0]["dropped"] is True
+    assert "browser exploded" in " ".join(rows[0]["notes"])
+
+
+def test_offline_unreadable_fixture_is_a_failure(tmp_path):
+    sites = tmp_path / "sites"
+    _write_yaml(sites / "dir_com.yaml",
+                _good_recipe(fixture=tmp_path))   # a DIRECTORY, not a file
+    report = canary.run_offline(sites_dir=sites)
+    r = report["results"][0]
+    assert r["ok"] is False
+    assert "fixture unreadable" in " ".join(r["notes"])
+
+
+def test_run_all_with_online_probes(session_db, tmp_path, monkeypatch):
+    """run_all(online=True) runs the probe too (canary.py's branch)."""
+    import buyerintel.config as config
+
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    seen = []
+
+    def _fake_probe(session):
+        seen.append(True)
+        return [{"source_id": 1, "name": "x", "url": "u", "ok": True,
+                 "rows_found": 5, "last_rows": 5, "dropped": False,
+                 "notes": []}]
+
+    monkeypatch.setattr(canary, "run_online_probe", _fake_probe)
+    report = canary.run_all(_db(), online=True, sites_dir=_sites(tmp_path))
+    assert seen == [True]
+    assert report["online"] and report["online"][0]["dropped"] is False

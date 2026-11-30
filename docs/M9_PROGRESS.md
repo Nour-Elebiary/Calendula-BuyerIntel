@@ -6,9 +6,9 @@ Spec: `docs/04_M9_PIPELINE.md`. Read order at session start: `01_SPEC.md`, `02_W
 
 ## Current
 
-- Task: none in progress (M9.7.3 done and committed; see the Completed list).
-- Files touched in M9.7.3: `README.md` (REWRITTEN - the M8 single-file-era README replaced: the three doors, the section-3 pipeline diagram verbatim, Setup (uv sync, db-upgrade, seed-products, optional seeds), Run the UI (serve + the page list), Run the worker (work --max-idle / Process queue now / jobs-import + scheduler), the key-commands table, Troubleshooting (dead jobs, failing sources, engine health + selftest, the canary, backups, logs, schema), the docs table and the security rules kept), `tests/test_readme.py` (new, 6 tests - a DOCS-VS-CODE GATE), plus this file and `docs/DECISIONS.md`.
-- Next exact step: start M9.7.4 (coverage: overall at least 80 percent, `intake/`, `pipeline/`, `imports/`, `sources/` at least 90 percent, `cli.py` at least 60 percent; measure with pytest-cov, close the worst gaps or document the honest blockers; acceptance: the coverage run output meeting the thresholds).
+- Task: none in progress (M9.7.4 done and committed; see the Completed list).
+- Files touched in M9.7.4: `pyproject.toml` (coverage config + fail_under), `tests/test_coverage_gate.py` (new - the per-package gate test), `tests/test_cli_coverage.py` (new - 23 CliRunner tests over the offline commands), gap-closing tests in `tests/test_probe_mine.py` (+3), `tests/test_canary.py` (+4), `tests/test_recipes.py` (+1), `tests/test_expo_refresh.py` (+5), `.gitignore` (+`.coverage_gate.json`), plus this file and `docs/DECISIONS.md`.
+- Next exact step: start M9.7.5 (`tests/test_e2e_pipeline.py` per 12.1; the test must pass in under 90 seconds offline).
 
 ## Completed (task, date, proof)
 
@@ -1083,7 +1083,14 @@ M9.7 Hardening:
   EXIT=0
   tests=1112 failures=0 errors=0 skipped=0    (1106 before + 6 new)
   ```
-- [ ] **M9.7.4** Coverage: overall 80 percent; `intake/`, `pipeline/`, `imports/`, `sources/` 90 percent; `cli.py` 60 percent. Proof: coverage report.
+- [x] **M9.7.4** Coverage: overall 80 percent; `intake/`, `pipeline/`, `imports/`, `sources/` 90 percent; `cli.py` 60 percent. **DONE** (2026-11-30): coverage config in `pyproject.toml` (`[tool.coverage.run] source=src/buyerintel`, `fail_under=80`) + `tests/test_coverage_gate.py` (a GATE TEST: reads the existing `.coverage` via `coverage json` and asserts the four package gates >= 90 and `cli.py` >= 60; skips honestly when no `.coverage` exists). Gaps closed by tests: `tests/test_cli_coverage.py` (23 CliRunner tests over the offline commands: init, db-status/db-upgrade, seed-products, dedupe, backup (patched DATA_DIR), sources-add/list, pipeline/enrich-status, work --once, jobs-import/jobs/pause/resume, run backup, catchup, llm-health, paid-gate-status, search-selftest bad engine, outreach log/next/list, sample offer/status, quote-log, people-list, score-show miss, forecast, export, content-draft), `tests/test_probe_mine.py` +3 (network error_class via a dead FetchLadder, hub-page candidate-list following, render-failure needs_js), `tests/test_canary.py` +4 (run_all save+load, run_all online branch, probe-crash recorded as a failure, unreadable fixture), `tests/test_recipes.py` +1 (learned recipe without learned_on ignored), `tests/test_expo_refresh.py` +5 (date-parsing helpers: _mk_date impossible dates, the ISO/dot/slash/us kinds, JSON-LD @graph walk + bad blocks, expo_sites fetch-failed/empty-page unverified, tokenless _verify). Commands NOT driven (network/file-fixture reasons, logged in DECISIONS): market-*, llm-test, channel-test, shipments-fetch, scheduler, import/import-workbook, ingest-expo. Proof (the real coverage run, `uv run pytest --cov=src/buyerintel`):
+  - TOTAL 87.6% (13957 stmts, 1727 miss) - gate 80 OK; pyproject `fail_under=80` reached, EXIT=0
+  - `src/buyerintel/intake/` 91.8% - gate 90 OK
+  - `src/buyerintel/pipeline/` 92.6% - gate 90 OK
+  - `src/buyerintel/imports/` 92.7% - gate 90 OK
+  - `src/buyerintel/sources/` 90.8% - gate 90 OK (was 86.5% at baseline)
+  - `src/buyerintel/cli.py` 64.4% - gate 60 OK (was 39.5% at baseline, 1019 stmts)
+  - `uv run pytest tests/test_coverage_gate.py` with `.coverage` present: 3 passed; full suite after: 1151 passed / 0 failed / 3 skipped (the 3 are the gate tests skipping - no `.coverage` in that run).
 - [ ] **M9.7.5** `tests/test_e2e_pipeline.py` (12.1). Proof: the test passes in under 90 seconds offline.
 
 M9.8 Cleanup:
