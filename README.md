@@ -4,7 +4,7 @@ Personal buyer and market intelligence system for **Calendula Herbs Group**
 (Egyptian exporter of herbs, spices, herbal teas, seeds and botanicals).
 
 Single user, local-first, free-sourced. English only. No always-on server.
-Windows 11 + PowerShell. Every command below is PowerShell.
+Windows 10 + PowerShell. Every command below is PowerShell.
 
 ## The three doors
 
@@ -56,7 +56,7 @@ idempotent and resumable (P3), provenance everywhere (P4), richness
 decides the route (P5), every failure explained (P6), config over code
 for sites (P7), the UI observes and enqueues (P8), free and local (P9).
 
-## Setup (Windows 11, PowerShell)
+## Setup (Windows 10, PowerShell)
 
 ```powershell
 # 1. Python 3.12 + uv (https://docs.astral.sh/uv/), then:
@@ -68,14 +68,25 @@ uv run buyerintel db-upgrade
 # 3. Seed the 42-product catalog:
 uv run buyerintel seed-products
 
-# 4. Optional starters - check status any time with db-status:
+# 4. Browser rungs (05_M10 task M10.0.4) - install scrapling's fetcher
+#    dependencies and the Chromium build patchright drives:
+uv run scrapling install
+
+# 5. Optional starters - check status any time with db-status:
 uv run buyerintel sources-seed     # seed sources for Door A
 uv run buyerintel ingest-expo      # seed the 8 known expos
 ```
 
+Browser notes (Windows 10): `scrapling install` downloads the Chromium that
+the rung-3 fetcher (`StealthyFetcher`) drives through patchright; it lands in
+`%LOCALAPPDATA%\ms-playwright\`. No admin rights needed. If a browser test
+skips with 'no browser installed', re-run `uv run scrapling install`.
+FlareSolverr (rung 5) is a separate download - see the run-the-worker section
+when it ships.
+
 Configuration lives in `config/` (`engines.yaml`, `schedules.yaml`,
-`network.yaml`, `personas.yaml`, `weights.yaml`, `sources.yaml`,
-`sites/*.yaml`). The database is `data/buyerintel.db`; logs in
+`network.yaml`, `access.yaml`, `personas.yaml`, `weights.yaml`,
+`sources.yaml`, `sites/*.yaml`). The database is `data/buyerintel.db`; logs in
 `data/logs/buyerintel.log`; backups in `data/backups/`.
 
 ## Run the UI

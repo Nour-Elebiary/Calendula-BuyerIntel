@@ -8,7 +8,7 @@ Spec: `docs/04_M9_PIPELINE.md`. Read order at session start: `01_SPEC.md`, `02_W
 
 - Task: none in progress (M9.7.4 done and committed; see the Completed list).
 - Files touched in M9.7.4: `pyproject.toml` (coverage config + fail_under), `tests/test_coverage_gate.py` (new - the per-package gate test), `tests/test_cli_coverage.py` (new - 23 CliRunner tests over the offline commands), gap-closing tests in `tests/test_probe_mine.py` (+3), `tests/test_canary.py` (+4), `tests/test_recipes.py` (+1), `tests/test_expo_refresh.py` (+5), `.gitignore` (+`.coverage_gate.json`), plus this file and `docs/DECISIONS.md`.
-- Next exact step: start M9.7.5 (`tests/test_e2e_pipeline.py` per 12.1; the test must pass in under 90 seconds offline).
+- Next exact step: M10 is in progress first (05_M10 section 0: 'Do M10.0 to M10.9 now. Then do M9.7.5 ... and M9.8'). See `docs/M10_PROGRESS.md` for the current M10 task; M9.7.5 follows M10.9.
 
 ## Completed (task, date, proof)
 

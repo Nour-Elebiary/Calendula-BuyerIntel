@@ -7,6 +7,37 @@ from buyerintel.db.audit import install_audit
 from buyerintel.db.engine import init_db, make_engine
 
 
+def _browser_available() -> bool:
+    """True when patchright's Chromium can launch (05_M10 task M10.0.4:
+    `browser` tests skip when no browser is installed). Checked once per
+    session - a launch costs about a second."""
+    global _BROWSER_OK
+    if _BROWSER_OK is None:
+        try:
+            from patchright.sync_api import sync_playwright
+
+            with sync_playwright() as p:  # noqa: SIM117 - playwright context pair
+                browser = p.chromium.launch(headless=True)
+                browser.close()
+            _BROWSER_OK = True
+        except Exception:  # noqa: BLE001 - missing driver/executable is the normal case elsewhere
+            _BROWSER_OK = False
+    return _BROWSER_OK
+
+
+_BROWSER_OK: bool | None = None
+
+
+def pytest_collection_modifyitems(config, items):
+    if _browser_available():
+        return
+    skip = pytest.mark.skip(reason="no browser installed (run: uv run scrapling install)")
+    for item in items:
+        if "browser" in item.keywords:
+            item.add_marker(skip)
+
+
+
 @pytest.fixture()
 def engine(tmp_path):
     engine = make_engine(f"sqlite:///{tmp_path / 'test.db'}")

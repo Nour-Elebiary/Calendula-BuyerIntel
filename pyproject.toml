@@ -43,6 +43,14 @@ packages = ["src/buyerintel"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+# 05_M10 task M10.0.4 / rule A7: `live` checks run only on request
+# (`uv run pytest -m live` - the explicit -m overrides the addopts one);
+# `browser` tests run offline against localhost and skip when no browser
+# is installed (tests/conftest.py pytest_collection_modifyitems).
+markers = [
+    "live: touches the live internet or a real API; run only on request (uv run pytest -m live)",
+    "browser: needs a real Chromium (patchright); auto-skipped when no browser is installed",
+]
 
 [tool.coverage.run]
 source = ["src/buyerintel"]

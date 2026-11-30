@@ -13,66 +13,67 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: none in progress (M10.0.3 done and committed; see the Completed list).
-- Files touched in M10.0.3: `src/buyerintel/access/__init__.py` (NEW package),
-  `src/buyerintel/access/config.py` (NEW - strict pydantic models + `load_access_config`),
-  `config/access.yaml` (NEW - the exact section-5 + 5.1 values), `config/enrich.yaml`
-  (ladder rungs 4/5/6 -> true), `config/engines.yaml` (escalation flaresolverr +
-  captcha_solver enabled -> true), `config/network.yaml` (`mode: auto`,
-  `respect_robots_txt: false`), `tests/test_access_config.py` (NEW, 13 tests),
-  `tests/test_config.py` (the mode:direct assertion updated to the 05_M10 §1 override),
-  `docs/M10_CAPTURE_LOG.md` (+1 line), `docs/DECISIONS.md` (+1 row), this file.
-- Next exact step: start M10.0.4 (browser setup: run `uv run scrapling install` (confirm
-  with `uv run scrapling --help`), verify a Chromium is available to patchright, document
-  the Windows 10 steps in the README; register the pytest markers `live` and `browser`.
-  Acceptance: `uv run pytest -q` shows no unknown-marker warnings, and a
-  `@pytest.mark.browser` smoke test fetches a local `http.server` page with
-  `StealthyFetcher.fetch` and checks its text).
+- Task: none in progress (M10.0.4 done and committed; see the Completed list).
+- Files touched in M10.0.4: `pyproject.toml` (the `live` + `browser` markers registered),
+  `tests/conftest.py` (`_browser_available` + the collection-time skip hook),
+  `tests/test_browser_smoke.py` (NEW, 3 tests - marker registration gate + the
+  StealthyFetcher localhost smoke test), `README.md` (Windows 10 heading fix + the
+  `uv run scrapling install` setup step + browser notes; `access.yaml` added to the
+  config list), `docs/M10_CAPTURE_LOG.md` (+2 lines), this file. No DECISIONS row needed:
+  no deviation (the spec was followed as written).
+- Next exact step: start M10.0.5 (S3 deferral in the queue: a job function may return
+  `JobOutcome(status='retry', run_after=...)`; the worker re-queues at that time, does not
+  count it toward max_attempts (decrement attempts, increment a new `deferrals` counter -
+  the column is added in M10.1.1), `pipeline/jobs/_defer.py::deferred_outcome(exc)`.
+  Acceptance: a test defers one job 10 times in a row and it stays `queued`, never `dead`).
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
 
-- [x] **M10.0.3** (2026-11-30) (section 5) `src/buyerintel/access/config.py`: strict
-  pydantic models (pydantic 2.14.3, `extra="forbid"` on every block - an unknown key at
-  any level raises ValidationError) + `load_access_config()`. `config/access.yaml` created
-  with the values of sections 5 and 5.1 verbatim (browser flags incl. solve_cloudflare
-  true, proxies files/public_sources/health/sticky/cooldowns/budgets/per_host
-  direct_then_pool for the google hosts, the free-first captcha order
-  [nopecha, llm_vision, capsolver, twocaptcha, capmonster, anticaptcha], the pacing
-  table, the breaker, engine_order). Ladder rungs 4/5/6 set to `true` in
-  `config/enrich.yaml`; `escalation.flaresolverr.enabled` and
-  `escalation.captcha_solver.enabled` set to `true` in `config/engines.yaml`;
-  `config/network.yaml` now has `mode: auto` and `respect_robots_txt: false` (the file
-  tells the truth; nothing reads it). The pre-existing `tests/test_config.py::
-  test_network_egress_defaults_to_direct_never_tor` asserted the SUPERSEDED decision
-  (mode: direct, 03_ADDITIONS 2026-11-14); updated to the 05_M10 section 1 override
-  (mode: auto) with the never-tor assertions kept. Acceptance: a test loads `access.yaml`
-  and rejects a copy with an unknown key; `Select-String -Path config/enrich.yaml
-  -Pattern 'rung[456]'` shows `true`. Proof:
+- [x] **M10.0.4** (2026-11-30) Browser setup: `uv run scrapling install` ran (EXIT=0;
+  `install` confirmed via `uv run scrapling --help` as 'Install all Scrapling's Fetchers
+  dependencies'); patchright Chromium verified by really launching it (156.0.8078.4,
+  from `%LOCALAPPDATA%\ms-playwright\chromium-1255`); the Windows 10 browser steps
+  documented in the README's Setup section (`uv run scrapling install`, where Chromium
+  lands, the skip remedy; the README's 'Windows 11' heading corrected to Windows 10 per
+  rule A9 and the DECISIONS 2026-11-30 Environment row). Pytest markers `live` and
+  `browser` registered in pyproject `[tool.pytest.ini_options].markers`; `live` runs only
+  on request (the CLI's explicit `-m live` overrides the addopts marker default),
+  `browser` tests auto-skip at collection when no browser launches (conftest hook).
+  Acceptance: `uv run pytest -q` shows no unknown-marker warnings, and a
+  `@pytest.mark.browser` smoke test fetches a local `http.server` page with
+  `StealthyFetcher.fetch` and checks its text. Proof:
 
   ```text
-  $ Select-String -Path config/enrich.yaml -Pattern 'rung[456]'
-  config\enrich.yaml:42:  rung4_botasaurus: true      # rung reports 'unavailable: botasaurus not installed' until M10.5.3
-  config\enrich.yaml:43:  rung5_flaresolverr: true    # also needs engines.yaml escalation flag
-  config\enrich.yaml:44:  rung6_captcha: true         # also needs engines.yaml escalation flag
+  $ uv run scrapling --help   # Commands: extract, install, mcp, shell
+  $ uv run scrapling install
+  Installing Installing browsers...
+  Installing Installing browsers dependencies...
+  EXIT=0
 
-  $ uv run pytest tests/test_access_config.py -q
-  13 passed   (junitxml: tests=13 failures=0 errors=0 - incl. unknown-top-level-key,
-  unknown-nested-key, unknown-provider-key, wrong-type, bad-pacing-shape, bad-mode and
-  bad-per-host-policy rejections)
+  $ uv run python -c "... p.chromium.launch(headless=True) ..."
+  chromium launched: 156.0.8078.4
 
-  $ uv run pytest    # full suite after the last ruff pass
-  1178 passed / 0 failed / 3 skipped   (junitxml: tests=1178 failures=0 errors=0 skipped=3)
-  # the 3 skips are tests/test_coverage_gate.py without a .coverage (by design, M9.7.4)
+  $ uv run pytest -q
+  1181 passed / 0 failed / 3 skipped   (junitxml: tests=1181 failures=0 errors=0 skipped=3)
+  # +3 over M10.0.3 (test_browser_smoke.py); the 3 skips are tests/test_coverage_gate.py
+  # without a .coverage (by design, M9.7.4)
 
-  $ uv run ruff check src/buyerintel/access/ tests/test_access_config.py tests/test_config.py
+  $ (pytest output checked) - no PytestUnknownMark warnings anywhere
+  $ uv run pytest -m live -q   # live selection works; 0 live tests exist until M10.6
+  live run: tests=0
+
+  $ uv run pytest tests/test_browser_smoke.py -q
+  3 passed, 0 skipped   # the browser smoke test RAN: StealthyFetcher fetched the local
+                        # http.server page headlessly and read its text
+
+  $ uv run ruff check tests/conftest.py tests/test_browser_smoke.py
   All checks passed!
   ```
 
-  Rule A4: no external surface parsed in this task; every access.yaml value comes from
-  the spec text (05_M10 sections 5 + 5.1, read 2026-11-30) - logged in
-  `docs/M10_CAPTURE_LOG.md`. Provider base URLs are verified in their solver tasks.
+  Rule A4: the scrapling CLI surface and the patchright launch were verified by real
+  execution today (2026-11-30) and logged in `docs/M10_CAPTURE_LOG.md`.
 - [x] **M10.0.2** (2026-11-30) (A3) `buyerintel/redact.py`: `redact(text)` masks
   `scheme://user:pass@host` (username kept), `Bearer <token>`, query params named
   key/token/password/apikey/api_key/access_token/client_secret, name/value pairs whose
