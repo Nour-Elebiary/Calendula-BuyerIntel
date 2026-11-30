@@ -13,24 +13,59 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: none in progress (M10.0.4 done and committed; see the Completed list).
-- Files touched in M10.0.4: `pyproject.toml` (the `live` + `browser` markers registered),
-  `tests/conftest.py` (`_browser_available` + the collection-time skip hook),
-  `tests/test_browser_smoke.py` (NEW, 3 tests - marker registration gate + the
-  StealthyFetcher localhost smoke test), `README.md` (Windows 10 heading fix + the
-  `uv run scrapling install` setup step + browser notes; `access.yaml` added to the
-  config list), `docs/M10_CAPTURE_LOG.md` (+2 lines), this file. No DECISIONS row needed:
-  no deviation (the spec was followed as written).
-- Next exact step: start M10.0.5 (S3 deferral in the queue: a job function may return
-  `JobOutcome(status='retry', run_after=...)`; the worker re-queues at that time, does not
-  count it toward max_attempts (decrement attempts, increment a new `deferrals` counter -
-  the column is added in M10.1.1), `pipeline/jobs/_defer.py::deferred_outcome(exc)`.
-  Acceptance: a test defers one job 10 times in a row and it stays `queued`, never `dead`).
+- Task: none in progress (M10.0.5 done and committed; see the Completed list).
+- Files touched in M10.0.5: `src/buyerintel/pipeline/queue.py` (NEW `defer()` primitive),
+  `src/buyerintel/pipeline/worker.py` (`JobOutcome.run_after`, the defer branch in
+  `_execute`, the `deferred` stats key), `src/buyerintel/pipeline/jobs/_defer.py` (NEW -
+  `deferred_outcome(exc)`), `src/buyerintel/cli.py` (`work` line shows
+  `deferred=`), `tests/test_defer.py` (NEW, 5 tests), `docs/M10_CAPTURE_LOG.md` (+1
+  line), `docs/DECISIONS.md` (+1 row), this file.
+- Next exact step: start M10.1.1 (section 6, 10.8, 11.4, 0.5: ONE migration - the five
+  tables of section 6, `access_attempt`, `work_item.deferrals` (the defer() primitive
+  increments it from M10.1.1 on), `search_run.outcome` + `search_run.engine_chain`;
+  models; AUDIT_EXCLUDE. Acceptance: the migration test upgrades a database that already
+  contains M9 data and keeps it).
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
 
+- [x] **M10.0.5** (2026-11-30) (S3) Deferral in the queue: `JobOutcome` gained
+  `run_after`; `worker._execute` defers when `status='retry'` carries a `run_after`
+  (re-queue at that time, the claim's attempts increment UNDONE, never dead-lettered for
+  deferring) and keeps the plain-retry backoff path when it does not; `queue.defer()` is
+  the new primitive (rollback-first like `fail`, reason stored on the row); the
+  `deferred` stats key flows through both worker dicts and the CLI `work` line;
+  `pipeline/jobs/_defer.py::deferred_outcome(exc)` converts a
+  `Deferred(until, reason)`-shaped exception into the retry outcome (duck-typed until
+  M10.1.2 defines the real class; non-Deferred raises ValueError - the dead-letter path).
+  The `deferrals` counter column itself is M10.1.1. Acceptance: a test defers one job 10
+  times in a row and it stays `queued`, never `dead`. Proof:
+
+  ```text
+  $ uv run pytest tests/test_defer.py -v
+  5 passed, 36 warnings in 6.05s
+  # test_deferred_outcome_requeues_at_run_after, test_defer_ten_times_stays_queued_never_dead,
+  # test_deferred_outcome_helper_converts_the_exception,
+  # test_plain_retry_still_counts_toward_max_attempts (regression guard: a plain retry
+  # WITHOUT run_after is still dead at attempts == max_attempts),
+  # test_deferred_stats_key_in_worker_summary
+
+  $ uv run pytest tests/test_defer.py tests/test_worker.py tests/test_queue.py -q
+  29 passed   (junitxml: tests=29 failures=0 errors=0 - no worker/queue regressions)
+
+  $ uv run pytest    # full suite after the last ruff pass
+  1186 passed / 0 failed / 3 skipped   (junitxml: tests=1186 failures=0 errors=0 skipped=3)
+  # +5 over M10.0.4; the 3 skips are tests/test_coverage_gate.py without a .coverage
+
+  $ uv run ruff check src/buyerintel/pipeline/ tests/test_defer.py (touched files)
+  All checks passed!
+  ```
+
+  Rule A4: no external surface parsed in this task (pure queue logic); the queue
+  internals the change relies on were confirmed by reading (claim's attempts increment,
+  fail's backoff, enqueue's run_after, claim's future-run_after skip) and logged in
+  `docs/M10_CAPTURE_LOG.md`.
 - [x] **M10.0.4** (2026-11-30) Browser setup: `uv run scrapling install` ran (EXIT=0;
   `install` confirmed via `uv run scrapling --help` as 'Install all Scrapling's Fetchers
   dependencies'); patchright Chromium verified by really launching it (156.0.8078.4,
@@ -74,6 +109,46 @@ Each line: the task, what it delivered, then the acceptance command and its real
 
   Rule A4: the scrapling CLI surface and the patchright launch were verified by real
   execution today (2026-11-30) and logged in `docs/M10_CAPTURE_LOG.md`.
+- [x] **M10.0.3** (2026-11-30) (section 5) `src/buyerintel/access/config.py`: strict
+  pydantic models (pydantic 2.14.3, `extra="forbid"` on every block - an unknown key at
+  any level raises ValidationError) + `load_access_config()`. `config/access.yaml` created
+  with the values of sections 5 and 5.1 verbatim (browser flags incl. solve_cloudflare
+  true, proxies files/public_sources/health/sticky/cooldowns/budgets/per_host
+  direct_then_pool for the google hosts, the free-first captcha order
+  [nopecha, llm_vision, capsolver, twocaptcha, capmonster, anticaptcha], the pacing
+  table, the breaker, engine_order). Ladder rungs 4/5/6 set to `true` in
+  `config/enrich.yaml`; `escalation.flaresolverr.enabled` and
+  `escalation.captcha_solver.enabled` set to `true` in `config/engines.yaml`;
+  `config/network.yaml` now has `mode: auto` and `respect_robots_txt: false` (the file
+  tells the truth; nothing reads it). The pre-existing `tests/test_config.py::
+  test_network_egress_defaults_to_direct_never_tor` asserted the SUPERSEDED decision
+  (mode: direct, 03_ADDITIONS 2026-11-14); updated to the 05_M10 section 1 override
+  (mode: auto) with the never-tor assertions kept. Acceptance: a test loads `access.yaml`
+  and rejects a copy with an unknown key; `Select-String -Path config/enrich.yaml
+  -Pattern 'rung[456]'` shows `true`. Proof:
+
+  ```text
+  $ Select-String -Path config/enrich.yaml -Pattern 'rung[456]'
+  config\enrich.yaml:42:  rung4_botasaurus: true      # rung reports 'unavailable: botasaurus not installed' until M10.5.3
+  config\enrich.yaml:43:  rung5_flaresolverr: true    # also needs engines.yaml escalation flag
+  config\enrich.yaml:44:  rung6_captcha: true         # also needs engines.yaml escalation flag
+
+  $ uv run pytest tests/test_access_config.py -q
+  13 passed   (junitxml: tests=13 failures=0 errors=0 - incl. unknown-top-level-key,
+  unknown-nested-key, unknown-provider-key, wrong-type, bad-pacing-shape, bad-mode and
+  bad-per-host-policy rejections)
+
+  $ uv run pytest    # full suite after the last ruff pass
+  1178 passed / 0 failed / 3 skipped   (junitxml: tests=1178 failures=0 errors=0 skipped=3)
+  # the 3 skips are tests/test_coverage_gate.py without a .coverage (by design, M9.7.4)
+
+  $ uv run ruff check src/buyerintel/access/ tests/test_access_config.py tests/test_config.py
+  All checks passed!
+  ```
+
+  Rule A4: no external surface parsed in this task; every access.yaml value comes from
+  the spec text (05_M10 sections 5 + 5.1, read 2026-11-30) - logged in
+  `docs/M10_CAPTURE_LOG.md`. Provider base URLs are verified in their solver tasks.
 - [x] **M10.0.2** (2026-11-30) (A3) `buyerintel/redact.py`: `redact(text)` masks
   `scheme://user:pass@host` (username kept), `Bearer <token>`, query params named
   key/token/password/apikey/api_key/access_token/client_secret, name/value pairs whose

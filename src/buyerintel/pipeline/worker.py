@@ -5,7 +5,10 @@ Claims work items through `pipeline.queue`, runs the handler from
 
 - done: the item is marked done and `outcome.next_jobs` are enqueued in the
   SAME transaction (s6.1 run step; gates never enqueue directly, P2).
-- retry: requeued with backoff via `queue.fail`.
+- retry WITHOUT `run_after`: requeued with backoff via `queue.fail` (counts
+  toward `max_attempts`).
+- retry WITH `run_after`: DEFERRED (05_M10 S3, task M10.0.5) - requeued at
+  that time, the attempt NOT counted, never dead-lettered for deferring.
 - dead: dead-lettered immediately.
 - ValueError (missing payload key, s6.2) dead-letters the job; any other
   exception retries via the normal backoff path and is logged.
@@ -21,12 +24,20 @@ import os
 import threading
 import time
 from dataclasses import dataclass, field
+from datetime import datetime
 
 from sqlalchemy.orm import Session, sessionmaker
 
 from buyerintel.db.models import WorkerHeartbeat, WorkItem
 from buyerintel.pipeline import jobs  # noqa: F401 - registers the real handlers
-from buyerintel.pipeline.queue import claim, complete, enqueue, fail, recover_stale_locks
+from buyerintel.pipeline.queue import (
+    claim,
+    complete,
+    defer,
+    enqueue,
+    fail,
+    recover_stale_locks,
+)
 from buyerintel.pipeline.registry import REGISTRY
 from buyerintel.timeutil import utcnow
 
@@ -51,11 +62,15 @@ class NextJob:
 
 @dataclass
 class JobOutcome:
-    """What a handler returns (s6.1): result, follow-up jobs, status."""
+    """What a handler returns (s6.1): result, follow-up jobs, status.
 
+    `run_after` (05_M10 S3, task M10.0.5): with `status='retry'`, defers
+    the item to that naive-UTC time WITHOUT consuming an attempt (S3:
+    out-of-quota and cooling-down jobs are deferred, not failed)."""
     result: dict = field(default_factory=dict)
     next_jobs: list[NextJob] = field(default_factory=list)
     status: str = "done"  # done|retry|dead
+    run_after: datetime | None = None
 
 
 def default_worker_id() -> str:
@@ -94,7 +109,8 @@ def _dead_letter(session: Session, item: WorkItem, error: str) -> None:
 
 
 def _execute(session: Session, item: WorkItem) -> str:
-    """Run one claimed item; return its final outcome ('done'|'retried'|'dead')."""
+    """Run one claimed item; return its final outcome
+    ('done'|'retried'|'deferred'|'dead')."""
     handler = REGISTRY.get(item.job_type)
     if handler is None:
         _dead_letter(session, item,
@@ -116,6 +132,12 @@ def _execute(session: Session, item: WorkItem) -> str:
         _dead_letter(session, item, str(outcome.result.get("error", "job reported dead")))
         return "dead"
     if outcome.status == "retry":
+        if outcome.run_after is not None:
+            # S3 deferral (05_M10, task M10.0.5): re-queue at that time,
+            # do not consume an attempt, never dead-letter for deferring.
+            defer(session, item, outcome.run_after,
+                  str(outcome.result.get("error", "deferred")))
+            return "deferred"
         fail(session, item, str(outcome.result.get("error", "retry requested")))
         return "retried"
     # done: mark + enqueue next_jobs in ONE transaction (s6.1)
@@ -144,7 +166,7 @@ def _run_loop(
     """One worker thread's loop. `budget` is decremented before each claim
     and refunded when the claim finds nothing, so `max_jobs` is respected
     across threads without a claim/put-back race."""
-    stats = {"processed": 0, "done": 0, "retried": 0, "dead": 0}
+    stats = {"processed": 0, "done": 0, "retried": 0, "deferred": 0, "dead": 0}
     session = factory()
     try:
         recover_stale_locks(session)          # s6.1: at worker start
@@ -208,7 +230,7 @@ def run_worker(
     spent (`max_jobs`), the idle limit is hit (`max_idle`) - or forever.
 
     `concurrency` N runs N threads with one session each (s6.1). Returns
-    {'processed': n, 'done': n, 'retried': n, 'dead': n}.
+    {'processed': n, 'done': n, 'retried': n, 'deferred': n, 'dead': n}.
     """
     worker_id = worker_id or default_worker_id()
     budget = [max_jobs] if max_jobs is not None else None
@@ -227,7 +249,7 @@ def run_worker(
             finally:
                 session.close()
 
-    total = {"processed": 0, "done": 0, "retried": 0, "dead": 0}
+    total = {"processed": 0, "done": 0, "retried": 0, "deferred": 0, "dead": 0}
     lock = threading.Lock()
     thread_ids = [f"{worker_id}-t{i}"[:40] for i in range(concurrency)]
 

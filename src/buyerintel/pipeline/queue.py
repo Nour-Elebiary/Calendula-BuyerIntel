@@ -5,6 +5,8 @@
 - `claim`: atomic single-statement claim (highest priority, then FIFO) -
   see the DECISIONS row for why this replaces `BEGIN IMMEDIATE`.
 - `complete` / `fail`: mark outcomes; backoff is 60 s * 4**(attempts-1).
+- `defer`: re-queue at a given time WITHOUT consuming an attempt
+  (05_M10 S3, task M10.0.5).
 - `recover_stale_locks`: running rows with a locked_at older than 30 minutes
   (or with no lock at all) return to `queued`.
 
@@ -159,6 +161,32 @@ def fail(session: Session, item: WorkItem, error: str) -> WorkItem:
         item.finished_at = utcnow()
         item.locked_by = None
         item.locked_at = None
+    session.commit()
+    return item
+
+
+def defer(session: Session, item: WorkItem, run_after,
+          reason: str) -> WorkItem:
+    """Re-queue an item for `run_after` WITHOUT counting the attempt
+    (05_M10 S3, task M10.0.5).
+
+    Out-of-quota, cooling-down and blocked-on-every-route jobs are
+    deferred, never failed: the deferral must not push the item toward
+    dead-lettering, so the claim's `attempts + 1` is undone (the
+    `deferrals` counter column itself is added in M10.1.1 and incremented
+    there). Like `fail`, the session is rolled back first (the job's
+    partial work is discarded) and the reason is stored on the row.
+    Commits.
+    """
+    item_id = item.id
+    session.rollback()
+    item = session.get(WorkItem, item_id)
+    item.error = (reason or "deferred")[:_ERROR_MAX]
+    item.status = "queued"
+    item.run_after = run_after
+    item.attempts = max(0, item.attempts - 1)
+    item.locked_by = None
+    item.locked_at = None
     session.commit()
     return item
 

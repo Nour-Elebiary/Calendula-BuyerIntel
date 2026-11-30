@@ -657,7 +657,8 @@ def work(
     )
     typer.echo(
         f"worker finished: processed={stats['processed']} done={stats['done']} "
-        f"retried={stats['retried']} dead={stats['dead']}"
+        f"retried={stats['retried']} deferred={stats['deferred']} "
+        f"dead={stats['dead']}"
     )
 
 
