@@ -1,18 +1,23 @@
 # Network egress policy (owner override, docs/03_ADDITIONS.md, logged in
 # docs/DECISIONS.md).
 #
-# Rules (owner's explicit decision, 2026-11-14):
+# Rules (owner's explicit decisions: 2026-11-14, updated 2026-11-30 by
+# 05_M10 section 1):
 #   1. NEVER run a Tor exit node - carrying other people's anonymous traffic is a
 #      real legal exposure and is permanently off the table.
-#   2. `direct` is the DEFAULT egress mode. Tor/proxy are targeted fallbacks only,
-#      for specific rate-limited sites - never a global default.
+#   2. `auto` is the DEFAULT egress mode (05_M10 section 5): direct first for
+#      easy hosts, the proxy pool for hosts configured as hard and after any
+#      block. Tor stays a targeted fallback only, for specific rate-limited
+#      sites - never a global default.
 #   3. Every fetcher/connector must read this file before making requests.
-mode: direct            # direct | proxy | tor  (never tor by default)
+mode: auto             # auto | pool | direct | tor  (tor only ever a targeted fallback)
 
 direct:
   # Polite defaults for the direct path.
   user_agent_rotation: true
-  respect_robots_txt: true   # unless the target site is an approved data source
+  # 05_M10 section 1: set to false so the file tells the truth (nothing reads
+  # it; robots.txt handling is an explicit M9 non-goal). Task M10.0.3.
+  respect_robots_txt: false
   timeout_seconds: 30
   max_concurrency: 4
 

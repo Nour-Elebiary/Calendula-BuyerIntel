@@ -34,13 +34,14 @@ tags:
   fda: [fda registered, fda compliant]
 
 ladder:
-  # Fetch escalation ladder (spec 12.1). Rungs 4-6 are config-flagged and OFF
-  # by default (addendum 4.8): botasaurus, FlareSolverr, CAPTCHA solver.
+  # Fetch escalation ladder (spec 12.1). Rungs 4-6 were config-flagged OFF by
+  # default (addendum 4.8); 05_M10 section 1 (the owner's decision) turned them
+  # ALL ON: botasaurus, FlareSolverr, CAPTCHA solver (task M10.0.3).
   rung2_scrapling_stealth: true
   rung3_scrapling_dynamic: true
-  rung4_botasaurus: false
-  rung5_flaresolverr: false   # also needs engines.yaml escalation flag
-  rung6_captcha: false        # also needs engines.yaml escalation flag
+  rung4_botasaurus: true      # rung reports 'unavailable: botasaurus not installed' until M10.5.3
+  rung5_flaresolverr: true    # also needs engines.yaml escalation flag
+  rung6_captcha: true         # also needs engines.yaml escalation flag
   block_status_codes: [403, 429, 503]
 
 social:

@@ -15,11 +15,14 @@ def test_settings_loads_all_config_files():
     assert settings.products, "products.yaml must be present"
 
 
-def test_network_egress_defaults_to_direct_never_tor():
-    """Owner override (03_ADDITIONS): direct is default; tor never a default."""
+def test_network_egress_defaults_to_auto_never_tor():
+    """Owner overrides: 03_ADDITIONS (2026-11-14) set mode: direct; 05_M10
+    section 1 (2026-11-30) reversed it to mode: auto (direct first for easy
+    hosts, the proxy pool for configured-hard hosts and after any block).
+    Tor is never a default - it stays a targeted per-site fallback."""
     network = load_yaml("network.yaml")
-    assert network["mode"] == "direct"
-    assert network["proxy"]["enabled"] is False
+    assert network["mode"] == "auto"
+    assert network["proxy"]["enabled"] is False   # empty pool until the owner adds proxies
     assert network["tor"]["enabled"] is False
     assert network["tor"]["per_site"] == []  # nothing routes via tor by default
 

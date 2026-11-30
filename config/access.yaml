@@ -1,0 +1,76 @@
+# Access layer config (05_M10 sections 5 and 5.1, task M10.0.3).
+# Validated strictly by src/buyerintel/access/config.py (pydantic, unknown
+# keys are an error). The provider base URLs are the spec's starting points;
+# each one is re-verified against the provider's documentation before its
+# solver ships (rule A4) and fixed HERE, not in code.
+# Authority split: rung switches stay in config/enrich.yaml ladder:, service
+# flags stay in config/engines.yaml escalation:, everything new lives here.
+version: 1
+mode: auto                 # auto | pool | direct
+timeout_s: 30
+max_rotations: 3           # proxy+profile rotations per URL before escalating a rung
+min_visible_chars: 500     # below this a 200 page counts as a JavaScript shell
+browser:
+  headless: true           # true | false | auto (auto: headed after a headless challenge)
+  solve_cloudflare: true
+  real_chrome: false       # true needs Google Chrome installed
+  hide_canvas: true
+  block_webrtc: true
+  allow_webgl: true
+  google_search_referer: true
+  disable_resources: false
+  max_concurrent: 2        # simultaneous browsers
+profiles:
+  pool_size: 12
+  rotate_after_requests: 40
+  rotate_after_block: true
+  persist_dir: data/profiles
+proxies:
+  files: [config/proxies.txt]
+  gateways: []             # [{name: gw1, url: 'http://user:pass@host:port', country: ANY, sticky_minutes: 10}]
+  public_sources:
+    enabled: true
+    urls: ['https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=protocolipport&format=text']
+    max_pool: 200
+  health:
+    check_url: 'https://www.google.com/generate_204'
+    interval_s: 300
+    timeout_s: 15
+    tls_check: true
+  sticky:
+    requests: 25
+    minutes: 10
+  cooldown_s:
+    rate_limited: 600
+    hard_block: 1800
+  per_host: {'google.com': direct_then_pool, 'www.google.com': direct_then_pool, 'maps.google.com': direct_then_pool}
+  per_country: {}          # {CHN: [proxy_id_or_tag, ...]}
+  budgets: {webshare: {mb_per_month: 900}}
+sessions: {persist: true, dir: data/sessions}
+captcha:
+  enabled: true
+  order: [nopecha, llm_vision, capsolver, twocaptcha, capmonster, anticaptcha]   # free first; the paid providers run only if the owner adds a key
+  providers:
+    twocaptcha:  {kind: task_api, base_url: 'https://api.2captcha.com',    key_secret: twocaptcha_api_key}
+    capsolver:   {kind: task_api, base_url: 'https://api.capsolver.com',   key_secret: capsolver_api_key}
+    capmonster:  {kind: task_api, base_url: 'https://api.capmonster.cloud', key_secret: capmonster_api_key}
+    anticaptcha: {kind: task_api, base_url: 'https://api.anti-captcha.com', key_secret: anticaptcha_api_key}
+    nopecha:     {kind: nopecha_token, base_url: 'https://api.nopecha.com', key_secret: nopecha_api_key, quota_per_day: 100}
+    llm_vision:  {kind: llm_vision, task: bulk_extraction, types: [image_text]}
+  limits: {daily_solves: 100, monthly_solves: 2500, max_wait_s: 180, poll_s: 4}   # 0 = unlimited; counts successful solves across all providers
+  proxyless: true          # use the *Proxyless task types unless a provider requires a proxy
+  llm_vision: {min_len: 1, max_len: 12, charset: alnum}
+flaresolverr: {url: 'http://localhost:8191', session_ttl_min: 10, max_timeout_s: 90, use_sessions: true}
+pacing:                    # seconds between requests per exit IP and host class: [min, max]
+  google_serp: [25, 45]
+  google_maps_action: [5, 10]
+  bing: [8, 15]
+  brave: [5, 10]
+  duckduckgo: [5, 10]
+  yandex: [20, 40]
+  baidu: [12, 25]
+  naver: [12, 25]
+  yahoo_japan: [10, 20]
+  default: [2, 5]
+breaker: {challenges: 3, window_minutes: 10, breaker_minutes: 60}
+engine_order: [duckduckgo, brave, bing, regional, google_api, google_html, google_maps]

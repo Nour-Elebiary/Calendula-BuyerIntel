@@ -171,8 +171,10 @@ uv run buyerintel scheduler        # run the scheduler loop (UTC cron)
 
 - No paid APIs for the gates to work (P9); optional keys only improve
   speed or quality.
-- `config/network.yaml`: `direct` is the default egress; the Tor exit
-  node is never used; FlareSolverr and the CAPTCHA solver stay OFF by
-  default behind their config flags.
+- `config/network.yaml`: `auto` is the default egress - direct first for easy
+  hosts, the proxy pool for configured-hard hosts and after any block
+  (05_M10, the owner's decision); the Tor exit node is never used.
+  FlareSolverr and the CAPTCHA solver are ON (free-first chain; the paid
+  providers run only if the owner adds a key).
 - The system logs and recommends outreach - it NEVER sends.
 - Nothing is posted automatically (the content drafts are manual).

@@ -41,11 +41,12 @@ engines:
     url: ""
 
 escalation:
+  # 05_M10 section 1 (the owner's decision): both services are ON (task M10.0.3).
   flaresolverr:
-    enabled: false        # rung 5, off by default (ADD-010)
+    enabled: true         # rung 5, ON (ADD-010); url is the service's own
     url: "http://localhost:8191"
   captcha_solver:
-    enabled: false        # rung 6, off by default (ADD-011)
+    enabled: true         # rung 6, ON (ADD-011); the free-first chain lives in config/access.yaml
     provider: nopecha
     daily_cap: 100
 
