@@ -569,6 +569,9 @@ class WorkItem(Base):
     parent_id: Mapped[int | None] = mapped_column(ForeignKey("work_item.id"))
     run_id: Mapped[int | None] = mapped_column(ForeignKey("pipeline_run.id"))
     dedupe_key: Mapped[str | None] = mapped_column(String(200))
+    # deferrals (05_M10 S3, task M10.1.1): times re-queued by queue.defer()
+    # without consuming an attempt (quota/cooldown waits)
+    deferrals: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     __table_args__ = (
         Index("ix_work_claim", "status", "run_after", "priority"),
         Index("uq_work_active", "job_type", "dedupe_key", unique=True,
@@ -648,6 +651,10 @@ class SearchRun(Base):
     classified: Mapped[dict | None] = mapped_column(JSON)  # counts per result class
     error: Mapped[str | None] = mapped_column(Text)
     work_item_id: Mapped[int | None] = mapped_column(ForeignKey("work_item.id"))
+    # outcome + engine_chain (05_M10 s11.4, task M10.1.1): the run's final
+    # outcome class and the engines tried, each with its outcome
+    outcome: Mapped[str | None] = mapped_column(String(24))
+    engine_chain: Mapped[list | None] = mapped_column(JSON)  # [{engine, outcome, ms}]
 
 
 class ImportBatch(Base):
@@ -707,3 +714,126 @@ class UiView(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str | None] = mapped_column(String(120))
     filters: Mapped[dict | None] = mapped_column(JSON)
+
+
+# ================================================================ M10
+# The access layer's tables (05_M10 sections 6 and 10.8, task M10.1.1).
+# High volume or sensitive: all six are in db/audit.py AUDIT_EXCLUDE.
+# Credentials NEVER enter the database: proxy URLs with credentials live in
+# config/proxies.txt / config/access.yaml and are held in memory keyed by
+# url_hash; the table keeps only the masked display (rule A2/A3).
+
+
+class CaptchaSolve(Base):
+    """One row per solver call, successful or not (05_M10 s6 ledger)."""
+
+    __tablename__ = "captcha_solve"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    ts: Mapped[datetime | None] = mapped_column(DateTime, index=True, default=utcnow)
+    provider: Mapped[str | None] = mapped_column(String(30))
+    challenge_type: Mapped[str | None] = mapped_column(String(30))
+    host: Mapped[str | None] = mapped_column(String(120))
+    ok: Mapped[bool | None] = mapped_column(Boolean)
+    latency_ms: Mapped[int | None] = mapped_column(Integer)
+    task_id: Mapped[str | None] = mapped_column(String(80))
+    error: Mapped[str | None] = mapped_column(String(300))
+    reported_bad: Mapped[bool | None] = mapped_column(Boolean, default=False)
+    __table_args__ = (Index("ix_captcha_solve_provider_ts", "provider", "ts"),)
+
+
+class Proxy(Base):
+    """A proxy exit (05_M10 s6). url_hash is the sha256 of the normalized
+    proxy URL; credentials stay in the config file / memory."""
+
+    __tablename__ = "proxy"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    url_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    display: Mapped[str | None] = mapped_column(String(120))  # scheme, host, port only
+    scheme: Mapped[str | None] = mapped_column(String(10))
+    # kind: datacenter|residential|mobile|gateway|public|unknown
+    kind: Mapped[str | None] = mapped_column(String(12))
+    country: Mapped[str | None] = mapped_column(String(60))
+    tags: Mapped[dict | None] = mapped_column(JSON)
+    # source: file|gateway|public
+    source: Mapped[str | None] = mapped_column(String(10))
+    # status: active|quarantined|dead
+    status: Mapped[str | None] = mapped_column(String(12), default="active")
+    success_ema: Mapped[float | None] = mapped_column(Float, default=0.5)
+    latency_ms_ema: Mapped[int | None] = mapped_column(Integer)
+    fail_streak: Mapped[int | None] = mapped_column(Integer, default=0)
+    uses: Mapped[int | None] = mapped_column(Integer, default=0)
+    last_used: Mapped[datetime | None] = mapped_column(DateTime)
+    last_ok: Mapped[datetime | None] = mapped_column(DateTime)
+    last_checked: Mapped[datetime | None] = mapped_column(DateTime)
+    added_at: Mapped[datetime | None] = mapped_column(DateTime, default=utcnow)
+    quarantine_reason: Mapped[str | None] = mapped_column(String(80))
+
+
+class ProxyHostState(Base):
+    """Per-(proxy, host) cooling and counters (05_M10 s6, s7.4)."""
+
+    __tablename__ = "proxy_host_state"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    proxy_id: Mapped[int] = mapped_column(ForeignKey("proxy.id"))
+    host: Mapped[str | None] = mapped_column(String(120))
+    cooling_until: Mapped[datetime | None] = mapped_column(DateTime)
+    fails: Mapped[int | None] = mapped_column(Integer, default=0)
+    oks: Mapped[int | None] = mapped_column(Integer, default=0)
+    __table_args__ = (UniqueConstraint("proxy_id", "host"),)
+
+
+class FingerprintProfile(Base):
+    """A browser fingerprint profile (05_M10 s6, s8.1); the full profile is
+    the spec JSON. Retired profiles keep their rows for statistics."""
+
+    __tablename__ = "fingerprint_profile"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    spec: Mapped[dict | None] = mapped_column(JSON)
+    country: Mapped[str | None] = mapped_column(String(60))
+    created_at: Mapped[datetime | None] = mapped_column(DateTime, default=utcnow)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime)
+    uses: Mapped[int | None] = mapped_column(Integer, default=0)
+    blocks: Mapped[int | None] = mapped_column(Integer, default=0)
+    retired: Mapped[bool | None] = mapped_column(Boolean, default=False)
+    user_data_dir: Mapped[str | None] = mapped_column(String(260))
+
+
+class SessionState(Base):
+    """Cookies + user agent per (host, profile, proxy) (05_M10 s6, s8.4).
+    Only PUBLIC-site session cookies (consent, clearance) - never account
+    cookies (rule A2); reused only with the user agent and proxy that
+    earned them."""
+
+    __tablename__ = "session_state"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    host: Mapped[str | None] = mapped_column(String(120))
+    profile_id: Mapped[int | None] = mapped_column(ForeignKey("fingerprint_profile.id"))
+    proxy_id: Mapped[int | None] = mapped_column(ForeignKey("proxy.id"))
+    cookies: Mapped[dict | None] = mapped_column(JSON)
+    user_agent: Mapped[str | None] = mapped_column(String(400))
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime)
+    __table_args__ = (UniqueConstraint("host", "profile_id", "proxy_id"),)
+
+
+class AccessAttempt(Base):
+    """One row per fetch attempt (05_M10 s10.8): rung, proxy, profile,
+    outcome, timings, challenge, solver. Notes pass through redact. A
+    daily job prunes rows older than 30 days."""
+
+    __tablename__ = "access_attempt"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    ts: Mapped[datetime | None] = mapped_column(DateTime, index=True, default=utcnow)
+    host: Mapped[str | None] = mapped_column(String(120))
+    host_class: Mapped[str | None] = mapped_column(String(30))
+    rung: Mapped[int | None] = mapped_column(Integer)
+    proxy_id: Mapped[int | None] = mapped_column(Integer)   # id, never the URL
+    profile_id: Mapped[int | None] = mapped_column(Integer)
+    outcome: Mapped[str | None] = mapped_column(String(24))
+    http_status: Mapped[int | None] = mapped_column(Integer)
+    ms: Mapped[int | None] = mapped_column(Integer)
+    bytes: Mapped[int | None] = mapped_column(Integer)
+    challenge: Mapped[str | None] = mapped_column(String(30))
+    solver: Mapped[str | None] = mapped_column(String(30))
+    note: Mapped[str | None] = mapped_column(String(200))
+    __table_args__ = (Index("ix_access_attempt_host_ts", "host", "ts"),)

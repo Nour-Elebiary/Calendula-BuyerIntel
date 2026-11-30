@@ -21,7 +21,7 @@ from buyerintel.db.engine import (
 from buyerintel.db.models import Base, Company
 
 BASELINE = "0001_baseline"
-HEAD = "0005_seed_sources"
+HEAD = "0006_access_tables"
 
 # Exactly the tables of 04_M9 s2.2 (the schema at commit b569d13).
 SPEC_2_2_TABLES = {
@@ -177,7 +177,7 @@ def test_pending_revisions_lists_everything_from_none(tmp_path):
     url = f"sqlite:///{tmp_path / 'pend.db'}"
     assert pending_revisions(url) == [
         BASELINE, "0002_pipeline_tables", "0003_company_stage", "0004_backfill",
-        "0005_seed_sources"]
+        "0005_seed_sources", "0006_access_tables"]
     upgrade_head(url)
     assert pending_revisions(url) == []
 
@@ -284,7 +284,12 @@ def test_audit_excludes_high_volume_tables(session):
     from buyerintel.db import models as m
     from buyerintel.db.audit import AUDIT_EXCLUDE
 
-    assert AUDIT_EXCLUDE == {"work_item", "scrape_run", "search_run"}
+    # 05_M10 s6/s10.8 (task M10.1.1): the six access tables are high volume
+    # or sensitive - never audited.
+    assert AUDIT_EXCLUDE == {"work_item", "scrape_run", "search_run",
+                             "captcha_solve", "proxy", "proxy_host_state",
+                             "fingerprint_profile", "session_state",
+                             "access_attempt"}
     session.add(m.WorkItem(job_type="ENRICH_LIGHT"))
     session.add(m.ScrapeRun(url="https://example.com/list"))
     session.add(m.SearchRun(engine="duckduckgo", query="herbs"))
@@ -512,3 +517,138 @@ def test_backfill_maps_checkpoints_and_profile(tmp_path):
 
     upgrade_head(url)                  # idempotent: re-run does nothing
     upgrade_head(url)
+
+
+# ==================================================== M10 access tables
+
+M10_TABLES = {"captcha_solve", "proxy", "proxy_host_state",
+              "fingerprint_profile", "session_state", "access_attempt"}
+
+
+def test_m10_upgrade_from_m9_data_keeps_data(tmp_path):
+    """Acceptance (M10.1.1): a database already containing M9 data (at
+    0005) upgrades to head; the M9 rows survive; the new columns and the
+    six access tables exist."""
+    from alembic import command
+    from sqlalchemy.orm import sessionmaker
+
+    from buyerintel.db.models import Company
+
+    url = f"sqlite:///{tmp_path / 'm9.db'}"
+    command.upgrade(_alembic_config(url), "0005_seed_sources")
+    engine = make_engine(url)
+    with engine.begin() as conn:
+        conn.execute(text(
+            "INSERT INTO company (canonical_name, country, state, first_seen, confidence) "
+            "VALUES ('M9 Survivor Co', 'DEU', 'active', CURRENT_TIMESTAMP, 0.0)"))
+        conn.execute(text(
+            "INSERT INTO work_item (job_type, status, priority, attempts, "
+            "max_attempts, created_at) "
+            "VALUES ('ENRICH_LIGHT', 'done', 50, 1, 3, CURRENT_TIMESTAMP)"))
+        conn.execute(text(
+            "INSERT INTO search_run (engine, query, ok, result_count, started_at) "
+            "VALUES ('duckduckgo', 'herbs importer', 1, 7, CURRENT_TIMESTAMP)"))
+    engine.dispose()
+
+    assert upgrade_head(url) == HEAD            # == 0006_access_tables
+
+    engine = make_engine(url)
+    tables = set(inspect(engine).get_table_names())
+    assert M10_TABLES <= tables
+
+    work_cols = {c["name"] for c in inspect(engine).get_columns("work_item")}
+    assert "deferrals" in work_cols
+    search_cols = {c["name"] for c in inspect(engine).get_columns("search_run")}
+    assert {"outcome", "engine_chain"} <= search_cols
+
+    from buyerintel.db.models import SearchRun, WorkItem
+
+    session = sessionmaker(bind=engine)()
+    got = session.get(Company, 1)
+    assert got is not None and got.canonical_name == "M9 Survivor Co"
+    item = session.query(WorkItem).one()
+    assert item.status == "done"
+    assert item.deferrals == 0                  # server default on the old row
+    run = session.query(SearchRun).one()
+    assert run.engine == "duckduckgo" and run.result_count == 7
+    assert run.outcome is None and run.engine_chain is None   # new cols start NULL
+    session.close()
+    engine.dispose()
+
+    upgrade_head(url)                           # idempotent
+    upgrade_head(url)
+
+
+def test_access_tables_roundtrip(session):
+    """The six new tables' ORM roundtrip, with the spec's uniques."""
+    from datetime import datetime
+
+    from buyerintel.db import models as m
+
+    now = datetime(2026, 12, 1, 12, 0, 0)
+
+    proxy = m.Proxy(url_hash="a" * 64, display="http://proxy.example:8080",
+                    scheme="http", kind="datacenter", country="DE",
+                    tags={"kind": "residential"}, source="file")
+    session.add(proxy)
+    session.commit()
+    assert proxy.id is not None and proxy.status == "active"
+    assert proxy.success_ema == 0.5 and proxy.fail_streak == 0
+
+    profile = m.FingerprintProfile(spec={"locale": "de-DE"}, country="DE",
+                                   created_at=now)
+    session.add(profile)
+    session.commit()
+
+    state = m.SessionState(host="google.com", profile_id=profile.id,
+                           proxy_id=proxy.id, cookies={"CONSENT": "YES"},
+                           user_agent="UA", updated_at=now)
+    session.add(state)
+    session.commit()
+
+    host_state = m.ProxyHostState(proxy_id=proxy.id, host="google.com")
+    session.add(host_state)
+    session.commit()
+
+    solve = m.CaptchaSolve(ts=now, provider="nopecha", challenge_type="hcaptcha",
+                           host="example.com", ok=True, latency_ms=800,
+                           task_id="t1")
+    session.add(solve)
+    attempt = m.AccessAttempt(ts=now, host="google.com", host_class="google_serp",
+                              rung=3, proxy_id=proxy.id, profile_id=profile.id,
+                              outcome="ok", http_status=200, ms=1500, bytes=42000,
+                              challenge=None, solver=None, note="ok")
+    session.add(attempt)
+    session.commit()
+
+    assert session.query(m.CaptchaSolve).one().reported_bad is False   # default 0
+    assert session.query(m.ProxyHostState).one().fails == 0
+    # the spec's uniques
+    assert session.query(m.SessionState).filter_by(
+        host="google.com", profile_id=profile.id, proxy_id=proxy.id).count() == 1
+    assert session.query(m.Proxy).filter_by(url_hash="a" * 64).count() == 1
+
+
+def test_defer_increments_deferrals_and_keeps_attempts(session_factory, monkeypatch):
+    """The M10.0.5 defer() primitive now also increments the deferrals
+    counter (added in this migration) - and still never consumes an
+    attempt."""
+    from datetime import timedelta
+
+    from buyerintel.db.models import WorkItem
+    from buyerintel.pipeline.queue import defer, enqueue
+    from buyerintel.timeutil import utcnow
+
+    session = session_factory()
+    item_id = enqueue(session, "DEFER_COL", dedupe_key="DEFER_COL:1")
+    session.commit()
+    item = session.get(WorkItem, item_id)
+    # simulate the claim's +1 (as the worker's claim would have done)
+    item.attempts = 1
+    session.commit()
+
+    defer(session, item, utcnow() + timedelta(minutes=10), "cooling")
+    assert item.status == "queued"
+    assert item.attempts == 0                   # the +1 undone
+    assert item.deferrals == 1                  # counted
+    assert "cooling" in (item.error or "")

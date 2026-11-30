@@ -13,22 +13,61 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: none in progress (M10.0.5 done and committed; see the Completed list).
-- Files touched in M10.0.5: `src/buyerintel/pipeline/queue.py` (NEW `defer()` primitive),
-  `src/buyerintel/pipeline/worker.py` (`JobOutcome.run_after`, the defer branch in
-  `_execute`, the `deferred` stats key), `src/buyerintel/pipeline/jobs/_defer.py` (NEW -
-  `deferred_outcome(exc)`), `src/buyerintel/cli.py` (`work` line shows
-  `deferred=`), `tests/test_defer.py` (NEW, 5 tests), `docs/M10_CAPTURE_LOG.md` (+1
-  line), `docs/DECISIONS.md` (+1 row), this file.
-- Next exact step: start M10.1.1 (section 6, 10.8, 11.4, 0.5: ONE migration - the five
-  tables of section 6, `access_attempt`, `work_item.deferrals` (the defer() primitive
-  increments it from M10.1.1 on), `search_run.outcome` + `search_run.engine_chain`;
-  models; AUDIT_EXCLUDE. Acceptance: the migration test upgrades a database that already
-  contains M9 data and keeps it).
+- Task: none in progress (M10.1.1 done and committed; see the Completed list).
+- Files touched in M10.1.1: `migrations/versions/0006_access_tables.py` (NEW - the one
+  migration: 6 tables + work_item.deferrals + search_run.outcome/engine_chain),
+  `src/buyerintel/db/models.py` (CaptchaSolve, Proxy, ProxyHostState, FingerprintProfile,
+  SessionState, AccessAttempt + the new columns), `src/buyerintel/db/audit.py`
+  (AUDIT_EXCLUDE + the 6 names), `src/buyerintel/pipeline/queue.py` (defer() now
+  increments deferrals), `tests/test_migrations.py` (+3 tests, HEAD constant,
+  AUDIT_EXCLUDE + pending-revision assertions), `tests/test_sources_registry.py` (the
+  hardcoded 0005-head assertions follow the chain to 0006), `docs/M10_CAPTURE_LOG.md`
+  (+1 line), `docs/DECISIONS.md` (+1 row), this file.
+- Next exact step: start M10.1.2 (`access/types.py`: `Attempt`, `Challenge`, `Solution`,
+  `FingerprintProfile`, the outcome-class enum with the eleven classes of section 4.2,
+  `AccessError`, `Deferred`, `QuotaExhausted`. Acceptance: unit tests for construction
+  and serialization (no secrets in any repr)).
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.1.1** (2026-12-01) (sections 6, 10.8, 11.4) ONE migration
+  `0006_access_tables`: the five section-6 tables (`captcha_solve` with (ts) +
+  (provider, ts) indexes, `proxy` with the url_hash unique + masked display,
+  `proxy_host_state` with the (proxy_id, host) unique, `fingerprint_profile`,
+  `session_state` with the (host, profile_id, proxy_id) unique), the `access_attempt`
+  log (s10.8, (ts) + (host, ts) indexes, proxy_id/profile_id as plain ids - never URLs),
+  `work_item.deferrals` (server_default '0' - old rows backfill to 0),
+  `search_run.outcome` + `search_run.engine_chain`. Models added for all six;
+  AUDIT_EXCLUDE grew by the six names (all high volume or sensitive). `queue.defer()`
+  now increments `deferrals` (the counter promised in M10.0.5). Three pre-existing
+  tests asserted the old chain head / the old AUDIT_EXCLUDE exact set and were updated
+  to the M10 truth (test_migrations HEAD + pending-revisions list, the audit-exact-set
+  assertion, test_sources_registry's two 0005-head assertions). Acceptance: the
+  migration test upgrades a database that already contains M9 data and keeps it. Proof:
+
+  ```text
+  $ uv run pytest tests/test_migrations.py -q
+  # incl. THE ACCEPTANCE: test_m10_upgrade_from_m9_data_keeps_data - a DB at 0005 with
+  # M9 company/work_item/search_run rows upgrades to 0006; the rows survive (company
+  # canonical_name intact, work_item.deferrals == 0 from the server default, the new
+  # search_run columns NULL); upgrade head twice more: no error.
+
+  $ uv run pytest tests/test_migrations.py tests/test_defer.py tests/test_queue.py tests/test_worker.py -q
+  48 passed   (junitxml: tests=48 failures=0 errors=0)
+
+  $ uv run pytest    # full suite after the last ruff pass
+  1189 passed / 0 failed / 3 skipped   (junitxml: tests=1189 failures=0 errors=0 skipped=3)
+  # +3 over M10.0.5; the 3 skips are tests/test_coverage_gate.py without a .coverage
+
+  $ uv run ruff check src/buyerintel/db/ src/buyerintel/pipeline/queue.py migrations/versions/0006_access_tables.py tests/
+  All checks passed!
+  ```
+
+  Rule A4: no external surface parsed (schema DDL only); the alembic chain head and the
+  SQLite server_default backfill behavior were confirmed by execution and logged in
+  `docs/M10_CAPTURE_LOG.md`.
 
 - [x] **M10.0.5** (2026-11-30) (S3) Deferral in the queue: `JobOutcome` gained
   `run_after`; `worker._execute` defers when `status='retry'` carries a `run_after`

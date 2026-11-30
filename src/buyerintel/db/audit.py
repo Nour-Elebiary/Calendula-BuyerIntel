@@ -24,7 +24,13 @@ from buyerintel.db.models import AuditLog, Base
 # Tables whose changes are audited (all model tables except the log itself).
 # 04_M9 s4.1: work_item, scrape_run and search_run are high-volume logs and
 # are excluded from auditing entirely.
-AUDIT_EXCLUDE = {"work_item", "scrape_run", "search_run"}
+# 05_M10 s6/s10.8 (task M10.1.1): the six access tables are high volume or
+# sensitive - never audited (also keeps proxy/cookie data out of audit_log).
+AUDIT_EXCLUDE = {
+    "work_item", "scrape_run", "search_run",
+    "captcha_solve", "proxy", "proxy_host_state",
+    "fingerprint_profile", "session_state", "access_attempt",
+}
 
 TRACKED = {
     mapper.class_.__tablename__: mapper.class_

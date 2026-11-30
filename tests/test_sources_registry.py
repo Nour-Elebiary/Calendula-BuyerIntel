@@ -83,7 +83,7 @@ def test_seed_sources_migration_creates_expo_rows(tmp_path):
     from buyerintel.discover import known_expos
 
     url = f"sqlite:///{tmp_path / 'seed.db'}"
-    assert upgrade_head(url) == "0005_seed_sources"
+    assert upgrade_head(url) == "0006_access_tables"   # the chain now ends at 0006
     s = sessionmaker(bind=make_engine(url))()
     rows = s.scalars(select(Expo)).all()
     expected = set(known_expos().values())       # yaml expo names per stem
@@ -143,8 +143,8 @@ def test_cli_sources_seed(tmp_path, monkeypatch):
 
     r = runner.invoke(app, ["sources-seed"])
     assert r.exit_code == 0, r.output
-    assert "0005_seed_sources" in r.output
+    assert "0006_access_tables" in r.output
     # second run: still at head, still no duplicates
     r = runner.invoke(app, ["sources-seed"])
     assert r.exit_code == 0, r.output
-    assert "0005_seed_sources" in r.output
+    assert "0006_access_tables" in r.output

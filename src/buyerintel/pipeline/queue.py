@@ -6,7 +6,7 @@
   see the DECISIONS row for why this replaces `BEGIN IMMEDIATE`.
 - `complete` / `fail`: mark outcomes; backoff is 60 s * 4**(attempts-1).
 - `defer`: re-queue at a given time WITHOUT consuming an attempt
-  (05_M10 S3, task M10.0.5).
+  (05_M10 S3, task M10.0.5; counts in work_item.deferrals, M10.1.1).
 - `recover_stale_locks`: running rows with a locked_at older than 30 minutes
   (or with no lock at all) return to `queued`.
 
@@ -185,6 +185,7 @@ def defer(session: Session, item: WorkItem, run_after,
     item.status = "queued"
     item.run_after = run_after
     item.attempts = max(0, item.attempts - 1)
+    item.deferrals = (item.deferrals or 0) + 1   # M10.1.1: the counter column
     item.locked_by = None
     item.locked_at = None
     session.commit()
