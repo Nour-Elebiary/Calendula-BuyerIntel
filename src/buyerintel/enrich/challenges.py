@@ -20,8 +20,16 @@ class FlareSolverrError(Exception):
     pass
 
 
-def flaresolverr_fetch(url: str, *, timeout: float = 75.0) -> dict | None:
+def flaresolverr_fetch(url: str, *, timeout: float = 75.0,
+                       proxy_url: str | None = None) -> dict | None:
     """Solve a Cloudflare-style challenge for `url` via a local FlareSolverr.
+
+    `proxy_url` is a CREDENTIAL-LESS proxy URL - request.get's `proxy`
+    object is `{'url': scheme://host:port}` and the README (opened
+    2026-12-02) says username/password are not supported for request.get;
+    access/plumbing.py's flaresolverr_proxy_object refuses
+    credential-bearing proxies and supplies the note for the attempt
+    record.
 
     Returns the solution dict (cookies, userAgent, html) or None on refusal.
     Raises FlareSolverrError when the service is enabled but unreachable.
@@ -30,10 +38,14 @@ def flaresolverr_fetch(url: str, *, timeout: float = 75.0) -> dict | None:
     if not cfg.get("enabled"):
         return None
     base = (cfg.get("url") or "http://localhost:8191").rstrip("/")
+    payload: dict = {"cmd": "request.get", "url": url,
+                     "maxTimeout": int(timeout * 1000)}
+    if proxy_url:
+        payload["proxy"] = {"url": proxy_url}
     try:
         response = httpx.post(
             f"{base}/v1",
-            json={"cmd": "request.get", "url": url, "maxTimeout": int(timeout * 1000)},
+            json=payload,
             timeout=timeout + 15,
         )
         response.raise_for_status()

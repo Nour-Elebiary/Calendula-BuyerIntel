@@ -13,21 +13,74 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: none in progress (M10.2.3's 7.4/S6 remainder done and committed; see the
-  Completed list).
-- Files touched in the remainder commit: `src/buyerintel/access/selection.py` (+report,
-  +ProxySelector.report, +spent_budget_tags, budget filtering in _pool and
-  _sticky_proxy, 7.4 constants imported from proxy_health), `tests/test_proxy_feedback.py`
-  (NEW, 14 tests), `docs/M10_CAPTURE_LOG.md` (+1 line), `docs/DECISIONS.md` (+1 row),
-  this file.
-- Next exact step: start M10.2.4 (section 7.5 plumbing for rungs 1, 2, 3 and 5:
-  confirm each library's accepted proxy forms with `inspect`, write the results in
-  DECISIONS, and test with a local forward proxy for a plain-HTTP target. Acceptance:
-  `uv run pytest tests/test_proxy_plumbing.py -q`).
+- Task: none in progress (M10.2.4 done and committed; see the Completed list).
+- Files touched in M10.2.4: `src/buyerintel/access/plumbing.py` (NEW - httpx_kwargs,
+  scrapling_fetcher_kwargs, stealthy_fetcher_kwargs, flaresolverr_proxy_object),
+  `src/buyerintel/enrich/challenges.py` (+flaresolverr_fetch's backward-compatible
+  proxy_url= kwarg), `tests/test_proxy_plumbing.py` (NEW, 12 tests incl. the
+  forward-proxy acceptance), `docs/M10_CAPTURE_LOG.md` (+3 lines), `docs/DECISIONS.md`
+  (+1 row), this file.
+- Next exact step: start M10.2.5 (section 7.1/7.2 daily operations: CLI `proxy-import`,
+  `proxy-list`, `proxy-test`, `proxy-remove`; jobs `PROXY_HEALTH` and `PROXY_REFRESH`;
+  scheduler tasks. Acceptance: CliRunner tests; importing the same file twice creates
+  no duplicates).
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.2.4** (2026-12-02) (section 7.5, tests per 7.6) `access/plumbing.py` -
+  the per-rung proxy-argument assembly, every form confirmed with `inspect` (results
+  in DECISIONS, as the task requires): rung 1 `httpx_kwargs` (proxy=<str>, credentials
+  ride inside the URL); rung 2 `scrapling_fetcher_kwargs` (GetRequestParams types
+  proxy as Optional[str] + proxy_auth as Optional[Tuple[str, str]] - a dict is NOT
+  accepted, so the credentials are SPLIT out of the URL); rung 3
+  `stealthy_fetcher_kwargs` (StealthSession: str | dict | tuple - the dict form
+  {server, username, password} is built, the server key never carries credentials);
+  rung 5 `flaresolverr_proxy_object` ({'url': scheme://host:port}, scheme mandatory -
+  the README opened 2026-12-02 says request.get does NOT support username/password
+  (sessions.create does), so a credential-bearing proxy is REFUSED with the attempt
+  note, exactly 7.5's requirement) + `flaresolverr_fetch`'s backward-compatible
+  `proxy_url=` kwarg in enrich/challenges.py. scrapling's ProxyRotator exists but is
+  NOT used (7.5's last bullet - selection is ours). Acceptance: `uv run pytest
+  tests/test_proxy_plumbing.py -q` - the local forward proxy proves the plumbing.
+  Proof:
+
+  ```text
+  $ uv run pytest tests/test_proxy_plumbing.py -q
+  12 passed   (junitxml: tests=12 failures=0 errors=0 skipped=0)
+  # THE ACCEPTANCE: a tiny local FORWARD proxy relaying absolute-URI GETs to a local
+  # plain-HTTP target, recording what it relays - httpx.get (rung 1) and scrapling's
+  # Fetcher.get (rung 2) both fetched the target's body THROUGH the stub (a client
+  # that ignored the proxy would leave the relay log empty);
+  # the inspect evidence pinned in a test (httpx proxy= kwarg + both TypedDicts);
+  # rung 2's proxy_auth tuple form accepted by the real Fetcher.get;
+  # rung 3's dict form asserted (assembly) + the REAL StealthyFetcher.fetch through
+  # the stub @pytest.mark.browser (ran - 0 skipped, Chromium installed);
+  # rung 5: url-only proxy object for credential-less, socks5 scheme kept,
+  # credentials REFUSED with the note, and the wired flaresolverr_fetch sends
+  # {"proxy": {"url": ...}} in the POST json (proven against a LOCAL stub service);
+  # the plumbing never logs credentials (caplog)
+
+  $ uv run pytest    # full suite after the last ruff pass
+  1295 passed / 0 failed / 3 skipped   (junitxml: tests=1295 failures=0 errors=0 skipped=3)
+  # +12 over the M10.2.3 remainder; the 3 skips are tests/test_coverage_gate.py
+  # without a .coverage
+
+  $ uv run ruff check src/buyerintel/access/plumbing.py src/buyerintel/enrich/challenges.py tests/test_proxy_plumbing.py
+  All checks passed!   (1 auto-fixable finding fixed BEFORE the full suite ran)
+  ```
+
+  Rule A4: the FlareSolverr README was opened TODAY (2026-12-02) - request.get's
+  proxy takes NO credentials (supersedes the section 2.3 note's uncertainty);
+  scrapling's TypedDicts introspected on the installed 0.5.1; the local forward-proxy
+  capture is logged in `docs/M10_CAPTURE_LOG.md`. Deviations (one DECISIONS row):
+  access/plumbing.py is a pure assembly layer - enrich/fetch.py's rungs are NOT
+  rewired (the AccessClient, section 10, wires them); session.create's
+  credential support is NOT built (request.get + session ignores the request-level
+  proxy); rung 3's browser test proves the FORM (Chromium may bypass a proxy for
+  loopback; the routed proof is rungs 1 and 2); captcha tasks stay Proxyless via
+  captcha.proxyless: true.
 
 - [x] **M10.2.3 remainder** (2026-12-02) (sections 7.4 + S6 - the rest of M10.2.3's
   acceptance line, found missing when M10.2.4's task list entry was re-read)
