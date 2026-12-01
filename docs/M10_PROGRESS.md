@@ -13,20 +13,64 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: none in progress (M10.2.1 done and committed; see the Completed list).
-- Files touched in M10.2.1: `src/buyerintel/access/proxies.py` (NEW - parse_proxy_line,
-  normalize_proxy_url, mask_display, ProxyEntry, sync_file_proxies, sync_gateways,
-  parse_public_list, sync_public_proxies, the get_raw_url memory registry),
-  `tests/test_proxy_loaders.py` (NEW, 16 tests), `docs/M10_CAPTURE_LOG.md` (+1 line),
-  `docs/DECISIONS.md` (+1 row), this file.
-- Next exact step: start M10.2.2 (section 7.2: health checks through `httpx` with the
-  proxy argument confirmed by `inspect`, TLS-verification quarantine, country tags,
-  revival. Acceptance: tests with a local stub proxy and a stub that presents an
-  untrusted certificate (or a simulated TLS error)).
+- Task: none in progress (M10.2.2 done and committed; see the Completed list).
+- Files touched in M10.2.2: `src/buyerintel/access/proxy_health.py` (NEW - check_proxy,
+  check_all, resolve_country, HealthResult, the _http_get indirection point, TLS-cause
+  detection), `tests/test_proxy_health.py` (NEW, 9 tests incl. the local stub-proxy
+  plumbing capture), `docs/M10_CAPTURE_LOG.md` (+1 line), `docs/DECISIONS.md` (+1 row),
+  this file.
+- Next exact step: start M10.2.3 (section 7.3: `choose(host, *, country=None,
+  exclude=(), session_key=None) -> Proxy | None` - policy / candidates / stickiness /
+  weighted pick, with section 7.6's unit tests on a fake clock).
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.2.2** (2026-12-01) (section 7.2, feedback per 7.4) `access/proxy_health.py`:
+  `check_proxy` (one check through one proxy - `httpx.get(check_url, proxy=<raw url>,
+  timeout=health.timeout_s)`, the `proxy=` kwarg name verified by inspect for 0.28.1;
+  200/204 within timeout_s is ok; ok updates latency_ms_ema + last_checked/last_ok,
+  raises success_ema by 0.1*(1-ema), clears fail_streak and REVIVES a quarantined or
+  dead proxy; a network failure lowers success_ema by 0.2*ema and increments
+  fail_streak - three consecutive quarantine 30 min reason 'network', ten mark dead;
+  a TLS verification error (ssl.SSLCertVerificationError anywhere in the cause chain)
+  quarantines IMMEDIATELY with reason 'tls_untrusted'; `verify` is NEVER disabled -
+  gated by a source-grep test), `check_all` (sweeps active + quarantined + dead,
+  returns checked/ok/network/tls_untrusted counts), `resolve_country` (by tag only -
+  geo_check_url has no live capture per A4, a documented no-op that never calls the
+  network). Acceptance: tests with a local stub proxy and a stub that presents an
+  untrusted certificate (or a simulated TLS error). Proof:
+
+  ```text
+  $ uv run pytest tests/test_proxy_health.py -q
+  9 passed   (junitxml: tests=9 failures=0 errors=0)
+  # THE ACCEPTANCE: a local ThreadingHTTPServer stub forward proxy - httpx's request
+  # goes THROUGH proxy= and the 204 marks the proxy healthy (plumbing half);
+  # a simulated ssl.SSLCertVerificationError (cryptography is not installed; the task
+  # allows the simulated error) chained into httpx.ConnectError quarantines with
+  # reason tls_untrusted (TLS half). Plus: success_ema rise capped at 1.0, network
+  # failure lowers ema + 3rd failure quarantines 'network', 10 failures -> dead,
+  # a passing check revives quarantined AND dead rows, check_all sweep counts,
+  # country by tag only / geo hook a no-op, never-verify=False source grep
+
+  $ uv run pytest    # full suite after the last ruff pass
+  1248 passed / 0 failed / 3 skipped   (junitxml: tests=1248 failures=0 errors=0 skipped=3)
+  # +9 over M10.2.1; the 3 skips are tests/test_coverage_gate.py without a .coverage
+
+  $ uv run ruff check src/buyerintel/access/proxy_health.py tests/test_proxy_health.py
+  All checks passed!   (4 auto-fixable findings fixed BEFORE the full suite ran)
+  ```
+
+  Rule A4: `httpx.get`'s `proxy=` kwarg confirmed by inspect for 0.28.1 (section 7.2's
+  explicit requirement); the TLS-error shape is simulated (cryptography not installed -
+  the task text allows it), the plumbing half is a REAL capture (the local stub proxy
+  answered httpx's through-the-proxy request) - logged in `docs/M10_CAPTURE_LOG.md`.
+  Deviations (one DECISIONS row): health checks apply 7.4's ema/streak feedback in
+  addition to 7.2's latency/last_checked update; non-200/204 = network failure;
+  latency EMA 0.7*old + 0.3*new; geo_check_url unimplemented pending an A4 capture;
+  no-raw-url-in-memory = logged technical skip; check_all sweeps all statuses (7.4's
+  revival).
 
 - [x] **M10.2.1** (2026-12-01) (sections 5 + 6 + 7.1) `access/proxies.py` - the three
   loaders: `parse_proxy_line` (section 5's format: scheme/user/pass/host/port +
