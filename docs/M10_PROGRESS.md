@@ -13,19 +13,67 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: none in progress (M10.2.2 done and committed; see the Completed list).
-- Files touched in M10.2.2: `src/buyerintel/access/proxy_health.py` (NEW - check_proxy,
-  check_all, resolve_country, HealthResult, the _http_get indirection point, TLS-cause
-  detection), `tests/test_proxy_health.py` (NEW, 9 tests incl. the local stub-proxy
-  plumbing capture), `docs/M10_CAPTURE_LOG.md` (+1 line), `docs/DECISIONS.md` (+1 row),
-  this file.
-- Next exact step: start M10.2.3 (section 7.3: `choose(host, *, country=None,
-  exclude=(), session_key=None) -> Proxy | None` - policy / candidates / stickiness /
-  weighted pick, with section 7.6's unit tests on a fake clock).
+- Task: none in progress (M10.2.3 done and committed; see the Completed list).
+- Files touched in M10.2.3: `src/buyerintel/access/selection.py` (NEW - ProxySelector
+  .choose with the 7.3 policy / candidates / stickiness / weighted pick, the in-memory
+  binding registry, clear_bindings + get_binding, _had_block over access_attempt's
+  (host, ts) index), `tests/test_proxy_selection.py` (NEW, 19 tests / 21 items incl.
+  the 7.6 policy table test), `docs/M10_CAPTURE_LOG.md` (+1 line),
+  `docs/DECISIONS.md` (+1 row), this file.
+- Next exact step: start M10.2.4 (section 7.4: `report(proxy, host, outcome)` - ok /
+  rate_limited / hard_block / challenge / network feedback, per-host cooling with
+  cooldown_s, 3-in-a-row quarantine + 10 -> dead, section 7.6's fake-clock tests).
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.2.3** (2026-12-01) (section 7.3, tests per 7.6) `access/selection.py`:
+  `ProxySelector(session, config).choose(host, *, country=None, exclude=(),
+  session_key=None, now=)` - section 7.3's signature exactly. POLICY (7.3.1): mode
+  direct -> None, per_host 'pool' forces a proxy, 'direct' forces None, 'auto' None for
+  hosts with no block in the last 24 hours and not listed in per_host (the block query
+  rides access_attempt's (host, ts) index); pool empty -> None + log
+  `no_proxy_available`. CANDIDATES (7.3.2): active, not cooling for THIS host
+  (proxy_host_state.cooling_until), not in exclude (proxy ids), country matching with a
+  `country_fallback` log when none match. STICKINESS (7.3.3): an active binding (fewer
+  than sticky.requests uses, younger than sticky.minutes) returns the bound proxy; the
+  bound proxy is re-validated (active, not excluded) and a dead binding is dropped;
+  bindings live in an in-memory registry (section 6 defines NO binding table). WEIGHTED
+  PICK (7.3.4): weight = max(0.05, success_ema) ** 2 / max(1, latency_s), ties broken
+  by least recently used; a successful pick increments uses and sets last_used and
+  records the binding. Acceptance: section 7.6's pure unit tests with a fake clock and
+  a table test for the policy rules. Proof:
+
+  ```text
+  $ uv run pytest tests/test_proxy_selection.py -q
+  21 passed   (junitxml: tests=21 failures=0 errors=0)
+  # the 7.6 TABLE TEST for the policy rules (10 rows: direct mode, per_host pool/
+  # direct/direct_then_pool x auto/pool x block/no-block, fake clock),
+  # pool-empty -> None + no_proxy_available (caplog), cooling for THIS host excluded
+  # but other hosts not + cooling-until-the-past not cooling, exclude + dead +
+  # quarantined removed, country match + country_fallback + untagged fallback,
+  # sticky reuse until sticky.requests exhausted, sticky expiry after sticky.minutes,
+  # sticky binding to a dead proxy dropped, weighted pick prefers higher ema (and
+  # flips when the weights flip), lower latency + LRU tie-break, uses/last_used/
+  # binding recorded
+
+  $ uv run pytest    # full suite after the last ruff pass
+  1269 passed / 0 failed / 3 skipped   (junitxml: tests=1269 failures=0 errors=0 skipped=3)
+  # +21 over M10.2.2; the 3 skips are tests/test_coverage_gate.py without a .coverage
+
+  $ uv run ruff check src/buyerintel/access/selection.py tests/test_proxy_selection.py
+  All checks passed!   (1 auto-fixable finding fixed BEFORE the full suite ran)
+  ```
+
+  Rule A4: no external surface parsed (pure selection logic over our own tables; the
+  config values were read today from `config/access.yaml` + `access/config.py` - mode,
+  sticky 25/10, the PerHostPolicy Literal) - logged in `docs/M10_CAPTURE_LOG.md`.
+  Deviations (one DECISIONS row): choose is a method on ProxySelector; sticky bindings
+  in memory (no section 6 table); 'had a block' = a blocking outcome class on
+  access_attempt within 24h; direct_then_pool = direct until a block in 24h then pool;
+  pure-argmax weighted pick (no sampling scheme named); sticky re-validation of the
+  bound proxy; uses/last_used written at pick time; exclude = proxy ids.
 
 - [x] **M10.2.2** (2026-12-01) (section 7.2, feedback per 7.4) `access/proxy_health.py`:
   `check_proxy` (one check through one proxy - `httpx.get(check_url, proxy=<raw url>,
