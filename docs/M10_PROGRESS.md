@@ -13,20 +13,71 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: none in progress (M10.2.3 done and committed; see the Completed list).
-- Files touched in M10.2.3: `src/buyerintel/access/selection.py` (NEW - ProxySelector
-  .choose with the 7.3 policy / candidates / stickiness / weighted pick, the in-memory
-  binding registry, clear_bindings + get_binding, _had_block over access_attempt's
-  (host, ts) index), `tests/test_proxy_selection.py` (NEW, 19 tests / 21 items incl.
-  the 7.6 policy table test), `docs/M10_CAPTURE_LOG.md` (+1 line),
-  `docs/DECISIONS.md` (+1 row), this file.
-- Next exact step: start M10.2.4 (section 7.4: `report(proxy, host, outcome)` - ok /
-  rate_limited / hard_block / challenge / network feedback, per-host cooling with
-  cooldown_s, 3-in-a-row quarantine + 10 -> dead, section 7.6's fake-clock tests).
+- Task: none in progress (M10.2.3's 7.4/S6 remainder done and committed; see the
+  Completed list).
+- Files touched in the remainder commit: `src/buyerintel/access/selection.py` (+report,
+  +ProxySelector.report, +spent_budget_tags, budget filtering in _pool and
+  _sticky_proxy, 7.4 constants imported from proxy_health), `tests/test_proxy_feedback.py`
+  (NEW, 14 tests), `docs/M10_CAPTURE_LOG.md` (+1 line), `docs/DECISIONS.md` (+1 row),
+  this file.
+- Next exact step: start M10.2.4 (section 7.5 plumbing for rungs 1, 2, 3 and 5:
+  confirm each library's accepted proxy forms with `inspect`, write the results in
+  DECISIONS, and test with a local forward proxy for a plain-HTTP target. Acceptance:
+  `uv run pytest tests/test_proxy_plumbing.py -q`).
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.2.3 remainder** (2026-12-02) (sections 7.4 + S6 - the rest of M10.2.3's
+  acceptance line, found missing when M10.2.4's task list entry was re-read)
+  `access/selection.py` additions: `report(session, proxy, host, outcome, *,
+  cooldown_s, now=)` - section 7.4 VERBATIM: ok raises success_ema by 0.1*(1-ema),
+  clears fail_streak, increments oks (on proxy_host_state); rate_limited sets
+  cooling_until = now + cooldown_s.rate_limited for THAT host and increments fails;
+  hard_block and challenge outcomes set cooldown_s.hard_block; network lowers ema by
+  0.2*ema and increments fail_streak - three in a row quarantine (reason 'network'),
+  ten mark dead; geo_block/js_shell/consent_wall/not_found are ignored (7.4 does not
+  name them for the proxy). The 7.4 numbers are imported from proxy_health (one
+  source). Plus `ProxySelector.report` (binds the config cooldowns) and the S6
+  budgets: `spent_budget_tags` (bytes summed from access_attempt per UTC calendar
+  month, per tag; 1 MB = 1,000,000 bytes; spent = >= cap; 0 = unlimited) filtering
+  both the candidate pool AND sticky bindings. Acceptance: fake-clock tests covering
+  every rule of 7.4 and S6. Proof:
+
+  ```text
+  $ uv run pytest tests/test_proxy_feedback.py -q
+  14 passed   (junitxml: tests=14 failures=0 errors=0)
+  # ok raises ema + clears streak + oks on proxy_host_state; rate_limited cools
+  # THAT host only (selection excludes the pair, other hosts still pick it);
+  # hard_block + the 3 challenge outcomes set the hard_block cooldown (4 outcomes);
+  # network: ema down, 3 -> quarantined, 8 still quarantined, 10 -> dead;
+  # ok in the middle resets the streak so a fresh 3 quarantine again;
+  # unhandled outcomes change nothing; report never logs the raw URL/credentials
+  # (caplog); the selector method binds the config cooldowns;
+  # S6: a spent tag is not chosen (9 MB under a 10 MB cap chosen, 11 MB not),
+  # calendar-month scoped (last month's bytes ignored) + the cap inclusive,
+  # decimal MB (2,000,000 bytes of a 2 MB cap = spent), exhausted pool -> None +
+  # no_proxy_available, sticky binding to a spent proxy dropped, cap 0 unlimited
+
+  $ uv run pytest    # full suite after the last ruff pass
+  1283 passed / 0 failed / 3 skipped   (junitxml: tests=1283 failures=0 errors=0 skipped=3)
+  # +14 over M10.2.3; the 3 skips are tests/test_coverage_gate.py without a .coverage
+
+  $ uv run ruff check src/buyerintel/access/selection.py tests/test_proxy_feedback.py
+  All checks passed!   (3 auto-fixable findings fixed BEFORE the full suite ran)
+  ```
+
+  Rule A4: no external surface parsed (pure feedback/budget logic over our own tables;
+  cooldown_s 600/1800 and `budgets: {webshare: {mb_per_month: 900}}` read today from
+  config/access.yaml; BudgetConfig.mb_per_month 0=unlimited at config.py:79;
+  AccessAttempt.bytes at models.py:835) - logged in `docs/M10_CAPTURE_LOG.md`.
+  Deviations (one DECISIONS row): report() in selection.py next to choose(); numbers
+  imported from proxy_health; oks/fails on proxy_host_state; unnamed outcomes ignored;
+  quarantine has no timestamp (no column in section 6's table - the health loop's
+  re-test lifts it); decimal MB + inclusive cap; tags must be key=value tokens (the
+  parser drops bare tags); sticky respects budgets; S6's disable_resources=True is
+  browser-fetch plumbing (section 8.2, M10.3).
 
 - [x] **M10.2.3** (2026-12-01) (section 7.3, tests per 7.6) `access/selection.py`:
   `ProxySelector(session, config).choose(host, *, country=None, exclude=(),
