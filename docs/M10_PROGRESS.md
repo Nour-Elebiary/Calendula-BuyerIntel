@@ -13,20 +13,57 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: none in progress (M10.1.2 done and committed; see the Completed list).
-- Files touched in M10.1.2: `src/buyerintel/access/types.py` (NEW - `OutcomeClass` (11
-  classes), `Attempt` (+`bytes`, to_dict), `Challenge`, `Solution` (masked repr),
-  `FingerprintProfile`, `AccessError` (subclasses BlockedError), `Deferred`,
-  `QuotaExhausted`), `tests/test_access_types.py` (NEW, 9 tests),
-  `docs/M10_CAPTURE_LOG.md` (+1 line), `docs/DECISIONS.md` (+1 row), this file.
-- Next exact step: start M10.1.3 (`access/ledger.py` quota functions (sections 5.1 and
-  6): day, month and rolling-23-hour windows, `QuotaExhausted` with `resets_at`, demotion
-  after bad solves. Acceptance: `uv run pytest tests/test_ledger.py -q` with a fake
-  clock).
+- Task: none in progress (M10.1.3 done and committed; see the Completed list).
+- Files touched in M10.1.3: `src/buyerintel/access/ledger.py` (NEW - record_solve,
+  solves_today/solves_month/solves_rolling, check_quota, is_demoted, mark_reported_bad),
+  `src/buyerintel/access/config.py` (+`rolling_window_hours` on ProviderConfig),
+  `config/access.yaml` (nopecha rolling_window_hours: 23), `tests/test_ledger.py` (NEW,
+  13 tests, all on a fixed fake clock NOW=2026-12-02 14:00 UTC), `docs/M10_CAPTURE_LOG.md`
+  (+1 line), `docs/DECISIONS.md` (+1 row), this file.
+- Next exact step: start M10.1.4 (the `access_attempt` writer, `redact` on notes, and the
+  daily prune function. Acceptance: a test writes 3 rows, ages 2 of them past 30 days,
+  and prune leaves 1).
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.1.3** (2026-12-01) (sections 5.1 + 6) `access/ledger.py`: `record_solve`
+  (a captcha_solve row for EVERY solver call, ok or not), `solves_today` /
+  `solves_month` (ok=1 counts per UTC day / calendar month, per provider or global,
+  capped at `now`), `solves_rolling` (the rolling window for a provider with a
+  non-midnight renewal - NopeCHA's ~23h, CONFIG-DRIVEN via the new
+  `providers.*.rolling_window_hours` key, seeded 23 in access.yaml),
+  `check_quota(session, provider, captcha_cfg, now=)` raising
+  `QuotaExhausted(scope, used, cap, resets_at)` in order: global daily (captcha:day),
+  global monthly (captcha:month), provider's own (<provider>:day, rolling when the
+  window is set, resets_at = the oldest in-window solve + window); cap 0 = unlimited.
+  Demotion: `is_demoted` - the provider's LAST 20 solves MORE than 60 percent
+  `reported_bad` AND its newest solve within 24 hours (stateless; a new solve shifts
+  the window and starts repairing the ratio), `mark_reported_bad` flips the flag. Every
+  function takes `now=` - the acceptance ran on a FAKE CLOCK. Acceptance:
+  `uv run pytest tests/test_ledger.py -q` with a fake clock. Proof:
+
+  ```text
+  $ uv run pytest tests/test_ledger.py -q
+  13 passed   (junitxml: tests=13 failures=0 errors=0)
+  # record/count (UTC-day + calendar-month + rolling boundaries, ok-only),
+  # check_quota (under cap, unlimited-at-0, provider cap, rolling resets_at = oldest+23h,
+  # global daily across providers, global monthly), demotion (65% bad demoted,
+  # exactly-60% NOT demoted, expires after 24h, needs 20 rows, per-provider isolation),
+  # mark_reported_bad flip
+
+  $ uv run pytest    # full suite after the last ruff pass
+  1217 passed / 0 failed / 3 skipped   (junitxml: tests=1217 failures=0 errors=0 skipped=3)
+  # +16 over M10.1.2; the 3 skips are tests/test_coverage_gate.py without a .coverage
+
+  $ uv run ruff check src/buyerintel/access/ tests/test_ledger.py
+  All checks passed!
+  ```
+
+  Rule A4: no external surface parsed (ledger logic); the rolling-23h value is the
+  spec's seed kept config-driven, to be re-verified against NopeCHA's documentation in
+  M10.4.4 - logged in `docs/M10_CAPTURE_LOG.md`.
 
 - [x] **M10.1.2** (2026-12-01) `access/types.py`: the eleven `OutcomeClass` members of
   section 4.2's decision table (ok, network, rate_limited, geo_block, js_shell,

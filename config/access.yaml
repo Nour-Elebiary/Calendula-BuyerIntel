@@ -55,7 +55,7 @@ captcha:
     capsolver:   {kind: task_api, base_url: 'https://api.capsolver.com',   key_secret: capsolver_api_key}
     capmonster:  {kind: task_api, base_url: 'https://api.capmonster.cloud', key_secret: capmonster_api_key}
     anticaptcha: {kind: task_api, base_url: 'https://api.anti-captcha.com', key_secret: anticaptcha_api_key}
-    nopecha:     {kind: nopecha_token, base_url: 'https://api.nopecha.com', key_secret: nopecha_api_key, quota_per_day: 100}
+    nopecha:     {kind: nopecha_token, base_url: 'https://api.nopecha.com', key_secret: nopecha_api_key, quota_per_day: 100, rolling_window_hours: 23}
     llm_vision:  {kind: llm_vision, task: bulk_extraction, types: [image_text]}
   limits: {daily_solves: 100, monthly_solves: 2500, max_wait_s: 180, poll_s: 4}   # 0 = unlimited; counts successful solves across all providers
   proxyless: true          # use the *Proxyless task types unless a provider requires a proxy

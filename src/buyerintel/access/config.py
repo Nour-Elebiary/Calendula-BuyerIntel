@@ -101,6 +101,7 @@ class ProviderConfig(_Strict):
     base_url: str | None = None
     key_secret: str | None = None
     quota_per_day: int | None = None       # nopecha's free 100/day
+    rolling_window_hours: float | None = None   # nopecha's ~23h renewal (05_M10 s6)
     task: str | None = None                # llm_vision's router task name
     types: list[str] | None = None         # llm_vision's challenge types
 
