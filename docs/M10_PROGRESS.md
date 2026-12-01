@@ -13,24 +13,55 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: none in progress (M10.1.1 done and committed; see the Completed list).
-- Files touched in M10.1.1: `migrations/versions/0006_access_tables.py` (NEW - the one
-  migration: 6 tables + work_item.deferrals + search_run.outcome/engine_chain),
-  `src/buyerintel/db/models.py` (CaptchaSolve, Proxy, ProxyHostState, FingerprintProfile,
-  SessionState, AccessAttempt + the new columns), `src/buyerintel/db/audit.py`
-  (AUDIT_EXCLUDE + the 6 names), `src/buyerintel/pipeline/queue.py` (defer() now
-  increments deferrals), `tests/test_migrations.py` (+3 tests, HEAD constant,
-  AUDIT_EXCLUDE + pending-revision assertions), `tests/test_sources_registry.py` (the
-  hardcoded 0005-head assertions follow the chain to 0006), `docs/M10_CAPTURE_LOG.md`
-  (+1 line), `docs/DECISIONS.md` (+1 row), this file.
-- Next exact step: start M10.1.2 (`access/types.py`: `Attempt`, `Challenge`, `Solution`,
-  `FingerprintProfile`, the outcome-class enum with the eleven classes of section 4.2,
-  `AccessError`, `Deferred`, `QuotaExhausted`. Acceptance: unit tests for construction
-  and serialization (no secrets in any repr)).
+- Task: none in progress (M10.1.2 done and committed; see the Completed list).
+- Files touched in M10.1.2: `src/buyerintel/access/types.py` (NEW - `OutcomeClass` (11
+  classes), `Attempt` (+`bytes`, to_dict), `Challenge`, `Solution` (masked repr),
+  `FingerprintProfile`, `AccessError` (subclasses BlockedError), `Deferred`,
+  `QuotaExhausted`), `tests/test_access_types.py` (NEW, 9 tests),
+  `docs/M10_CAPTURE_LOG.md` (+1 line), `docs/DECISIONS.md` (+1 row), this file.
+- Next exact step: start M10.1.3 (`access/ledger.py` quota functions (sections 5.1 and
+  6): day, month and rolling-23-hour windows, `QuotaExhausted` with `resets_at`, demotion
+  after bad solves. Acceptance: `uv run pytest tests/test_ledger.py -q` with a fake
+  clock).
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.1.2** (2026-12-01) `access/types.py`: the eleven `OutcomeClass` members of
+  section 4.2's decision table (ok, network, rate_limited, geo_block, js_shell,
+  consent_wall, challenge_cloudflare, challenge_captcha, challenge_unknown, hard_block,
+  not_found) as a StrEnum; `Attempt` (section 4.3's fields + S6's `bytes`;
+  `to_dict()` emits the section-4.3 shape with the outcome string; ids only, never
+  proxy URLs); `Challenge` (kind, page_url, sitekey, extra, evidence, confidence);
+  `Solution` (token|text|cookies; the repr MASKS the value - a solved token is a
+  credential, rule A3); `FingerprintProfile` (section 8.1's fields);
+  `AccessError(outcome_class, attempts)` SUBCLASSING the ladder's `BlockedError`
+  (fetch.py:55 - A8, existing handlers keep catching it; `rung` = the last attempt's
+  rung); `Deferred(until, reason)` - the real class behind `_defer`'s duck-typed
+  contract, proven end-to-end through `deferred_outcome()`; `QuotaExhausted(scope,
+  used, cap, resets_at)`. Acceptance: unit tests for construction and serialization
+  (no secrets in any repr). Proof:
+
+  ```text
+  $ uv run pytest tests/test_access_types.py tests/test_defer.py -q
+  17 passed   (junitxml: tests=17 failures=0 errors=0)
+  # 9 types tests: the 11-class set, Attempt to_dict + ids-never-URLs reprs,
+  # Solution token/cookie repr masking, FingerprintProfile roundtrip,
+  # AccessError isinstance-BlockedError + string class + clean repr,
+  # Deferred -> deferred_outcome end-to-end, QuotaExhausted fields
+
+  $ uv run pytest    # full suite after the last ruff pass
+  1201 passed / 0 failed / 3 skipped   (junitxml: tests=1201 failures=0 errors=0 skipped=3)
+  # +12 over M10.1.1; the 3 skips are tests/test_coverage_gate.py without a .coverage
+
+  $ uv run ruff check src/buyerintel/access/types.py tests/test_access_types.py
+  All checks passed!
+  ```
+
+  Rule A4: no external surface parsed (pure types); the BlockedError subclass target was
+  verified by reading (fetch.py:55) and by the isinstance test - logged in
+  `docs/M10_CAPTURE_LOG.md`.
 
 - [x] **M10.1.1** (2026-12-01) (sections 6, 10.8, 11.4) ONE migration
   `0006_access_tables`: the five section-6 tables (`captcha_solve` with (ts) +
