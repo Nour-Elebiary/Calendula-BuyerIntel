@@ -13,20 +13,60 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: none in progress (M10.1.4 done and committed; see the Completed list).
-- Files touched in M10.1.4: `src/buyerintel/access/attempts.py` (NEW - record_attempt +
-  prune_attempts), `tests/test_access_attempts.py` (NEW, 6 tests, fake clock), this
-  file. No DECISIONS row needed: no deviation (the writer went in a NEW
-  `access/attempts.py` - section 4.1's ledger row is 'spend ledger and budget checks';
-  noted here rather than as a deviation since the task names no file).
-- Next exact step: start M10.2.1 (section 7.1: loaders for the file, gateways and public
-  sources; normalization, url_hash, masked display; credentials held only in memory.
-  Acceptance: tests for every format variant and for a credential never appearing in a
-  repr, a log line or the database).
+- Task: none in progress (M10.2.1 done and committed; see the Completed list).
+- Files touched in M10.2.1: `src/buyerintel/access/proxies.py` (NEW - parse_proxy_line,
+  normalize_proxy_url, mask_display, ProxyEntry, sync_file_proxies, sync_gateways,
+  parse_public_list, sync_public_proxies, the get_raw_url memory registry),
+  `tests/test_proxy_loaders.py` (NEW, 16 tests), `docs/M10_CAPTURE_LOG.md` (+1 line),
+  `docs/DECISIONS.md` (+1 row), this file.
+- Next exact step: start M10.2.2 (section 7.2: health checks through `httpx` with the
+  proxy argument confirmed by `inspect`, TLS-verification quarantine, country tags,
+  revival. Acceptance: tests with a local stub proxy and a stub that presents an
+  untrusted certificate (or a simulated TLS error)).
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.2.1** (2026-12-01) (sections 5 + 6 + 7.1) `access/proxies.py` - the three
+  loaders: `parse_proxy_line` (section 5's format: scheme/user/pass/host/port +
+  space-separated tags + `#` comments; blanks/garbage/bad-scheme/no-port lines
+  rejected), `normalize_proxy_url` (scheme + host lowercased, userinfo case kept -
+  urlsplit's `.hostname` is ALWAYS lowercase, verified with R2), `url_hash` (sha256 of
+  the normalized URL, 64 chars, case-insensitive identity), `mask_display` (scheme,
+  host and port; the password is `***`), `sync_file_proxies` (upsert by url_hash,
+  idempotent; file-sourced rows that disappear become `dead` and revive when they
+  return; public/gateway rows untouched), `sync_gateways` (one `kind='gateway'` row per
+  config entry, idempotent), `parse_public_list` + `sync_public_proxies` (plain
+  `host:port` lines of the ProxyScrape format, capped at `max_pool`, idempotent; NO
+  network - the daily job fetches the text, M10.2.5). THE ACCEPTANCE'S core property:
+  credentials never appear in a repr (ProxyEntry's repr carries url_hash + masked
+  display only), a log line (caplog-verified) or the database (every row's repr +
+  `__dict__` stringified and checked) - the raw URL lives only in the in-memory
+  `get_raw_url(url_hash)` registry. Acceptance: tests for every format variant and for
+  a credential never appearing in a repr, a log line or the database. Proof:
+
+  ```text
+  $ uv run pytest tests/test_proxy_loaders.py -q
+  16 passed   (junitxml: tests=16 failures=0 errors=0)
+  # format variants (plain/creds/tags/comments/garbage), normalization case+space,
+  # url_hash == sha256 of the normalized URL, masked display, repr property,
+  # registry-by-hash in memory, no-credential-in-log-line (caplog),
+  # no-credential-in-database, file upsert idempotent + dead + revive,
+  # gateway rows from the config block, public list parse + cap + idempotent
+
+  $ uv run pytest    # full suite after the last ruff pass
+  1239 passed / 0 failed / 3 skipped   (junitxml: tests=1239 failures=0 errors=0 skipped=3)
+  # +16 over M10.1.4; the 3 skips are tests/test_coverage_gate.py without a .coverage
+
+  $ uv run ruff check src/buyerintel/access/proxies.py tests/test_proxy_loaders.py
+  All checks passed!
+  ```
+
+  Rule A4: no external surface parsed (the public-list format is the ProxyScrape text
+  shape named in 05_M10 section 5; no network fetch happens in this task - the daily
+  job in M10.2.5 fetches, and A7 forbids network in tests) - logged in
+  `docs/M10_CAPTURE_LOG.md`.
 
 - [x] **M10.1.4** (2026-12-01) (section 10.8) `access/attempts.py`:
   `record_attempt(session, attempt, *, host, host_class, now=)` - one access_attempt row
