@@ -13,20 +13,49 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: none in progress (M10.1.3 done and committed; see the Completed list).
-- Files touched in M10.1.3: `src/buyerintel/access/ledger.py` (NEW - record_solve,
-  solves_today/solves_month/solves_rolling, check_quota, is_demoted, mark_reported_bad),
-  `src/buyerintel/access/config.py` (+`rolling_window_hours` on ProviderConfig),
-  `config/access.yaml` (nopecha rolling_window_hours: 23), `tests/test_ledger.py` (NEW,
-  13 tests, all on a fixed fake clock NOW=2026-12-02 14:00 UTC), `docs/M10_CAPTURE_LOG.md`
-  (+1 line), `docs/DECISIONS.md` (+1 row), this file.
-- Next exact step: start M10.1.4 (the `access_attempt` writer, `redact` on notes, and the
-  daily prune function. Acceptance: a test writes 3 rows, ages 2 of them past 30 days,
-  and prune leaves 1).
+- Task: none in progress (M10.1.4 done and committed; see the Completed list).
+- Files touched in M10.1.4: `src/buyerintel/access/attempts.py` (NEW - record_attempt +
+  prune_attempts), `tests/test_access_attempts.py` (NEW, 6 tests, fake clock), this
+  file. No DECISIONS row needed: no deviation (the writer went in a NEW
+  `access/attempts.py` - section 4.1's ledger row is 'spend ledger and budget checks';
+  noted here rather than as a deviation since the task names no file).
+- Next exact step: start M10.2.1 (section 7.1: loaders for the file, gateways and public
+  sources; normalization, url_hash, masked display; credentials held only in memory.
+  Acceptance: tests for every format variant and for a credential never appearing in a
+  repr, a log line or the database).
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.1.4** (2026-12-01) (section 10.8) `access/attempts.py`:
+  `record_attempt(session, attempt, *, host, host_class, now=)` - one access_attempt row
+  per fetch attempt; the note passes through `redact` (A3) and is trimmed to the
+  column's 200; `outcome` stored as its string value; proxy/profile as IDS, never URLs;
+  `cost_usd` stays in memory (the table deliberately has no cost column, section 6).
+  `prune_attempts(session, *, days=30, now=)` - the DAILY JOB's function: delete rows
+  with ts < now - 30d, return the count, idempotent. Acceptance: a test writes 3 rows,
+  ages 2 of them past 30 days, and prune leaves 1. Proof:
+
+  ```text
+  $ uv run pytest tests/test_access_attempts.py tests/test_ledger.py -q
+  22 passed   (junitxml: tests=22 failures=0 errors=0)
+  # THE ACCEPTANCE: 3 rows (2 aged 31d/40d, 1 fresh) -> prune returns 2, 1 row left;
+  # a row exactly 30d old is KEPT ('older than' is strict); re-prune returns 0;
+  # a note containing 'proxy http://u:sekret@h1:9 key=K1234567890' is stored as
+  # '...u:***@h1:9 key=***...'; a 500-char note is stored trimmed to 200; ts honors
+  # the fake clock
+
+  $ uv run pytest    # full suite after the last ruff pass
+  1223 passed / 0 failed / 3 skipped   (junitxml: tests=1223 failures=0 errors=0 skipped=3)
+  # +6 over M10.1.3; the 3 skips are tests/test_coverage_gate.py without a .coverage
+
+  $ uv run ruff check src/buyerintel/access/attempts.py tests/test_access_attempts.py
+  All checks passed!
+  ```
+
+  Rule A4: no external surface parsed (writer + prune over our own schema) - logged in
+  `docs/M10_CAPTURE_LOG.md`.
 
 - [x] **M10.1.3** (2026-12-01) (sections 5.1 + 6) `access/ledger.py`: `record_solve`
   (a captcha_solve row for EVERY solver call, ok or not), `solves_today` /
