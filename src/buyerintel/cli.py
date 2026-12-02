@@ -1801,6 +1801,25 @@ def proxy_remove(
         session.close()
 
 
+# ------------------------------------------------- FlareSolverr (M10.5.4)
+@app.command("flaresolverr-check")
+def flaresolverr_check() -> None:
+    """Health check with the version and user agent FlareSolverr
+    reports (05_M10 s13.1); exit 1 with the reason when it is down."""
+    from buyerintel.access.flaresolverr import (
+        FlareSolverrError,
+        get_adapter,
+    )
+
+    try:
+        data = get_adapter().health()
+    except FlareSolverrError as exc:
+        typer.echo(f"flaresolverr down: {exc}")
+        raise typer.Exit(1) from exc
+    typer.echo(f"flaresolverr ready - version={data.get('version')} "
+               f"userAgent={data.get('userAgent')}")
+
+
 
 
 # ------------------------------------------- capture tools (M10.4.1, 13.1)

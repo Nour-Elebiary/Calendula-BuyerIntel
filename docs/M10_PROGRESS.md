@@ -13,26 +13,112 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: none in progress (M10.5.3 done and committed; see the Completed
+- Task: none in progress (M10.5.4 done and committed; see the Completed
   list).
-- Files touched in M10.5.3: `pyproject.toml`/`uv.lock` (the `stealth`
-  optional dependency: botasaurus 4.0.97), `src/buyerintel/access/
-  rung4.py` (NEW - rung 4 with the BRAVE fallback for the missing Google
-  Chrome), `src/buyerintel/access/plumbing.py` (rung4_kwargs: the now-
-  verified proxy/user-agent mapping), `src/buyerintel/access/rungs.py`
-  (build_rungs +rung 4 per the flag), `tests/test_rung4.py` (NEW, 12
-  tests incl. the real -m browser run THROUGH BRAVE on a local page),
-  `tests/test_profile_kwargs.py` (the two rung-4 pins updated to the
-  verified mapping), `docs/M10_CAPTURE_LOG.md` (+1 row), `docs/
-  DECISIONS.md` (+1 row), this file.
-- Next exact step: start M10.5.4 (FlareSolverr adapter fixes + features,
-  scripts/start_flaresolverr.ps1 -Mode exe|docker -Path <folder>,
-  flaresolverr-check; bug B9; the fake server returns `response` where
-  the old code returned nothing).
+- Files touched in M10.5.4: `src/buyerintel/access/flaresolverr.py`
+  (NEW - the adapter: health with the 60 s cache, request.get, sessions
+  with the proxy-on-create, destroy_for_profile, concurrency 1, rung5
+  reading solution.response - bug B9), `src/buyerintel/access/
+  plumbing.py` (flaresolverr_session_proxy_object), `src/buyerintel/
+  access/client.py` (RungResponse +user_agent additive; _store_cookies
+  prefers it; the rung-5 escalation marks the challenge solved),
+  `src/buyerintel/access/rungs.py` (build_rungs +rung 5 per the flag),
+  `src/buyerintel/access/profiles.py` (retire destroys the profile's
+  FlareSolverr sessions), `src/buyerintel/enrich/fetch.py` (the legacy
+  path's B9 fix: response before the old html fallback),
+  `src/buyerintel/cli.py` (flaresolverr-check), `scripts/
+  start_flaresolverr.ps1` (NEW - Mode exe|docker), `tests/
+  test_flaresolverr.py` (NEW, 26 tests), `docs/M10_CAPTURE_LOG.md`
+  (+1 row), `docs/DECISIONS.md` (+1 row), this file.
+- Next exact step: start M10.5.5 (rung 5/6 wiring, per the milestone
+  list at task line 680; read the task's exact wording first).
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.5.4** (2026-12-02) (section 10.4 + task line 679, bug B9)
+  FlareSolverr adapter fix and features. `access/flaresolverr.py` (NEW):
+  the adapter with `health()` (GET /, the ready JSON cached 60 s; DOWN
+  is not cached - a transient outage recovers on the next call; down ->
+  the rung reports `unavailable: flaresolverr_down`, never an abort),
+  `request_get` (POST /v1 with maxTimeout in MILLISECONDS, session,
+  session_ttl_minutes, cookies as {name, value}, the credential-less
+  proxy object), `create_session`/`destroy_session`/`session_for` (one
+  session per (host, profile, PROXY); the proxy rides ON THE CREATE
+  with credentials - the README: request.get refuses username/password
+  AND ignores its proxy when a session is set), `destroy_for_profile`
+  (wired into profiles.retire - a down service never breaks a retire),
+  concurrency 1 (a bounded semaphore - the README: a browser per
+  request without a session), and `rung5(url, ctx) -> RungResponse`
+  reading the page from `solution['response']` - BUG B9: the old code
+  read `solution['html']`, a key the documented shape has no entry
+  for, and returned NOTHING; the legacy enrich path got the same fix
+  (response before the old html fallback). `plumbing.py` gains
+  flaresolverr_session_proxy_object (sessions.create's credential
+  form). The CLIENT: RungResponse gains an additive user_agent field;
+  _store_cookies prefers it (the earning UA is FlareSolverr's - the
+  README's clearance warning: the cookie is bound to that UA); the
+  CHALLENGE_CLOUDFLARE escalation to rung 5 marks the challenge solved
+  so the returned cookies+UA land in session_state (10.6: a solved
+  challenge stores cookies). `flaresolverr-check` (13.1) prints the
+  version + userAgent, exits 1 when down; `scripts/
+  start_flaresolverr.ps1` -Mode exe|docker -Path <folder> starts the
+  service (the README's docker command verbatim, 127.0.0.1-bound) and
+  waits for the health endpoint. Acceptance: the failing test first,
+  then green; the fake-server tests of 10.6. Proof:
+
+  ```text
+  $ uv run pytest tests/test_flaresolverr.py -q
+  26 passed   (junitxml: tests=26 failures=0 errors=0 skipped=0)
+  # health: the version+userAgent reported, cached 60 s (3 answers, 1
+  # GET), the cache expiry honored, down -> 'flaresolverr_down', a
+  # JSON without the ready signal is not ready
+  # request.get: the solution returned, cmd/url/maxTimeout(ms) on the
+  # wire, an error status raises the service's message, the proxy
+  # parameter credential-less only, session+session_ttl_minutes only
+  # with a session
+  # sessions: create+destroy recorded, one session per
+  # (host, profile, proxy), destroy_for_profile clears the map and
+  # survives a down service
+  # concurrency: two threaded calls do NOT overlap (the semaphore)
+  # BUG B9, the failing-test-first: rung5 reads solution['response']
+  # (the fake carries NO 'html' key - the old code returned nothing)
+  # -> RungResponse(html, status 200, cookies, user_agent, final_url)
+  # rung5: down = the recorded technical skip; the credential proxy
+  # dropped with the 7.5 note; with sessions the proxy rides the
+  # CREATE (username/password present) and request.get carries none;
+  # the stored cookies ride as {name, value}; build_rungs respects
+  # the rung5 flag
+  # the client: the rung-5 ok lands the cookies + FLARE UA in
+  # session_state; the legacy enrich rung5 also reads response
+  # flaresolverr-check: the version+agent printed (exit 0), down ->
+  # exit 1 with the reason; the create-proxy-object credential form
+
+  $ uv run pytest    # full suite after the last ruff pass
+  1503 passed / 0 failed / 3 skipped   (junitxml: tests=1503 failures=0 errors=0 skipped=3)
+  # +26 over M10.5.3; the 3 skips are tests/test_coverage_gate.py without a .coverage
+
+  $ uv run ruff check src/buyerintel/access/flaresolverr.py src/buyerintel/access/rungs.py src/buyerintel/access/plumbing.py src/buyerintel/access/client.py src/buyerintel/access/profiles.py src/buyerintel/enrich/fetch.py src/buyerintel/cli.py tests/test_flaresolverr.py
+  All checks passed!
+  ```
+
+  Rule A4: the FlareSolverr README (opened today, fetched in full and
+  saved) - solution.response/userAgent/cookies, request.get's params,
+  the sessions.create credential support, the clearance-UA warning,
+  the browser-per-request memory warning - logged in
+  `docs/M10_CAPTURE_LOG.md`; the health endpoint is NOT in the README
+  (the spec's own words: community reports; the adapter accepts either
+  signal). Deviations (one DECISIONS row, 11 choices): the lenient
+  health check, DOWN not cached, the session key +PROXY (a session
+  pins its exit IP), random UUID session ids, the solved_challenge
+  mark on the rung-5 escalation, the reuse half (later HTTP rungs
+  SENDING the earning UA + closest impersonate) DEFERRED - it would
+  change the M10.5.1 _load_cookies UA-match contract (M10.3.3's
+  security property); the store side is done and FlareSolverr's own
+  session retains the cookies internally (the README), the legacy path
+  fixed not replaced, the script untested by automation (the
+  acceptance's tests are the fake-server ones).
 
 - [x] **M10.5.3** (2026-12-02) (section 10.5 + task line 678) rung 4 as
   an optional extra. `uv add --optional stealth botasaurus` ran

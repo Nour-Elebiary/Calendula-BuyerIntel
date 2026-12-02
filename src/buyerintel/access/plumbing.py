@@ -88,6 +88,26 @@ def flaresolverr_proxy_object(raw_url: str) -> tuple[dict | None, str]:
     return {"url": f"{scheme}://{host_port}"}, ""
 
 
+def flaresolverr_session_proxy_object(raw_url: str | None) -> dict | None:
+    """sessions.create's proxy object (the FlareSolverr README opened
+    2026-12-02): `{'url': scheme://host:port}` WITH optional
+    'username'/'password' fields - sessions.create DOES support
+    authorization (unlike request.get, whose refusal is
+    flaresolverr_proxy_object's). The proxy rides on the session
+    create because request.get IGNORES its proxy when `session` is
+    set. None for a direct (proxy-less) call. The object travels only
+    inside the request payload - never logged (A3)."""
+    if not raw_url:
+        return None
+    scheme, host_port, user, password = _split(raw_url)
+    obj: dict = {"url": f"{scheme}://{host_port}"}
+    if user is not None:
+        obj["username"] = user
+    if password is not None:
+        obj["password"] = password
+    return obj
+
+
 # ------------------------------------------------ section 8.2's mapping
 #
 # The profile-driven per-rung kwargs (05_M10 section 8.2, task

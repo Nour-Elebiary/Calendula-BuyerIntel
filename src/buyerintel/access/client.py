@@ -97,6 +97,11 @@ class RungResponse:
     # M10.5.2: the page-action pipeline's notes (what the stages did) -
     # additive, the M10.5.1 loop ignores them
     notes: list = field(default_factory=list)
+    # M10.5.4: rung 5's FlareSolverr returns the USER AGENT the page
+    # was fetched with (the clearance cookie is bound to it, 10.4) -
+    # the earning UA the session store keeps for that (host, profile,
+    # proxy). None = the rung's own/none (the profile's is used).
+    user_agent: str | None = None
 
 
 @dataclass
@@ -289,7 +294,8 @@ class AccessClient:
                     continue
                 if 5 in self.rungs and not tried_flare:
                     tried_flare = True
-                    rung = 5                 # FlareSolverr (10.4)
+                    solved_challenge = True   # FlareSolverr solved it -
+                    rung = 5                 # 10.4: its cookies+UA store
                     continue
                 break
             if outcome == OutcomeClass.CHALLENGE_CAPTCHA:
@@ -489,7 +495,8 @@ class AccessClient:
 
             store_cookies(self.session, host=host,
                           profile_id=profile["id"], proxy_id=proxy.id,
-                          user_agent=profile.get("user_agent") or "",
+                          user_agent=(resp.user_agent
+                                      or profile.get("user_agent") or ""),
                           cookies=list(resp.cookies))
         except Exception as exc:   # noqa: BLE001
             log.warning("session cookies not stored for %s: %s", host, exc)

@@ -368,6 +368,13 @@ def record_block(session, profile, *, profiles, now=None) -> bool:
 
 def retire(session, profile) -> None:
     """8.3: retired = True - the ROW IS KEPT for statistics (blocks,
-    uses). Commits."""
+    uses). Commits. The profile's FlareSolverr sessions are destroyed
+    (10.4); a down service never breaks a retire."""
     profile.retired = True
     session.commit()
+    try:
+        from buyerintel.access.flaresolverr import destroy_profile_sessions
+
+        destroy_profile_sessions(profile.id)
+    except Exception as exc:   # noqa: BLE001 - the retire is done
+        log.info("flaresolverr session cleanup skipped: %s", exc)

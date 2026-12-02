@@ -289,4 +289,12 @@ def build_rungs(*, cfg: AccessConfig | None = None, ladder=None,
 
         rungs[4] = partial(rung4,
                            headless=(browser.headless in (True, "auto")))
+    if ladder.get("rung5_flaresolverr"):
+        from buyerintel.access.config import load_access_config
+        from buyerintel.access.flaresolverr import rung5  # lazy (10.4)
+
+        flare_cfg = ((cfg.flaresolverr if cfg is not None else None)
+                     or load_access_config().flaresolverr)
+        rungs[5] = partial(rung5, max_timeout_ms=int(
+            flare_cfg.max_timeout_s * 1000))
     return rungs

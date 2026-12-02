@@ -206,7 +206,10 @@ def _rung5_flaresolverr(url: str) -> str:
         raise BlockedError(5, str(exc)) from exc
     if not solution:
         raise BlockedError(5, "flaresolverr returned no solution")
-    html = solution.get("html") or ""
+    # BUG B9 (05_M10 10.4): the page is solution['response'] - the old
+    # code read solution['html'], which the documented shape has no
+    # key for, and returned nothing
+    html = solution.get("response") or solution.get("html") or ""
     if looks_blocked(None, html):
         raise BlockedError(5, "challenge page persisted after flaresolverr")
     return html
