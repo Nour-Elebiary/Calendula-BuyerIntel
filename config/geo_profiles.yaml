@@ -1,0 +1,25 @@
+# Geo profiles (05_M10 section 8.1): the proxy's country -> locale,
+# Accept-Language list and IANA time zone. The generator (access/profiles.py)
+# copies locale/languages/timezone_id into every generated fingerprint
+# profile so the whole profile follows the proxy's country. The 20 countries
+# the spec names are all filled; add more the same way.
+EG: {name: Egypt, locale: ar-EG, languages: [ar-EG, ar, en], timezone: Africa/Cairo}
+AE: {name: United Arab Emirates, locale: ar-AE, languages: [ar-AE, ar, en], timezone: Asia/Dubai}
+SA: {name: Saudi Arabia, locale: ar-SA, languages: [ar-SA, ar, en], timezone: Asia/Riyadh}
+TR: {name: Turkey, locale: tr-TR, languages: [tr-TR, tr], timezone: Europe/Istanbul}
+DE: {name: Germany, locale: de-DE, languages: [de-DE, de, en], timezone: Europe/Berlin}
+FR: {name: France, locale: fr-FR, languages: [fr-FR, fr], timezone: Europe/Paris}
+IT: {name: Italy, locale: it-IT, languages: [it-IT, it], timezone: Europe/Rome}
+ES: {name: Spain, locale: es-ES, languages: [es-ES, es], timezone: Europe/Madrid}
+NL: {name: Netherlands, locale: nl-NL, languages: [nl-NL, nl, en], timezone: Europe/Amsterdam}
+BE: {name: Belgium, locale: nl-BE, languages: [nl-BE, fr-BE, nl, fr], timezone: Europe/Brussels}
+GB: {name: United Kingdom, locale: en-GB, languages: [en-GB, en], timezone: Europe/London}
+US: {name: United States, locale: en-US, languages: [en-US, en], timezone: America/New_York}
+CA: {name: Canada, locale: en-CA, languages: [en-CA, fr-CA, en, fr], timezone: America/Toronto}
+RU: {name: Russia, locale: ru-RU, languages: [ru-RU, ru], timezone: Europe/Moscow}
+CN: {name: China, locale: zh-CN, languages: [zh-CN, zh], timezone: Asia/Shanghai}
+KR: {name: South Korea, locale: ko-KR, languages: [ko-KR, ko], timezone: Asia/Seoul}
+JP: {name: Japan, locale: ja-JP, languages: [ja-JP, ja], timezone: Asia/Tokyo}
+IN: {name: India, locale: en-IN, languages: [en-IN, hi-IN, en], timezone: Asia/Kolkata}
+BR: {name: Brazil, locale: pt-BR, languages: [pt-BR, pt], timezone: America/Sao_Paulo}
+AU: {name: Australia, locale: en-AU, languages: [en-AU, en], timezone: Australia/Sydney}

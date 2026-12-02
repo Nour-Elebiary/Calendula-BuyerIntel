@@ -13,24 +13,77 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: none in progress (M10.2.5 done and committed; see the Completed list) - the
-  whole M10.2 proxy block (section 7) is now done.
-- Files touched in M10.2.5: `src/buyerintel/cli.py` (+proxy-import / proxy-list /
-  proxy-test / proxy-remove), `src/buyerintel/pipeline/jobs/access.py` (NEW -
-  PROXY_HEALTH + PROXY_REFRESH handlers, _fetch_public_text), `pipeline/jobs/__init__.py`
-  (+access import), `src/buyerintel/access/proxies.py` (+read_proxy_file),
-  `src/buyerintel/sched/tasks.py` (+proxy_health / proxy_refresh tasks),
-  `config/schedules.yaml` (+2 jobs), `tests/test_proxy_cli.py` (NEW, 15 tests),
-  `tests/test_sched_m9.py` (yaml count 10 -> 12), `docs/M10_CAPTURE_LOG.md` (+1 line),
-  `docs/DECISIONS.md` (+1 row), this file.
-- Next exact step: start M10.3 (section 8 - fingerprints and sessions; check the M10.3
-  task list in 05_M10 section 16/17's breakdown for the first sub-task, likely M10.3.1
-  fingerprint profile generation with browserforge - verify the class names with
-  inspect per 8.1).
+- Task: none in progress (M10.3.1 done and committed; see the Completed list).
+- Files touched in M10.3.1: `config/geo_profiles.yaml` (NEW - the 20 countries of
+  8.1: locale, Accept-Language list, IANA time zone), `src/buyerintel/access/profiles.py`
+  (NEW - geo_profiles/geo_profile, generate_profile, parse_user_agent,
+  pick_impersonate, impersonate_targets, validate), `tests/test_profiles.py` (NEW,
+  16 tests - a validator test per consistency rule with deliberately bad profiles),
+  `docs/M10_CAPTURE_LOG.md` (+2 lines), `docs/DECISIONS.md` (+1 row), this file.
+- Next exact step: start M10.3.2 (section 8.2: the per-rung kwargs mapping.
+  Acceptance: a test asserting every key the mapping can emit is in the verified key
+  lists (GetRequestParams and StealthSession annotations) and that solve_cloudflare
+  appears only when its flag is on).
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.3.1** (2026-12-02) (section 8.1, tests per 8.5) `config/geo_profiles.yaml`
+  (the 20 countries 8.1 names - Egypt, UAE, Saudi Arabia, Turkey, Germany, France,
+  Italy, Spain, Netherlands, Belgium, UK, US, Canada, Russia, China, South Korea,
+  Japan, India, Brazil, Australia - each with locale, Accept-Language list and IANA
+  time zone) + `access/profiles.py`: `geo_profiles()`/`geo_profile(country)`,
+  `generate_profile(country, *, platform=)` (browserforge's FingerprintGenerator -
+  class names and arguments confirmed by inspect; the Browser(name, min_version,
+  max_version) constraint pins chrome at the highest available curl_cffi target major
+  so every generated UA has an EXACT impersonate target; bounded regeneration with a
+  pinned fallback), `pick_impersonate` (8.1's rule verbatim: 'a Chrome 150 user agent
+  gets chrome150, if present in BrowserType'; None when no exact major - the validator
+  then rejects it), `parse_user_agent` (the TRAILING brand wins: Edg/ over Chrome/;
+  Safari's real version from Version/), `impersonate_targets()` (the installed
+  BrowserType list), `validate(profile)` - 8.1's four consistency rules, each with a
+  named error. Acceptance: a test per consistency rule using deliberately bad
+  profiles. Proof:
+
+  ```text
+  $ uv run pytest tests/test_profiles.py -q
+  16 passed   (junitxml: tests=16 failures=0 errors=0 skipped=0)
+  # the yaml: all 20 required countries with locale/languages/timezone
+  # (Egypt -> Africa/Cairo ar-EG ...), unknown country -> None;
+  # the UA parser: chrome/156, edge/150 (Edg wins over Chrome), firefox/147;
+  # pick_impersonate: Chrome/150 -> chrome150 (the spec's example), Chrome/156
+  # -> None (curl_cffi tops at 152 - the generator must never produce it);
+  # the generated profile's impersonate target EXISTS in BrowserType (8.5);
+  # the generator: valid profiles for all 20 countries, every 8.1 field in the
+  # spec shape, all three platform choices generate + validate;
+  # THE CONSISTENCY RULES, each with a deliberately bad profile:
+  # V1 Chrome/156 UA + chrome150 -> ValueError(impersonate);
+  #    Firefox UA + chrome target -> ValueError(impersonate);
+  # V2 sec-ch-ua-platform macOS under a Windows UA -> ValueError(platform);
+  #    macOS profile platform with a Windows UA -> ValueError(platform);
+  # V3 wrong locale / wrong languages / wrong timezone_id (DE profile with
+  #    US/JP values) -> ValueError(locale|languages|timezone); unknown
+  #    country -> ValueError(country)
+
+  $ uv run pytest    # full suite after the last ruff pass
+  1326 passed / 0 failed / 3 skipped   (junitxml: tests=1326 failures=0 errors=0 skipped=3)
+  # +16 over M10.2.5; the 3 skips are tests/test_coverage_gate.py without a .coverage
+
+  $ uv run ruff check src/buyerintel/access/profiles.py tests/test_profiles.py
+  All checks passed!
+  ```
+
+  Rule A4: browserforge introspected + a generated fingerprint captured LIVE today
+  (Chrome/156 UA, Win32, sec-ch-ua-platform Windows, 1920x1080 headers-as-dict);
+  curl_cffi's BrowserTypeLiteral introspected (63 targets, chrome99..chrome152) -
+  logged in `docs/M10_CAPTURE_LOG.md`. Deviations (one DECISIONS row): desktop
+  profiles only (android UAs rejected outright); the version-ceiling + regeneration
+  + pinned fallback (8.1's 'if present' has no fallback rule and the validator's
+  equality forbids Chrome 156 UAs); pick_impersonate never guesses closest-lower;
+  webgl/canvas_noise/webrtc_block True, color_scheme light, uuid4 id, the screen's
+  devicePixelRatio; geo keys are ISO-2 codes; the headers' Accept-Language stays
+  browserforge's (V3 governs the profile fields).
 
 - [x] **M10.2.5** (2026-12-02) (sections 13 + 13.2 + 7.1 + 7.2) the proxy
   operations surface: CLI `proxy-import FILE` (parse + upsert by url_hash; never
