@@ -284,6 +284,20 @@ class FetchLadder:
                     raise BlockedError(
                         rung, f"200 shell: {_visible_chars(html)} visible chars "
                               f"< {min_visible_chars} - escalating to the browser")
+                # 9.1: detection runs on EVERY response BEFORE it is
+                # cached; a page with a challenge is never cached - it
+                # blocks the rung (escalation proceeds; under only_rung
+                # the error propagates to the capture tools).
+                from buyerintel.access.challenge import (
+                    detect,  # lazy: access.types imports this module's BlockedError (A8)
+                )
+
+                challenge = detect(url, html=html)
+                if challenge is not None:
+                    raise BlockedError(
+                        rung, f"challenge detected: {challenge.kind} "
+                              f"(evidence: {', '.join(challenge.evidence)})",
+                        captcha=True)
             except BlockedError as exc:
                 if only_rung is not None or exc.permanent:
                     raise  # a forced rung's own error; or page does not exist

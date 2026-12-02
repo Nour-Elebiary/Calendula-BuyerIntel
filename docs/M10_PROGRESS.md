@@ -13,22 +13,84 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: none in progress (M10.4.2 done and committed; see the Completed list).
-- Files touched in M10.4.2: `config/challenge_kinds.yaml` (NEW - all 11 kinds of
-  9.1 with status captured/pending_fixture), `tests/fixtures/challenges/` (NEW -
-  4 widget-kind fixtures), `tests/test_challenge_fixtures.py` (NEW, 4 tests),
-  `docs/M10_CAPTURE_LOG.md` (+5 lines: 3 vendor-doc ledger rows + 1 summary +
-  the 4 capture rows from the tools), `docs/DECISIONS.md` (+1 row), this file.
-- Next exact step: start M10.4.3 (the challenge detector `detect(url, status,
-  headers, html) -> Challenge | None` in access/challenges.py per section 9's
-  file list; cheap string/tag checks, no network, run on every response BEFORE
-  it is cached - check how enrich/fetch.py caches and fix it if challenge pages
-  can be stored; extract_* per kind tested on the M10.4.2 fixtures; the signals
-  are the hypotheses the fixtures confirm/correct).
+- Task: none in progress (M10.4.3 done and committed; see the Completed list).
+- Files touched in M10.4.3: `src/buyerintel/access/challenge.py` (NEW - detect,
+  extract_recaptcha_v2/v3, extract_hcaptcha, extract_turnstile,
+  extract_google_sorry, _tag_with/_data_sitekey/_detect_widget_kinds),
+  `src/buyerintel/enrich/fetch.py` (FetchLadder.fetch: detect BEFORE the cache -
+  a challenge never cached, BlockedError(captcha=True)), `tests/
+  test_challenge_detect.py` (NEW, 20 tests), `docs/M10_CAPTURE_LOG.md` (+1
+  line), `docs/DECISIONS.md` (+1 row), this file.
+- Next exact step: start M10.4.4 (per the task list in 05_M10's breakdown -
+  check the exact line; likely the free-first solver chain pieces: the captcha
+  ledger over config/access.yaml's captcha.order and the Solver protocol's
+  chain.py walk with no_key/unsupported/quota/demoted skips and captcha_solve
+  rows; A4: NopeCHA's endpoint/type names need its CURRENT developer
+  documentation opened before anything ships).
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.4.3** (2026-12-02) (section 9.1) `access/challenge.py` - the
+  challenge detector: `detect(url, status=None, headers=None, html="") ->
+  Challenge | None` - cheap string/tag checks over the first 8 KB, NO network.
+  Covers all 9.1 kinds EXCEPT baidu_verify (no concrete marker named by 9.1;
+  A4 forbids inventing one - it falls through to challenge_unknown). Order:
+  interstitial (two cf signals, or one + server: cloudflare) -> URL-based
+  (google /sorry/, consent host, showcaptcha, 429) -> widget kinds via the
+  extract_* functions (v3's render= script BEFORE v2 - the v3 doc's example
+  carries both) -> text-based (too many requests / unusual traffic; the
+  accept list in a form = consent 0.6; img + captcha-named input =
+  generic_image 0.6) -> the coarse looks_blocked fallback as
+  challenge_unknown (0.4). Extraction per kind: extract_recaptcha_v2 ->
+  (sitekey, data_s) [g-recaptcha tag, else the anchor iframe's k=; data_s
+  from a hidden input], extract_recaptcha_v3 -> (sitekey, action)
+  [render= param; data-action or grecaptcha.execute], extract_hcaptcha /
+  extract_turnstile -> sitekey, extract_google_sorry -> (sitekey, hidden
+  fields of the /sorry/ form). THE 9.1 CACHE RULE wired into
+  FetchLadder.fetch: detect on EVERY rung result BEFORE _cache_put; a
+  detected challenge raises BlockedError(captcha=True) - escalation
+  proceeds, the page is NEVER cached, under only_rung it propagates to the
+  capture tools. Acceptance: positive tests per fixture and negative tests
+  on ordinary pages. Proof:
+
+  ```text
+  $ uv run pytest tests/test_challenge_detect.py -q
+  20 passed   (junitxml: tests=20 failures=0 errors=0 skipped=0)
+  # THE ACCEPTANCE: a positive test per fixture (all 4 widget kinds detect
+  # as their kind with the vendor-documented TEST sitekey, evidence non-
+  # empty, confidence >= 0.75) and negative tests on ordinary pages (a
+  # realistic contact page, empty html, a 404, the word 'captcha' in prose);
+  # interstitial by status/title/markers/headers (server alone = nothing);
+  # google_sorry by /sorry/ path (a plain google search URL = nothing);
+  # yandex smart-captcha by class + showcaptcha path; rate_limit by 429 +
+  # text; consent by consent. host (0.9) vs accept-text in a form (0.6);
+  # generic_image needs img + captcha-named input; baidu has no detector;
+  # looks_blocked's markers -> challenge_unknown (0.4);
+  # extract_* on the fixtures (v2 sitekey, v2 data-s hidden field, the
+  # anchor k= route, v3 action, hCaptcha/Turnstile sitekeys, None on no
+  # widget); THE 9.1 CACHE RULE: a widget page from rung 1 raises and the
+  # cache stays empty; escalation to a clean rung 3 result IS cached;
+  # only_rung + challenge propagates uncached
+
+  $ uv run pytest    # full suite after the last ruff pass
+  1392 passed / 0 failed / 3 skipped   (junitxml: tests=1392 failures=0 errors=0 skipped=3)
+  # +20 over M10.4.2; the 3 skips are tests/test_coverage_gate.py without a .coverage
+
+  $ uv run ruff check src/buyerintel/access/challenge.py src/buyerintel/enrich/fetch.py tests/test_challenge_detect.py
+  All checks passed!   (4 auto-fixable findings fixed BEFORE the full suite ran)
+  ```
+
+  Rule A4: the widget signals are the M10.4.2 fixtures' (vendor docs opened
+  2026-12-02); the remaining kinds carry 9.1's named signals as hypotheses -
+  logged in `docs/M10_CAPTURE_LOG.md`. Deviations (one DECISIONS row):
+  baidu_verify has no detector; v3-before-v2 ordering; the confidence
+  calibration table; the cache rule as BlockedError (ladder semantics
+  extended - widget pages now block, where only CF-marker pages did); the
+  detect import in fetch.py is LAZY (access/types.py imports BlockedError
+  from enrich.fetch at module level per A8 - the first run caught the
+  circular import).
 
 - [x] **M10.4.2** (2026-12-02) (task list; feeds 9.1/A4) `config/challenge_kinds.yaml`
   + `tests/fixtures/challenges/` - the challenge-kind registry and the fixtures:
