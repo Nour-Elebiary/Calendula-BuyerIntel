@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
 import httpx
@@ -73,6 +73,12 @@ class FetchResult:
     html: str
     rung: int                  # which rung produced the successful fetch
     from_cache: bool = False
+    # M10.5.1 (section 10.1): the access client's extended fields - the
+    # defaults keep every existing caller and the page cache unchanged.
+    attempts: list = field(default_factory=list)   # list[Attempt] (4.3)
+    status: int | None = None
+    final_url: str | None = None
+    cookies: list = field(default_factory=list)
 
     @property
     def content_hash(self) -> str:

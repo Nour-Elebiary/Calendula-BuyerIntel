@@ -13,22 +13,92 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: none in progress (M10.4.6 done and committed; see the Completed list).
-- Files touched in M10.4.6: `src/buyerintel/llm/router.py` (complete_json
-  +images: list[bytes] - content parts, vision-only chain, cache bypass),
-  `src/buyerintel/access/solvers/llm_vision.py` (NEW - LlmVisionSolver:
-  generic_image_captcha only, characters-only prompt, length + charset
-  validation), `src/buyerintel/access/solvers/chain.py` (registry +llm_vision;
-  build_solvers builds ONLY the order's providers by kind), `config/
-  providers.yaml` (gemini +vision: true), `tests/test_llm_vision.py` (NEW,
-  11 tests), `docs/M10_CAPTURE_LOG.md` (+1 vendor-doc row), `docs/
-  DECISIONS.md` (+1 row), this file.
-- Next exact step: start M10.5.1 (the next section's first task - read it
-  via git grep "M10.5" docs/05_M10_FULL_ACCESS.md before editing).
+- Task: none in progress (M10.5.1 done and committed; see the Completed
+  list).
+- Files touched in M10.5.1: `src/buyerintel/access/client.py` (NEW -
+  AccessClient: the 10.2 loop, the 4.2 decision table, the (exit, host)
+  breaker, the (exit, host class) pacing bucket, injected rungs),
+  `src/buyerintel/access/memory.py` (NEW - the 10.7 per-host rung memory,
+  data/access_memory.json), `src/buyerintel/enrich/fetch.py` (FetchResult
+  +attempts/status/final_url/cookies, additive defaults),
+  `tests/test_access_client.py` (NEW, 21 tests), `docs/M10_CAPTURE_LOG.md`
+  (+1 introspection row), `docs/DECISIONS.md` (+1 row), this file.
+- Next exact step: start M10.5.2 (rungs 1 to 3 on profiles and proxies with
+  the page-action pipeline - access/rungs.py; tests per rung with fake
+  transports; a browser test (-m browser) for the pipeline on a local
+  page).
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.5.1** (2026-12-02) (section 10 + task line 676) `access/
+  client.py` - `AccessClient`, the fetch-ladder v2 loop: the 10.2 steps
+  (cache rules - only an `ok` outcome is ever cached, detection runs on
+  every response before the store; the (exit, host) circuit breaker -
+  `breaker.challenges` blocking challenges within `window_minutes` open it
+  for `breaker_minutes` and the next call raises `Deferred`; the (exit,
+  host class) pacing token bucket from the `pacing` table, jittered, the
+  first attempt never waits; the injected proxy/profile picker with 7.4
+  feedback and 8.4 cookie reuse; the start rung from the 10.7 memory -
+  the last rung that worked within 7 days - else rung 1, else rung 3 for
+  serp/maps on the per_host-listed hosts) with section 4.2's decision
+  table driving every next action (the eleven outcome classes: ok returns;
+  not_found stops; js_shell -> rung 3 same context; consent_wall -> rung 3
+  + accept_consent + session persist; challenge_cloudflare -> rung 3 then
+  FlareSolverr; challenge_captcha -> solve, inject the token, re-read,
+  store cookies; challenge_unknown -> rotate, headed rung 3, rung 4; the
+  rotations stop at `max_rotations`). The end: the first `ok` result;
+  otherwise `AccessError(last_outcome, attempts)` - or `Deferred` when the
+  cause is quota (a solver's retry_at), the cooldown (rate_limited
+  exhaustion) or an open breaker. Failures never silent: the Attempt list
+  (4.3 objects) travels on the result AND the error, and every attempt
+  lands in the access_attempt table (10.8). `access/memory.py` (10.7):
+  {host: {rung, at}} JSON, the 7-day window, a corrupt file is an empty
+  memory. FetchResult gains attempts/status/final_url/cookies (additive
+  defaults - every existing caller unchanged). The rungs are INJECTED -
+  the real rungs are M10.5.2/M10.5.3. Acceptance: the loop tests of 10.6
+  with fake rungs. Proof:
+
+  ```text
+  $ uv run pytest tests/test_access_client.py -q
+  21 passed   (junitxml: tests=21 failures=0 errors=0 skipped=0)
+  # 10.6's loop list: ok/no-cache/no-escalation + the 10.8 table row; the
+  # cached page served without rung calls; not_found stops immediately;
+  # network retries the same rung on a DIFFERENT proxy then escalates;
+  # rate_limited rotates (max_rotations=2 -> exactly 3 attempts, 3
+  # proxies) then defers on the cooldown; geo_block retries with the
+  # country; the js shell reaches rung 3 with the SAME proxy+profile;
+  # consent_wall reaches rung 3 with accept_consent and persists the
+  # session; cloudflare climbs to FlareSolverr; the captcha solves, the
+  # token rides the re-read, the cookies are stored AND reused by the
+  # next get (8.4); unknown rotates to a HEADED rung 3 then rung 4;
+  # hard_block stops at max_rotations; the breaker opens after 3
+  # challenges and the next call raises Deferred before any rung;
+  # Deferred -> JobOutcome(retry, run_after) through the M10.0.5 helper;
+  # the accept-failed page is never cached (a third get re-runs the
+  # rung); the pacing bucket waits once on the same (exit, host class)
+  # and never on a fresh one; the memory starts the next client at the
+  # remembered rung and forgets after 7 days
+
+  $ uv run pytest    # full suite after the last ruff pass
+  1451 passed / 0 failed / 3 skipped   (junitxml: tests=1451 failures=0 errors=0 skipped=3)
+  # +21 over M10.4.6; the 3 skips are tests/test_coverage_gate.py without a .coverage
+
+  $ uv run ruff check src/buyerintel/access/client.py src/buyerintel/access/memory.py src/buyerintel/enrich/fetch.py tests/test_access_client.py
+  All checks passed!
+  ```
+
+  Rule A4: no new external format - the loop is internal machinery; the
+  reused pieces (ProxySelector.choose/report, take_profile, store/load_
+  cookies, detect, record_attempt, deferred_outcome) were verified by
+  inspect and logged in `docs/M10_CAPTURE_LOG.md`. Deviations (one
+  DECISIONS row, 15 choices): 'hard hosts' = the proxies.per_host-listed
+  hosts; the breaker is in-memory per client (checked after the context
+  pick - the key needs the exit id); a raising rung is a `network`
+  outcome; the accept-failed outcome string is outside the 11 classes;
+  detect runs on final_url (a solved re-read's redirect); the pacing
+  table's tuning is M10.5.6; the loop has a per-URL termination cap.
 
 - [x] **M10.4.6** (2026-12-02) (section 9.3 llm_vision bullet + task line
   671) `LLMRouter.complete_json(images=...)` + `access/solvers/llm_vision.py`
