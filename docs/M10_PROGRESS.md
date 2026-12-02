@@ -13,24 +13,87 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: none in progress (M10.4.3 done and committed; see the Completed list).
-- Files touched in M10.4.3: `src/buyerintel/access/challenge.py` (NEW - detect,
-  extract_recaptcha_v2/v3, extract_hcaptcha, extract_turnstile,
-  extract_google_sorry, _tag_with/_data_sitekey/_detect_widget_kinds),
-  `src/buyerintel/enrich/fetch.py` (FetchLadder.fetch: detect BEFORE the cache -
-  a challenge never cached, BlockedError(captcha=True)), `tests/
-  test_challenge_detect.py` (NEW, 20 tests), `docs/M10_CAPTURE_LOG.md` (+1
-  line), `docs/DECISIONS.md` (+1 row), this file.
-- Next exact step: start M10.4.4 (per the task list in 05_M10's breakdown -
-  check the exact line; likely the free-first solver chain pieces: the captcha
-  ledger over config/access.yaml's captcha.order and the Solver protocol's
-  chain.py walk with no_key/unsupported/quota/demoted skips and captcha_solve
-  rows; A4: NopeCHA's endpoint/type names need its CURRENT developer
-  documentation opened before anything ships).
+- Task: none in progress (M10.4.4 done and committed; see the Completed list).
+- Files touched in M10.4.4: `src/buyerintel/access/types.py` (+SolverError,
+  +Unsolved), `src/buyerintel/access/solvers/` (NEW - __init__, chain.solve /
+  build_solvers, nopecha.NopeChaSolver), `tests/test_solver_chain.py` (NEW,
+  10 tests), `tests/test_nopecha_solver.py` (NEW, 8 tests), `docs/
+  M10_CAPTURE_LOG.md` (+1 vendor-doc row), `docs/DECISIONS.md` (+1 row), this
+  file.
+- Next exact step: start M10.4.5 (the generic task-API client for the paid
+  providers - access/solvers/task_api.py per 9.3's list: create, poll, error,
+  timeout against a fake server, disabled without a key. Acceptance: uv run
+  pytest tests/test_task_api.py -q; A4: confirm the task-API shape on a
+  provider document opened the day).
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.4.4** (2026-12-02) (sections 9.2/9.3) `access/solvers/` - the
+  solver interface, the chain and the NopeCHA adapter: `SolverError` +
+  `Unsolved(reason, retry_at, details)` in types.py (next to
+  QuotaExhausted); `solvers/chain.py::solve(session, challenge, *, cfg, ctx=,
+  now=, solvers=)` walks `captcha.order` (free first) with 9.2's four SKIPS -
+  `no_key` (the provider's key_secret has no value; a provider WITHOUT a
+  key_secret manages its own key), `unsupported`, `quota` (the M10.1.3
+  ledger's check_quota: the global daily/monthly caps, then the provider's
+  own), `demoted` (the ledger's 20-solve/60-percent rule) - a SolverError (or
+  a None return) moves to the next solver, EVERY call writes a captcha_solve
+  row (record_solve), nothing solved = Unsolved (retry_at = the EARLIEST
+  quota reset among the quota skips, None otherwise); `ctx` passes through
+  opaquely (AccessContext is section 10's object). `solvers/nopecha.py::
+  NopeChaSolver` - written against NopeCHA's CURRENT developer documentation
+  (opened 2026-12-02): the /v1/ per-kind endpoints (recaptcha2, recaptcha3,
+  hcaptcha, turnstile - the repo's old enrich/challenges.py /token/ endpoint
+  is OUTDATED), `Authorization: Bearer <key>` (the key never rides the body
+  or URL, A3), submit 200 {"data": job_id} -> poll GET ?id= (409/14
+  'Incomplete job' = keep polling; interval/max_polls wired from limits.
+  poll_s/max_wait_s by the chain's defaults), errors 401/15, 403/16, 403/12,
+  429/11, 402/18, 400/10 -> SolverError; turnstile REFUSED without a proxy
+  (the docs require the solver's exit IP to match the client's); direct
+  traffic, no proxy on the httpx client (S1). Acceptance: chain tests (no
+  key, unsupported, quota, demoted, error then next, all failed) and NopeCHA
+  adapter tests against a fake local server. Proof:
+
+  ```text
+  $ uv run pytest tests/test_solver_chain.py tests/test_nopecha_solver.py -q
+  18 passed   (junitxml: tests=18 failures=0 errors=0 skipped=0)
+  # THE CHAIN: the first solution in order; no_key / unsupported / quota
+  # (the provider's own 23h rolling cap) / demoted (20 reported-bad rows)
+  # each skip BEFORE any call (solve_calls == 0, only the next solver's
+  # call on the ledger); the GLOBAL daily cap skips everyone -> Unsolved
+  # with retry_at = the next UTC day start; SolverError -> the failed call
+  # on the ledger (ok=False, error kept) then the next solver solves; all
+  # failed -> Unsolved(reason names both, retry_at None); a None return
+  # moves on; an empty order is Unsolved
+  # THE ADAPTER (fake 127.0.0.1 server): POST /v1/token/hcaptcha with the
+  # Bearer header + sitekey/url body (no key in the body), FIRST poll 409
+  # then the token -> Solution(token, P0_SOLVED_TOKEN, nopecha, task_id);
+  # supports only the four documented kinds; no key -> SolverError;
+  # 401/15 and 403/16 -> SolverError; 409 forever -> SolverError after
+  # max_polls (the count verified); turnstile without a proxy refused,
+  # with extra['proxy'] the proxy object rides the body; the default
+  # registry maps config's 'nopecha' name to the adapter
+
+  $ uv run pytest    # full suite after the last ruff pass
+  1410 passed / 0 failed / 3 skipped   (junitxml: tests=1410 failures=0 errors=0 skipped=3)
+
+  $ uv run ruff check src/buyerintel/access/types.py src/buyerintel/access/solvers/ tests/test_solver_chain.py tests/test_nopecha_solver.py
+  All checks passed!
+  ```
+
+  Rule A4: NopeCHA's CURRENT developer documentation opened 2026-12-02
+  (nopecha.com/api-reference + developers.nopecha.com) - the full 9.3
+  question list answered in `docs/M10_CAPTURE_LOG.md`: /v1/ endpoints,
+  Bearer auth, the four type names, POST->job-id + poll->token (409/14 =
+  poll after ~500 ms), the error-code table, GET /v1/status balance
+  (credit/quota/duration), turnstile's proxy requirement, free = 100
+  credits/day from trusted IPs. NO live API call (no key on this machine;
+  the acceptance ran against the fake local server). Deviations (one
+  DECISIONS row): ctx opaque; no_key semantics; retry_at = earliest reset;
+  the provider's own out-of-credit is a SolverError (QuotaExhausted stays
+  the ledger's signal); the 23h rolling window stands.
 
 - [x] **M10.4.3** (2026-12-02) (section 9.1) `access/challenge.py` - the
   challenge detector: `detect(url, status=None, headers=None, html="") ->

@@ -18,6 +18,7 @@ Attempt and AccessError carry proxy/profile ids only.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime
 from enum import StrEnum
 
 from buyerintel.enrich.fetch import BlockedError
@@ -176,3 +177,22 @@ class QuotaExhausted(Exception):
         super().__init__(
             f"quota exhausted for {scope}: {used}/{used if cap == 0 else cap} "
             f"used, resets at {resets_at}")
+
+
+class SolverError(Exception):
+    """A solver failed (section 9.2): the chain moves to the NEXT solver.
+    Not a quota signal - the provider's own out-of-credit (NopeCHA's
+    403/16) is an ordinary SolverError; OUR ledger's caps raise
+    QuotaExhausted."""
+
+
+@dataclass
+class Unsolved:
+    """The chain's 'nothing solved it' answer (section 9.2): the client
+    defers (S3) or escalates per the decision table. retry_at = the
+    earliest quota reset among the quota skips (None when no quota
+    signal)."""
+
+    reason: str
+    retry_at: datetime | None = None
+    details: dict = field(default_factory=dict)
