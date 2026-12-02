@@ -13,21 +13,75 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: none in progress (M10.2.4 done and committed; see the Completed list).
-- Files touched in M10.2.4: `src/buyerintel/access/plumbing.py` (NEW - httpx_kwargs,
-  scrapling_fetcher_kwargs, stealthy_fetcher_kwargs, flaresolverr_proxy_object),
-  `src/buyerintel/enrich/challenges.py` (+flaresolverr_fetch's backward-compatible
-  proxy_url= kwarg), `tests/test_proxy_plumbing.py` (NEW, 12 tests incl. the
-  forward-proxy acceptance), `docs/M10_CAPTURE_LOG.md` (+3 lines), `docs/DECISIONS.md`
-  (+1 row), this file.
-- Next exact step: start M10.2.5 (section 7.1/7.2 daily operations: CLI `proxy-import`,
-  `proxy-list`, `proxy-test`, `proxy-remove`; jobs `PROXY_HEALTH` and `PROXY_REFRESH`;
-  scheduler tasks. Acceptance: CliRunner tests; importing the same file twice creates
-  no duplicates).
+- Task: none in progress (M10.2.5 done and committed; see the Completed list) - the
+  whole M10.2 proxy block (section 7) is now done.
+- Files touched in M10.2.5: `src/buyerintel/cli.py` (+proxy-import / proxy-list /
+  proxy-test / proxy-remove), `src/buyerintel/pipeline/jobs/access.py` (NEW -
+  PROXY_HEALTH + PROXY_REFRESH handlers, _fetch_public_text), `pipeline/jobs/__init__.py`
+  (+access import), `src/buyerintel/access/proxies.py` (+read_proxy_file),
+  `src/buyerintel/sched/tasks.py` (+proxy_health / proxy_refresh tasks),
+  `config/schedules.yaml` (+2 jobs), `tests/test_proxy_cli.py` (NEW, 15 tests),
+  `tests/test_sched_m9.py` (yaml count 10 -> 12), `docs/M10_CAPTURE_LOG.md` (+1 line),
+  `docs/DECISIONS.md` (+1 row), this file.
+- Next exact step: start M10.3 (section 8 - fingerprints and sessions; check the M10.3
+  task list in 05_M10 section 16/17's breakdown for the first sub-task, likely M10.3.1
+  fingerprint profile generation with browserforge - verify the class names with
+  inspect per 8.1).
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.2.5** (2026-12-02) (sections 13 + 13.2 + 7.1 + 7.2) the proxy
+  operations surface: CLI `proxy-import FILE` (parse + upsert by url_hash; never
+  echoes credentials; missing path -> exit 1), `proxy-list` (id/hash[:8]/masked
+  display/kind/country/status/ema/uses - never a raw URL), `proxy-test [--all]
+  [--id N]` (the on-demand check sweep, config's check_url/timeout_s/tls_check),
+  `proxy-remove ID` (deletes the row + its proxy_host_state). Jobs
+  (`pipeline/jobs/access.py`): `PROXY_HEALTH` (proxy_health.check_all with the
+  config's health block) and `PROXY_REFRESH` (re-read every proxies.files entry,
+  sync gateways, and when public_sources.enabled FETCH the list URLs with a browser
+  UA, validate + cap at max_pool - section 7.1's daily maintenance; the only network
+  call, made by the worker at runtime). Scheduler tasks (only enqueue, 04_M9 6.4):
+  `proxy_health` (dedupe_key so a queued sweep is not duplicated) +
+  `proxy_refresh` daily; `config/schedules.yaml` +2 jobs (proxy_health = */5 = the
+  300s interval, proxy_refresh = 0 5 * * *). `read_proxy_file` added to
+  access/proxies.py (local read only; missing file -> [] + WARNING). Acceptance:
+  CliRunner tests; importing the same file twice creates no duplicates. Proof:
+
+  ```text
+  $ uv run pytest tests/test_proxy_cli.py -q
+  15 passed   (junitxml: tests=15 failures=0 errors=0 skipped=0)
+  # THE ACCEPTANCE: proxy-import twice -> 3 rows both times, the second run
+  # reports added=0 (url_hash upsert; the garbage line rejected);
+  # import never echoes credentials; missing file fails cleanly;
+  # proxy-list shows masked displays + statuses, never 's3cret-pw';
+  # proxy-test --id N checks one (last_checked set, timeout from access.yaml),
+  # --all AND no-flags sweep checked=3 ok=3, unknown id fails;
+  # proxy-remove deletes row + host state, unknown id fails;
+  # PROXY_HEALTH job checks the seeded pool (checked=3 ok=3, JobOutcome);
+  # PROXY_REFRESH job: 3 file + 1 gateway + 3 public rows, public_added=3,
+  # second run no duplicates; disabled public fetches nothing; max_pool=2 caps;
+  # scheduler tasks enqueue with dedupe keys (a queued sweep is not duplicated),
+  # schedules.yaml declares both crons, jobs-list shows them;
+  # read_proxy_file is network-free (source inspection)
+
+  $ uv run pytest    # full suite after the last ruff pass
+  1310 passed / 0 failed / 3 skipped   (junitxml: tests=1310 failures=0 errors=0 skipped=3)
+  # +15 over M10.2.4; the 3 skips are tests/test_coverage_gate.py without a .coverage
+
+  $ uv run ruff check src/buyerintel/access/proxies.py src/buyerintel/pipeline/jobs/access.py src/buyerintel/pipeline/jobs/__init__.py src/buyerintel/sched/tasks.py src/buyerintel/cli.py tests/test_proxy_cli.py tests/test_sched_m9.py
+  All checks passed!   (7 auto-fixable findings fixed BEFORE the full suite ran)
+  ```
+
+  Rule A4: no external surface parsed (CLI + job + scheduler wiring over our own DB;
+  the public fetch and the health transport are monkeypatched in every test per A7;
+  the ProxyScrape text format is the M10.2.1 parse capture) - logged in
+  `docs/M10_CAPTURE_LOG.md`. Deviations (one DECISIONS row): flag-less proxy-test
+  sweeps; proxy-remove deletes; the jobs' handlers commit (monitoring state, safe
+  incrementally); dedupe keys on the scheduler tasks; the static */5 cron documents
+  its health.interval_s source; test_sched_m9's yaml count 10 -> 12; the Chrome UA +
+  follow_redirects on the public fetch.
 
 - [x] **M10.2.4** (2026-12-02) (section 7.5, tests per 7.6) `access/plumbing.py` -
   the per-rung proxy-argument assembly, every form confirmed with `inspect` (results

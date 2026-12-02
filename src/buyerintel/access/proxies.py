@@ -146,6 +146,21 @@ def parse_proxy_line(line: str) -> ProxyEntry | None:
     return entry
 
 
+def read_proxy_file(path) -> list[ProxyEntry | None]:
+    """Read a proxies.txt file (section 5's format) and parse each line -
+    a LOCAL file read only, no network. A missing file is a WARNING
+    returning [] (the daily refresh must survive an absent file); the
+    caller decides whether an absent file is fatal (the CLI does)."""
+    from pathlib import Path
+
+    p = Path(path)
+    if not p.is_file():
+        log.warning("proxy file %s does not exist - skipped", p)
+        return []
+    return [parse_proxy_line(line) for line in
+            p.read_text(encoding="utf-8", errors="replace").splitlines()]
+
+
 def _upsert_entry(session: Session, entry: ProxyEntry, *,
                   now=None) -> bool:
     """Insert the entry when its url_hash is new; True when added."""

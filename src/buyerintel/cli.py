@@ -1674,5 +1674,132 @@ def export(
         session.close()
 
 
+
+
+# ------------------------------------------- proxy administration (M10.2.5)
+@app.command("proxy-import")
+def proxy_import(
+    file: str = typer.Argument(..., help="A proxies.txt file (05_M10 s5)."),
+) -> None:
+    """Import a proxies.txt file (05_M10 s7.1): parse every line, upsert
+    by url_hash - importing the same file twice creates no duplicates.
+    Credentials are never echoed."""
+    from buyerintel.access.proxies import read_proxy_file, sync_file_proxies
+    from buyerintel.config import load_settings
+    from buyerintel.db.engine import get_engine, get_session, init_db
+
+    settings = load_settings()
+    init_db(get_engine(settings.db_url))
+    session = get_session(settings.db_url)
+    try:
+        path = Path(file)
+        if not path.is_file():
+            typer.echo(f"error: {file} does not exist")
+            raise typer.Exit(1)
+        entries = read_proxy_file(path)
+        stats = sync_file_proxies(session, entries)
+        typer.echo(
+            f"proxy-import: added={stats['added']} dead={stats['dead']} "
+            f"total={stats['total']}")
+    finally:
+        session.close()
+
+
+@app.command("proxy-list")
+def proxy_list() -> None:
+    """List the proxy pool (05_M10 s7.1) - masked displays only, never
+    the raw URLs or credentials."""
+    from sqlalchemy import select
+
+    from buyerintel.config import load_settings
+    from buyerintel.db.engine import get_engine, get_session, init_db
+    from buyerintel.db.models import Proxy
+
+    settings = load_settings()
+    init_db(get_engine(settings.db_url))
+    session = get_session(settings.db_url)
+    try:
+        rows = session.scalars(select(Proxy).order_by(Proxy.id)).all()
+        typer.echo(f"proxies: {len(rows)}")
+        typer.echo("id\thash\tdisplay\tkind\tcountry\tstatus\tema\tuses")
+        for r in rows:
+            typer.echo(
+                f"{r.id}\t{r.url_hash[:8]}\t{r.display}\t{r.kind}\t"
+                f"{r.country or '-'}\t{r.status}\t"
+                f"{'' if r.success_ema is None else round(r.success_ema, 3)}\t"
+                f"{r.uses or 0}")
+    finally:
+        session.close()
+
+
+@app.command("proxy-test")
+def proxy_test(
+    all: bool = typer.Option(False, "--all", help="Check the whole pool."),
+    id: int | None = typer.Option(None, "--id", help="Check one proxy id."),
+) -> None:
+    """Run proxy health checks on demand (05_M10 s7.2): --id N checks one
+    proxy, otherwise (or with --all) the whole pool is swept."""
+    from buyerintel.access import proxy_health
+    from buyerintel.access.config import load_access_config
+    from buyerintel.config import load_settings
+    from buyerintel.db.engine import get_engine, get_session, init_db
+    from buyerintel.db.models import Proxy
+
+    settings = load_settings()
+    init_db(get_engine(settings.db_url))
+    session = get_session(settings.db_url)
+    health = load_access_config().proxies.health
+    try:
+        if id is not None:
+            row = session.get(Proxy, id)
+            if row is None:
+                typer.echo(f"error: proxy {id} does not exist")
+                raise typer.Exit(1)
+            result = proxy_health.check_proxy(
+                session, row, check_url=health.check_url,
+                timeout_s=float(health.timeout_s), tls_check=health.tls_check)
+            typer.echo(f"proxy {id}: {result.outcome} "
+                       f"(status={result.status_code} "
+                       f"latency_ms={result.latency_ms})")
+            return
+        stats = proxy_health.check_all(
+            session, check_url=health.check_url,
+            timeout_s=float(health.timeout_s), tls_check=health.tls_check)
+        typer.echo("proxy-test: "
+                   + " ".join(f"{k}={v}" for k, v in stats.items()))
+    finally:
+        session.close()
+
+
+@app.command("proxy-remove")
+def proxy_remove(
+    id: int = typer.Argument(..., help="The proxy id to delete."),
+) -> None:
+    """Delete a proxy row and its per-host state (05_M10 s13.1). A
+    file-sourced proxy returns on the next import while the file still
+    lists it - that is the file being the source of truth, not an error."""
+    from sqlalchemy import delete
+
+    from buyerintel.config import load_settings
+    from buyerintel.db.engine import get_engine, get_session, init_db
+    from buyerintel.db.models import Proxy, ProxyHostState
+
+    settings = load_settings()
+    init_db(get_engine(settings.db_url))
+    session = get_session(settings.db_url)
+    try:
+        row = session.get(Proxy, id)
+        if row is None:
+            typer.echo(f"error: proxy {id} does not exist")
+            raise typer.Exit(1)
+        session.execute(delete(ProxyHostState).where(
+            ProxyHostState.proxy_id == id))
+        session.delete(row)
+        session.commit()
+        typer.echo(f"proxy {id} removed ({row.display})")
+    finally:
+        session.close()
+
+
 if __name__ == "__main__":
     app()

@@ -307,3 +307,33 @@ def backup(session: Session, **params) -> str:
 
     target = backup_database(load_settings().db_url)
     return f"backup written: {target}"
+
+
+# ------------------------------------------------- M10 access-layer tasks
+@register_task("proxy_health")
+def proxy_health(session: Session, **params) -> str:
+    """Every health.interval_s (05_M10 13.2): enqueue PROXY_HEALTH - the
+    sweep job runs proxy_health.check_all. ONLY enqueues (04_M9 6.4); the
+    dedupe key keeps a queued-but-unclaimed sweep from duplicating."""
+    from buyerintel.pipeline.queue import enqueue
+
+    if enqueue(session, "PROXY_HEALTH", payload={},
+               dedupe_key="PROXY_HEALTH") is None:
+        return "skipped (a sweep is already queued)"
+    session.commit()
+    return "enqueued=1"
+
+
+@register_task("proxy_refresh")
+def proxy_refresh(session: Session, **params) -> str:
+    """Daily (05_M10 13.2): enqueue PROXY_REFRESH - the job re-reads the
+    proxy files, syncs the gateways and fetches the public lists. ONLY
+    enqueues (04_M9 6.4); the dedupe key keeps a queued-but-unclaimed
+    refresh from duplicating."""
+    from buyerintel.pipeline.queue import enqueue
+
+    if enqueue(session, "PROXY_REFRESH", payload={},
+               dedupe_key="PROXY_REFRESH") is None:
+        return "skipped (a refresh is already queued)"
+    session.commit()
+    return "enqueued=1"

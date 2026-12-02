@@ -39,6 +39,14 @@ jobs:
     cron: "0 4 * * *"
     task: expo_refresh_enqueue
     enabled: true
+  - id: proxy_health
+    cron: "*/5 * * * *"   # every health.interval_s (300s, 05_M10 13.2)
+    task: proxy_health
+    enabled: true
+  - id: proxy_refresh
+    cron: "0 5 * * *"     # daily (05_M10 13.2)
+    task: proxy_refresh
+    enabled: true
   - id: source_refresh
     cron: "0 2 * * 1"
     task: source_refresh
