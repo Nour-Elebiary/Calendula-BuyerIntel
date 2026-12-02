@@ -13,21 +13,81 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: none in progress (M10.3.4 done and committed; see the Completed list) - the
-  whole M10.3 fingerprints-and-sessions block (section 8) is now done.
-- Files touched in M10.3.4: `src/buyerintel/access/profiles.py` (+_active_filter,
-  +take_profile, +record_use, +record_block, +retire), `tests/test_profile_pool.py`
-  (NEW, 9 tests), `docs/M10_CAPTURE_LOG.md` (+1 line), `docs/DECISIONS.md` (+1 row),
-  this file.
-- Next exact step: start M10.4 (section 9 - challenge detection and the free-first
-  solver chain; check the M10.4 task list in 05_M10's breakdown for the first
-  sub-task, likely the detector `detect(url, status, headers, html)` - 9.1's signal
-  hypotheses need live captures per A4 before the detector ships, and fixtures per
-  kind).
+- Task: none in progress (M10.4.1 done and committed; see the Completed list).
+- Files touched in M10.4.1: `src/buyerintel/access/capture.py` (NEW - capture_page,
+  capture_serp, serp_url, _screenshot_action, _append_log, _ladder_config),
+  `src/buyerintel/enrich/fetch.py` (FetchLadder.fetch + only_rung/page_action kwargs,
+  backward compatible), `src/buyerintel/cli.py` (+capture-page / capture-serp),
+  `tests/test_capture.py` (NEW, 8 tests), `docs/M10_CAPTURE_LOG.md` (+2 lines),
+  `docs/DECISIONS.md` (+1 row), this file.
+- Next exact step: start M10.4.2 (capture challenge fixtures with those tools: the
+  public demo pages for reCAPTCHA, hCaptcha and Turnstile - take the URLs from the
+  VENDORS' documentation - plus any real challenge or consent page from M10.6; save
+  under tests/fixtures/challenges/ with the date in the log; a kind with no fixture
+  ships with status: pending_fixture in config/challenge_kinds.yaml. Acceptance: one
+  fixture per available kind and a log line each).
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.4.1** (2026-12-02) (section 13.1, feeding section 9 + A4)
+  `access/capture.py` - the capture tools: `capture_page(session, url, *, rung=,
+  purpose=, out=, note=, log_path=, now=)` fetches through the EXISTING FetchLadder
+  and saves page.html + metadata.json (url/captured_at/rung/proxy_id/outcome/
+  challenge - proxy_id None until the access client wires proxies into the rungs,
+  challenge None until the M10.4.3 detector) + screenshot.png ONLY with the browser
+  rung (a page_action closure - scrapling's Response has NO screenshot attribute,
+  verified by inspect), then appends ONE row to the capture log (the log PATH is a
+  parameter; tests use a tmp copy; the header is written when the file is new). A
+  BLOCKED fetch is a successful capture run (outcome='blocked', html absent,
+  metadata + log still written). `serp_url` uses the REPO'S OWN adapter templates
+  (bing/yahoo_japan/naver; country/page are RECORDED, never invented into URLs per
+  A4; unknown engines raise listing the supported ones); `capture_serp` = serp_url +
+  capture_page with the engine fields in the metadata. FetchLadder.fetch gained two
+  BACKWARD-COMPATIBLE kwargs: `only_rung=N` ('capture what rung N sees' - the target
+  rung runs regardless of the after-block escalation and its OWN BlockedError
+  propagates) and `page_action` (8.2's rung-3 hook, passed to the rung only when
+  set). Acceptance: a test captures a local page and checks the three output files
+  and the log line. Proof:
+
+  ```text
+  $ uv run pytest tests/test_capture.py -q
+  8 passed   (junitxml: tests=8 failures=0 errors=0 skipped=0)
+  # rung 1: page.html + metadata.json + the log line (header + separator + ONE
+  # row), no screenshot; the metadata carries url/time/rung/proxy_id/outcome/
+  # challenge;
+  # THE ACCEPTANCE (rung 3, @pytest.mark.browser, RAN - 0 skipped): THE THREE
+  # FILES page.html + metadata.json + screenshot.png + the log line - the
+  # screenshot was really saved through the page_action hook;
+  # a blocked capture: outcome=blocked, html absent, metadata + log written;
+  # serp_url: the repo's own bing/yahoo_japan/naver templates (%20 quoting),
+  # unknown engine raises;
+  # capture-serp records engine/query/country/page in the metadata + the log;
+  # the CLI: capture-page + capture-serp through CliRunner, exit 0
+
+  $ uv run pytest    # full suite after the last ruff pass
+  1368 passed / 0 failed / 3 skipped   (junitxml: tests=1368 failures=0 errors=0 skipped=3)
+  # +8 over M10.3.4; the 3 skips are tests/test_coverage_gate.py without a .coverage
+  # HONEST LOOP NOTE: the FIRST full-suite run FAILED 2 existing ladder tests -
+  # _run_rung passed the new page_action kwarg unconditionally and the tests'
+  # single-arg monkeypatched rung fakes broke (TypeError); fixed by passing
+  # page_action ONLY when set (compatibility item 9 in the DECISIONS row), then
+  # the full suite was re-run green.
+
+  $ uv run ruff check src/buyerintel/access/capture.py src/buyerintel/enrich/fetch.py src/buyerintel/cli.py tests/test_capture.py
+  All checks passed!
+  ```
+
+  Rule A4: the page_action/screenshot mechanism captured LIVE (the rung-3 test
+  saved a real screenshot.png of the local page; localhost only per A7); the SERP
+  formats are the repo's own adapter templates read today (no URL params invented) -
+  logged in `docs/M10_CAPTURE_LOG.md`. Deviations (one DECISIONS row): only_rung
+  semantics (exactly one rung, its own error propagates); page_action as the
+  screenshot path; a blocked capture is a successful run; the log path parameterized
+  (tests never touch the real log); serp_url restricted to the repo-documented
+  engines with --country/--page recorded not invented; the metadata's proxy_id/
+  challenge stay None until the access client / detector exist.
 
 - [x] **M10.3.4** (2026-12-02) (section 8.3) the profile pool in
   `access/profiles.py`: `take_profile(session, country, *, profiles, now=)` - 8.3's

@@ -152,15 +152,19 @@ def _rung2_scrapling_stealth(url: str) -> str:
     return html
 
 
-def _rung3_scrapling_dynamic(url: str) -> str:
+def _rung3_scrapling_dynamic(url: str, *, page_action=None) -> str:
     """Scrapling StealthyFetcher (Playwright Chromium, scrapling >= 0.5);
-    handles JS-rendered pages that plain HTTP cannot see."""
+    handles JS-rendered pages that plain HTTP cannot see. `page_action`
+    (8.2's hook, M10.4.1) is handed the page when given."""
     try:
         from scrapling.fetchers import StealthyFetcher
     except ImportError as exc:
         raise BlockedError(3, f"scrapling stealth unavailable: {exc}") from exc
     try:
-        page = StealthyFetcher.fetch(url, headless=True, network_idle=True)
+        kwargs = {"headless": True, "network_idle": True}
+        if page_action is not None:
+            kwargs["page_action"] = page_action
+        page = StealthyFetcher.fetch(url, **kwargs)
     except Exception as exc:  # noqa: BLE001 - browser failure = blocked
         raise BlockedError(3, f"scrapling stealth failed: {exc}") from exc
     html = page.html_content if hasattr(page, "html_content") else str(page)
@@ -238,7 +242,9 @@ class FetchLadder:
         return bool(self.ladder.get(flag, False))
 
     def fetch(self, url: str, *,
-              min_visible_chars: int | None = None) -> FetchResult:
+              min_visible_chars: int | None = None,
+              only_rung: int | None = None,
+              page_action=None) -> FetchResult:
         """Cache-first, then rungs in order; a rung runs only after a block.
 
         Every rung raises `BlockedError` for a block, challenge page, or
@@ -251,6 +257,13 @@ class FetchLadder:
         next rung - the rung-3 browser - runs (s7.8: a 200 JavaScript shell
         must not end the ladder). Rung 3 IS the browser; it is never
         escalated past.
+
+        `only_rung` (M10.4.1, capture-page/capture-serp): capture what ONE
+        rung sees - the target rung runs regardless of the after-block
+        escalation rule and its OWN BlockedError propagates (the capture
+        metadata records the block). `page_action` (8.2's rung-3 hook):
+        passed to the browser rung, which hands it the page (the capture
+        tools save the screenshot through it).
         """
         cached = _cache_get(self.session, url)
         if cached is not None:
@@ -260,18 +273,20 @@ class FetchLadder:
         for rung in range(1, 7):
             if not self._flag(rung):
                 continue
-            if not blocked and rung > 1:
+            if only_rung is not None and rung != only_rung:
+                continue
+            if only_rung is None and not blocked and rung > 1:
                 break  # spec: a rung runs only after the previous one was blocked
             try:
-                html = self._run_rung(rung, url)
+                html = self._run_rung(rung, url, page_action=page_action)
                 if (min_visible_chars is not None and rung <= 2
                         and _visible_chars(html) < min_visible_chars):
                     raise BlockedError(
                         rung, f"200 shell: {_visible_chars(html)} visible chars "
                               f"< {min_visible_chars} - escalating to the browser")
             except BlockedError as exc:
-                if exc.permanent:
-                    raise  # page does not exist - escalating cannot help
+                if only_rung is not None or exc.permanent:
+                    raise  # a forced rung's own error; or page does not exist
                 blocked = True
                 continue
             result = FetchResult(url=url, html=html, rung=rung)
@@ -279,12 +294,16 @@ class FetchLadder:
             return result
         raise BlockedError(6, "all enabled rungs blocked for " + url)
 
-    def _run_rung(self, rung: int, url: str) -> str:
+    def _run_rung(self, rung: int, url: str, *, page_action=None) -> str:
         if rung == 1:
             return _rung1_direct(url, self.timeout)
         if rung == 2:
             return _rung2_scrapling_stealth(url)
         if rung == 3:
+            # page_action is passed ONLY when given - the existing
+            # monkeypatched fakes take (url) only
+            if page_action is not None:
+                return _rung3_scrapling_dynamic(url, page_action=page_action)
             return _rung3_scrapling_dynamic(url)
         if rung == 4:
             return _rung4_botasaurus(url)

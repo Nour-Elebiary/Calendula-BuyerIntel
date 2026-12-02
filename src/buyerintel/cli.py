@@ -1801,5 +1801,81 @@ def proxy_remove(
         session.close()
 
 
+
+
+# ------------------------------------------- capture tools (M10.4.1, 13.1)
+@app.command("capture-page")
+def capture_page_cmd(
+    url: str = typer.Argument(..., help="The page to capture."),
+    rung: int = typer.Option(
+        None, "--rung",
+        help="Capture what THIS rung sees (1-6). Default: the ladder's own "
+             "escalation."),
+    purpose: str = typer.Option(
+        None, "--purpose",
+        help="Why this capture (goes in the log row's Surface column)."),
+    out: str = typer.Option(
+        None, "--out",
+        help="Output directory (default: data/captures/<timestamp>)."),
+    note: str = typer.Option(
+        None, "--note", help="Free-text note for the metadata + the log row."),
+) -> None:
+    """Fetch through the access layer and save the HTML, the metadata JSON
+    and (browser rung) a screenshot; append a line to the capture log."""
+    from buyerintel.access.capture import capture_page
+    from buyerintel.config import load_settings
+    from buyerintel.db.engine import get_engine, get_session, init_db
+
+    settings = load_settings()
+    init_db(get_engine(settings.db_url))
+    session = get_session(settings.db_url)
+    try:
+        meta = capture_page(session, url, rung=rung, purpose=purpose,
+                            out=out, note=note)
+    finally:
+        session.close()
+    typer.echo(f"capture: outcome={meta['outcome']} rung={meta['rung']}")
+    for key, path in (meta.get("files") or {}).items():
+        if path:
+            typer.echo(f"  {key}: {path}")
+    if meta["outcome"] == "blocked":
+        typer.echo(f"  note: {meta.get('note', '')}")
+
+
+@app.command("capture-serp")
+def capture_serp_cmd(
+    engine: str = typer.Option(
+        ..., "--engine",
+        help="The engine (a repo-documented page URL: bing, yahoo_japan, "
+             "naver)."),
+    query: str = typer.Option(..., "--query", help="The query text."),
+    country: str = typer.Option(
+        None, "--country",
+        help="Recorded in the metadata + the log row (no URL params are "
+             "invented)."),
+    page: int = typer.Option(None, "--page", help="Recorded in the metadata + the log row."),
+    rung: int = typer.Option(None, "--rung", help="Capture what THIS rung sees (1-6)."),
+    out: str = typer.Option(None, "--out", help="Output directory."),
+) -> None:
+    """Capture an engine's result page through the access layer (13.1)."""
+    from buyerintel.access.capture import capture_serp
+    from buyerintel.config import load_settings
+    from buyerintel.db.engine import get_engine, get_session, init_db
+
+    settings = load_settings()
+    init_db(get_engine(settings.db_url))
+    session = get_session(settings.db_url)
+    try:
+        meta = capture_serp(session, engine=engine, query=query,
+                            country=country, page=page, rung=rung, out=out)
+    finally:
+        session.close()
+    typer.echo(f"capture: outcome={meta['outcome']} rung={meta['rung']} "
+               f"engine={meta['engine']}")
+    for key, path in (meta.get("files") or {}).items():
+        if path:
+            typer.echo(f"  {key}: {path}")
+
+
 if __name__ == "__main__":
     app()
