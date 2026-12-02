@@ -13,24 +13,93 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: none in progress (M10.5.1 done and committed; see the Completed
+- Task: none in progress (M10.5.2 done and committed; see the Completed
   list).
-- Files touched in M10.5.1: `src/buyerintel/access/client.py` (NEW -
-  AccessClient: the 10.2 loop, the 4.2 decision table, the (exit, host)
-  breaker, the (exit, host class) pacing bucket, injected rungs),
-  `src/buyerintel/access/memory.py` (NEW - the 10.7 per-host rung memory,
-  data/access_memory.json), `src/buyerintel/enrich/fetch.py` (FetchResult
-  +attempts/status/final_url/cookies, additive defaults),
-  `tests/test_access_client.py` (NEW, 21 tests), `docs/M10_CAPTURE_LOG.md`
-  (+1 introspection row), `docs/DECISIONS.md` (+1 row), this file.
-- Next exact step: start M10.5.2 (rungs 1 to 3 on profiles and proxies with
-  the page-action pipeline - access/rungs.py; tests per rung with fake
-  transports; a browser test (-m browser) for the pipeline on a local
-  page).
+- Files touched in M10.5.2: `src/buyerintel/access/rungs.py` (NEW - rungs
+  1-3 on profiles and proxies, the page-action pipeline, build_rungs with
+  injectable transports), `src/buyerintel/access/client.py` (RungResponse
+  +notes, additive), `tests/test_rungs.py` (NEW, 14 tests incl. the -m
+  browser pipeline test on a local page), `docs/M10_CAPTURE_LOG.md` (+1
+  introspection row), `docs/DECISIONS.md` (+1 row), this file.
+- Next exact step: start M10.5.3 (rung 4 as an optional extra - try
+  `uv add --optional stealth botasaurus` (log a DECISIONS row), verify it
+  installs and imports on Windows 10 / Python 3.12, implement
+  access/rung4.py by reading botasaurus's own documentation; if it cannot
+  be installed here, the rung reports `unavailable: botasaurus not
+  installed` and access-selftest says so).
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.5.2** (2026-12-02) (section 10.3 + 8.2 + task line 677)
+  `access/rungs.py` - rungs 1 to 3 on profiles and proxies, with the
+  page-action pipeline. Rung 1: `httpx.get(url, headers=profile.headers,
+  proxy=..., timeout=..., follow_redirects=True)` - always on. Rung 2:
+  `Fetcher.get(url, impersonate=profile.impersonate,
+  stealthy_headers=True, headers=..., cookies=<the session dict>,
+  proxy=<split form>, follow_redirects=True)`. Rung 3:
+  `StealthyFetcher.fetch(url, <the 8.2 key set through
+  plumbing.rung3_kwargs>, page_action=THE PIPELINE)` - timeout passed as
+  MILLISECONDS (scrapling takes ms). The pipeline
+  (`page_action_pipeline`): accept consent (9.1's detection or the
+  caller's accept_consent action; the click via Playwright's
+  filter(has_text=) over challenge._ACCEPT_TEXTS) -> detect and solve a
+  challenge (the INJECTED solver; the token injection is access/inject.py
+  - task M10.4.7, absent, so the stage notes it and continues) -> the
+  caller's named actions (scroll_feed = mouse.wheel 4000px,
+  click_load_more = the load-more text list, an UNKNOWN action = a note).
+  scrapling's contract (read in its Stealthy session source, today):
+  page_action runs AFTER navigation, its return value is DISCARDED and
+  its exceptions are swallowed - so the pipeline communicates through a
+  closed-over notes list which lands on RungResponse.notes (additive);
+  every stage is individually try/excepted into a note. The response
+  shapes are normalized in one place (httpx's .cookies.jar vs scrapling's
+  tuple-of-dicts OR dict cookies). `build_rungs(cfg, ladder,
+  transports=, ...)` returns the rung dict for the M10.5.1 client - rung
+  1 always, 2/3 per the enrich.yaml flags, `transports` replacing the
+  real libraries per rung. Acceptance: tests per rung with fake
+  transports + a browser test (-m browser) for the pipeline on a local
+  page. Proof:
+
+  ```text
+  $ uv run pytest tests/test_rungs.py -q
+  14 passed   (junitxml: tests=14 failures=0 errors=0 skipped=0)
+  # rung 1: the profile headers + the raw-form proxy + timeout +
+  # follow_redirects on the wire, the response fields extracted (incl.
+  # the set-cookie jar), no-proxy = no key; rung 2: impersonation +
+  # stealthy_headers + the cookie dict + the SPLIT proxy credentials
+  # (proxy_auth tuple), the scrapling Response extracted (incl. the
+  # plain-dict cookie shape); rung 3: the 8.2 browser kwargs
+  # (user_data_dir = data/profiles/<id>, the {server} proxy dict form,
+  # solve_cloudflare when on, the pipeline callable); the pipeline:
+  # the consent click matched on the page's own text, scroll_feed +
+  # click_load_more + the unknown-action note, the challenge detected
+  # + solved with the injected solver and the token NOT injected
+  # (M10.4.7's note), the notes landing on the RungResponse;
+  # build_rungs respects the ladder flags and satisfies the client's
+  # fn(url, ctx) contract
+  # THE BROWSER TEST (-m browser, ran in a real Chromium, 7.7s): the
+  # REAL rung 3 + the REAL pipeline on a LOCAL http.server page -
+  # post-action DOM carries the load-more button's items
+
+  $ uv run pytest    # full suite after the last ruff pass
+  1465 passed / 0 failed / 3 skipped   (junitxml: tests=1465 failures=0 errors=0 skipped=3)
+  # +14 over M10.5.1; the 3 skips are tests/test_coverage_gate.py without a .coverage
+
+  $ uv run ruff check src/buyerintel/access/rungs.py src/buyerintel/access/client.py tests/test_rungs.py
+  All checks passed!
+  ```
+
+  Rule A4: the transports + the page_action contract verified by inspect
+  and by reading scrapling's source (httpx 0.28.1, the scrapling Response
+  class constructed from raw parts, the Stealthy session's
+  page_action-after-navigation order, patchright's Page/Locator API,
+  challenge._ACCEPT_TEXTS) - logged in `docs/M10_CAPTURE_LOG.md`.
+  Deviations (one DECISIONS row): the challenge-solve stage calls the
+  solver then defers the INJECTION to access/inject.py (M10.4.7 - a
+  lazy import, absent today, noted in the pipeline notes); the rung-3
+  timeout in ms; RungResponse.notes as the pipeline's channel.
 
 - [x] **M10.5.1** (2026-12-02) (section 10 + task line 676) `access/
   client.py` - `AccessClient`, the fetch-ladder v2 loop: the 10.2 steps

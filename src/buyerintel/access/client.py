@@ -94,6 +94,9 @@ class RungResponse:
     headers: dict = field(default_factory=dict)
     final_url: str | None = None
     cookies: list = field(default_factory=list)
+    # M10.5.2: the page-action pipeline's notes (what the stages did) -
+    # additive, the M10.5.1 loop ignores them
+    notes: list = field(default_factory=list)
 
 
 @dataclass
