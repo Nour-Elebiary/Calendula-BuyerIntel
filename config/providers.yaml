@@ -21,6 +21,7 @@ providers:
     base_url: "https://generativelanguage.googleapis.com/v1beta/openai/"
     data_class: public
     enabled: true
+    vision: true   # M10.4.6: image input honored (OpenAI-compat content parts, docs 2026-12-02)
     rpm: 10
     rpd: 250
     key_env: GEMINI_API_KEY

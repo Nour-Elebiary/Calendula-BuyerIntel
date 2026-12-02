@@ -46,24 +46,28 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-# the provider name -> the solver CLASS (only real ones; llm_vision is
-# M10.4.6). The task_api providers all share TaskApiSolver - the
-# provider cfg carries the base_url / key_secret / task_types map.
+# the provider name -> the solver CLASS (only real ones). The task_api
+# providers all share TaskApiSolver - the provider cfg carries the
+# base_url / key_secret / task_types map; llm_vision rides the router's
+# images= path (M10.4.6).
 _REGISTRY = {
     "nopecha": "buyerintel.access.solvers.nopecha:NopeChaSolver",
     "twocaptcha": "buyerintel.access.solvers.task_api:TaskApiSolver",
     "capsolver": "buyerintel.access.solvers.task_api:TaskApiSolver",
     "capmonster": "buyerintel.access.solvers.task_api:TaskApiSolver",
     "anticaptcha": "buyerintel.access.solvers.task_api:TaskApiSolver",
+    "llm_vision": "buyerintel.access.solvers.llm_vision:LlmVisionSolver",
 }
 
 
-def build_solvers(cfg: dict | None = None) -> dict:
+def build_solvers(cfg: dict | None = None, session=None) -> dict:
     """Instantiate the registered solvers. With `cfg` (access.yaml's
     `captcha` block) the instances are built PER PROVIDER: the key from
     the provider's key_secret, the base_url, and the task_types map +
-    the poll params (limits.poll_s / max_wait_s) for the task_api kind.
-    Without cfg: bare class-default instances (the registry shape)."""
+    the poll params (limits.poll_s / max_wait_s) for the task_api kind;
+    llm_vision gets the session (its router needs one) + the
+    captcha.llm_vision bounds. Without cfg: bare class-default instances
+    (the registry shape)."""
     import importlib
 
     def _load(path: str):
@@ -72,23 +76,37 @@ def build_solvers(cfg: dict | None = None) -> dict:
         return getattr(module, class_name)
 
     if cfg is None:
-        return {name: _load(path)() for name, path in _REGISTRY.items()}
+        return {name: _load(path)() for name, path in _REGISTRY.items()
+                if name != "llm_vision"}
 
     limits = cfg.get("limits") or {}
+    vision_cfg = cfg.get("llm_vision") or {}
     solvers = {}
-    for name, path in _REGISTRY.items():
+    # only the ORDER's providers are built - a name without a usable
+    # provider cfg stays unbuilt (the chain records the skip)
+    for name in cfg.get("order") or []:
+        path = _REGISTRY.get(name)
+        if path is None:
+            continue
         pcfg = (cfg.get("providers") or {}).get(name) or {}
         cls = _load(path)
+        kind = pcfg.get("kind")
         key = None
         if pcfg.get("key_secret"):
             key = get_secret(pcfg["key_secret"])
-        if pcfg.get("kind") == "task_api":
+        if kind == "task_api":
             solvers[name] = cls(
                 name, base_url=pcfg.get("base_url") or "", key=key,
                 task_types=pcfg.get("task_types") or {},
                 poll_interval=float(limits.get("poll_s", 4) or 0),
                 max_wait_s=float(limits.get("max_wait_s", 180) or 0))
-        else:
+        elif kind == "llm_vision":
+            solvers[name] = cls(
+                session=session, task=pcfg.get("task") or "bulk_extraction",
+                min_len=int(vision_cfg.get("min_len", 1)),
+                max_len=int(vision_cfg.get("max_len", 12)),
+                charset=str(vision_cfg.get("charset", "alnum")))
+        elif kind == "nopecha_token":
             solvers[name] = cls(base_url=pcfg.get("base_url") or "", key=key)
     return solvers
 
@@ -110,7 +128,7 @@ def solve(session: Session, challenge: Challenge, *, cfg: dict | None = None,
     order = cfg.get("order") or []
     providers = cfg.get("providers") or {}
     if solvers is None:
-        solvers = build_solvers(cfg)
+        solvers = build_solvers(cfg, session=session)
 
     details: dict = {}
     quota_resets: list = []

@@ -14,6 +14,7 @@ Never a single provider: every call can fall back without losing the job.
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import time
@@ -286,19 +287,21 @@ class LLMRouter:
         raise LLMError(f"all providers failed for task '{task}': {last_error}")
 
     def _complete_one(self, provider: str, prompt: str, *, task: str, system: str | None,
-                      max_tokens: int, temperature: float) -> str:
+                      max_tokens: int, temperature: float,
+                      images: list[bytes] | None = None) -> str:
         state = self._state(provider)
         entry = self.providers.get(provider) or {}
         model = self._pick_model(provider, task)
         p_hash = prompt_hash(provider, model, system or "", prompt)
 
         self.stats.calls += 1
-        cached = self._cache_get(provider, model, p_hash)
-        if cached is not None:
-            self.stats.cache_hits += 1
-            self._log(provider, model, task, p_hash, cached.tokens_in,
-                      cached.tokens_out, 0, "cache_hit")
-            return cached.response_text
+        if not images:      # images BYPASS the cache (M10.4.6): a captcha
+            cached = self._cache_get(provider, model, p_hash)
+            if cached is not None:      # image varies per request
+                self.stats.cache_hits += 1
+                self._log(provider, model, task, p_hash, cached.tokens_in,
+                          cached.tokens_out, 0, "cache_hit")
+                return cached.response_text
         self.stats.misses += 1
 
         # Quota gates (RPM / RPD / TPD) - skip provider, never block the chain.
@@ -319,10 +322,23 @@ class LLMRouter:
         headers = {"User-Agent": USER_AGENT, "Content-Type": "application/json"}
         if key:
             headers["Authorization"] = f"Bearer {key}"
+        if images:
+            # Gemini's OpenAI-compat image-input shape (ai.google.dev/
+            # gemini-api/docs/openai, Image understanding, opened
+            # 2026-12-02): content parts - text + base64 data URLs.
+            content: list | str = [
+                {"type": "text", "text": prompt}]
+            for image in images:
+                b64 = base64.b64encode(image).decode()
+                content.append({"type": "image_url",
+                                "image_url": {"url": f"data:image/png;"
+                                                     f"base64,{b64}"}})
+        else:
+            content = prompt
         payload = {
             "model": model,
             "messages": ([{"role": "system", "content": system}] if system else [])
-            + [{"role": "user", "content": prompt}],
+            + [{"role": "user", "content": content}],
             "max_tokens": max_tokens,
             "temperature": temperature,
         }
@@ -357,20 +373,41 @@ class LLMRouter:
         tokens_out = int(usage.get("completion_tokens") or 0)
         state.quota.record_call(int(quota_cfg.get("rpm") or 60), tokens_in + tokens_out)
         state.record_success()
-        self._cache_put(provider, model, p_hash, task, text, tokens_in, tokens_out)
+        if not images:      # images bypass the cache (M10.4.6)
+            self._cache_put(provider, model, p_hash, task, text, tokens_in, tokens_out)
         self._log(provider, model, task, p_hash, tokens_in, tokens_out, latency, "ok")
         return text
 
     def complete_json(self, prompt: str, *, schema: dict, task: str = "bulk_extraction",
                       data_class: str = "public", system: str | None = None,
-                      max_tokens: int = 2048) -> dict:
-        """JSON output with schema validation, corrective retries, then fallback."""
+                      max_tokens: int = 2048,
+                      images: list[bytes] | None = None) -> dict:
+        """JSON output with schema validation, corrective retries, then fallback.
+
+        `images` (M10.4.6, access/solvers/llm_vision.py): raw image
+        bytes (a CAPTCHA screenshot/download). Honored ONLY by providers
+        with `vision: true` in providers.yaml (Gemini first - its
+        OpenAI-compat image-input documentation, 2026-12-02): the user
+        message becomes OpenAI-style content parts (text + image_url
+        with a base64 data URL). Providers without the flag are dropped
+        from the chain; with images the response cache is BYPASSED (a
+        captcha image varies per request - a cache hit would replay a
+        wrong token). Only the image goes to the provider - never a
+        page or other data (9.3).
+        """
         instruction = (
             f"{prompt}\n\nRespond with ONLY valid JSON matching this shape:\n"
             f"{json.dumps(schema)}\nNo markdown, no commentary."
         )
         last_error: Exception | None = None
         chain = self._chain(task, data_class=data_class)
+        if images:
+            chain = [p for p in chain
+                     if (self.providers.get(p) or {}).get("vision")]
+            if not chain:
+                raise LLMError(
+                    f"no vision provider for task '{task}' (providers with "
+                    f"vision: true in providers.yaml only)")
         if not chain:
             raise LLMError(f"no enabled provider for task '{task}'")
         for provider in chain:
@@ -378,7 +415,8 @@ class LLMRouter:
                 try:
                     text = self._complete_one(provider, instruction, task=task,
                                               system=system, max_tokens=max_tokens,
-                                              temperature=0.0 if attempt == 0 else 0.2)
+                                              temperature=0.0 if attempt == 0 else 0.2,
+                                              images=images)
                 except ProviderError as exc:
                     last_error = exc
                     self.stats.fallbacks += 1

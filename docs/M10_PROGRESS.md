@@ -13,26 +13,82 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: none in progress (M10.4.5 done and committed; see the Completed list).
-- Files touched in M10.4.5: `src/buyerintel/access/solvers/task_api.py` (NEW -
-  TaskApiSolver: createTask/getTaskResult, wall-clock deadline polling, the
-  solution union read, ImageToTextTask's base64 body), `src/buyerintel/access/
-  solvers/chain.py` (build_solvers(cfg) - per-provider construction with the
-  key INJECTED), `src/buyerintel/access/config.py` (ProviderConfig
-  +task_types), `config/access.yaml` (anticaptcha's confirmed task_types; the
-  other three stay EMPTY), `tests/test_task_api.py` (NEW, 9 tests), `docs/
-  M10_CAPTURE_LOG.md` (+1 vendor-doc row), `docs/DECISIONS.md` (+1 row), this
-  file.
-- Next exact step: start M10.4.6 (LLM vision for generic_image_captcha only -
-  access/solvers/llm_vision.py; add an optional images: list[bytes] argument
-  to LLMRouter.complete_json honored only by providers with vision: true in
-  config/providers.yaml (start with Gemini; confirm on its documentation how
-  inline images are sent and that the free tier allows them); validate
-  min_len/max_len/charset against captcha.llm_vision in access.yaml).
+- Task: none in progress (M10.4.6 done and committed; see the Completed list).
+- Files touched in M10.4.6: `src/buyerintel/llm/router.py` (complete_json
+  +images: list[bytes] - content parts, vision-only chain, cache bypass),
+  `src/buyerintel/access/solvers/llm_vision.py` (NEW - LlmVisionSolver:
+  generic_image_captcha only, characters-only prompt, length + charset
+  validation), `src/buyerintel/access/solvers/chain.py` (registry +llm_vision;
+  build_solvers builds ONLY the order's providers by kind), `config/
+  providers.yaml` (gemini +vision: true), `tests/test_llm_vision.py` (NEW,
+  11 tests), `docs/M10_CAPTURE_LOG.md` (+1 vendor-doc row), `docs/
+  DECISIONS.md` (+1 row), this file.
+- Next exact step: start M10.5.1 (the next section's first task - read it
+  via git grep "M10.5" docs/05_M10_FULL_ACCESS.md before editing).
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.4.6** (2026-12-02) (section 9.3 llm_vision bullet + task line
+  671) `LLMRouter.complete_json(images=...)` + `access/solvers/llm_vision.py`
+  - image CAPTCHAs through the LLM. `complete_json` gained an optional
+  `images: list[bytes]`: the user message becomes OpenAI-style content parts
+  (text + image_url with base64 data URLs) ONLY when images is passed (the
+  plain-string path is unchanged for every existing caller); with images the
+  chain is filtered to providers with `vision: true` in providers.yaml (only
+  gemini has the flag) - no vision provider left = LLMError; with images the
+  response cache is BYPASSED (a captcha image varies per request - a cache
+  hit would replay a wrong token). A4: Gemini's OpenAI-compatibility page
+  (ai.google.dev/gemini-api/docs/openai, opened 2026-12-02) documents the
+  same base_url Calendula already uses and image input as content parts with
+  base64 data URLs; the rate-limits page confirms a FREE usage tier exists
+  with no vision gating. `LlmVisionSolver` (9.2's Solver protocol): supports
+  ONLY generic_image_captcha (never image-grid challenges, 9.3 verbatim);
+  takes the image as challenge.extra['image_b64'] (base64, the task_api
+  convention); a fixed characters-only prompt (only the CAPTCHA image leaves,
+  never a page); validates the answer's length against captcha.llm_vision
+  {min_len, max_len} and every character against the named charset
+  (alnum/digits/lower/upper; unknown name falls back to the strictest) - an
+  implausible answer is SolverError, never submitted; Solution(kind='text').
+  The demotion is NOT new code: 9.3's 'demotes itself when it is mostly
+  wrong' is the M10.1.3 ledger's existing rule (last 20 solves > 60 percent
+  reported_bad) through the M10.4.4 chain's is_demoted skip - tested end to
+  end. build_solvers builds ONLY the order's providers by their kind (the
+  registry-wide build crashed on llm_vision's no-base_url constructor);
+  build_solvers() with no cfg keeps the bare registry. Acceptance: uv run
+  pytest tests/test_llm_vision.py -q. Proof:
+
+  ```text
+  $ uv run pytest tests/test_llm_vision.py -q
+  11 passed   (junitxml: tests=11 failures=0 errors=0 skipped=0)
+  # THE ACCEPTANCE: images ride the OpenAI-compat content parts (verified on
+  # the wire: text part + image_url data-URL part; groq dropped - no flag);
+  # no vision provider -> LLMError; images bypass the cache (2 calls, no
+  # hit); no-images keeps the plain string; the solver supports only
+  # generic_image_captcha (recaptcha/hcaptcha/turnstile/consent refused);
+  # characters-only prompt + schema, image as decoded bytes; implausible
+  # answers refused (charset violation / too long / empty); min_len
+  # enforced; missing image -> SolverError; the demotion rule skips
+  # llm_vision after 20 marked solves (the solver never consulted);
+  # build_solvers constructs it with the config bounds
+
+  $ uv run pytest    # full suite after the last ruff pass
+  1430 passed / 0 failed / 3 skipped   (junitxml: tests=1430 failures=0 errors=0 skipped=3)
+  # +11 over M10.4.5; the 3 skips are tests/test_coverage_gate.py without a .coverage
+
+  $ uv run ruff check src/buyerintel/llm/router.py src/buyerintel/access/solvers/llm_vision.py src/buyerintel/access/solvers/chain.py tests/test_llm_vision.py
+  All checks passed!
+  ```
+
+  Rule A4: the OpenAI-compat image-input shape + the free-tier allowance
+  confirmed on Gemini's docs (opened 2026-12-02) - logged in
+  `docs/M10_CAPTURE_LOG.md`. Deviations (one DECISIONS row): the schema is
+  the repo's JSON-schema subset (not the spec's schema={'text': str}
+  shorthand - a Python type is not json.dumps-able); the cache bypass for
+  image calls; build_solvers builds only the order's providers; the config's
+  llm_vision 'types' list left as documentation (the kind restriction is
+  code).
 
 - [x] **M10.4.5** (2026-12-02) (section 9.3 line 400) `access/solvers/
   task_api.py` - the generic task-API client: `TaskApiSolver(name, *,
