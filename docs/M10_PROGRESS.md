@@ -13,24 +13,88 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: none in progress (M10.5.2 done and committed; see the Completed
+- Task: none in progress (M10.5.3 done and committed; see the Completed
   list).
-- Files touched in M10.5.2: `src/buyerintel/access/rungs.py` (NEW - rungs
-  1-3 on profiles and proxies, the page-action pipeline, build_rungs with
-  injectable transports), `src/buyerintel/access/client.py` (RungResponse
-  +notes, additive), `tests/test_rungs.py` (NEW, 14 tests incl. the -m
-  browser pipeline test on a local page), `docs/M10_CAPTURE_LOG.md` (+1
-  introspection row), `docs/DECISIONS.md` (+1 row), this file.
-- Next exact step: start M10.5.3 (rung 4 as an optional extra - try
-  `uv add --optional stealth botasaurus` (log a DECISIONS row), verify it
-  installs and imports on Windows 10 / Python 3.12, implement
-  access/rung4.py by reading botasaurus's own documentation; if it cannot
-  be installed here, the rung reports `unavailable: botasaurus not
-  installed` and access-selftest says so).
+- Files touched in M10.5.3: `pyproject.toml`/`uv.lock` (the `stealth`
+  optional dependency: botasaurus 4.0.97), `src/buyerintel/access/
+  rung4.py` (NEW - rung 4 with the BRAVE fallback for the missing Google
+  Chrome), `src/buyerintel/access/plumbing.py` (rung4_kwargs: the now-
+  verified proxy/user-agent mapping), `src/buyerintel/access/rungs.py`
+  (build_rungs +rung 4 per the flag), `tests/test_rung4.py` (NEW, 12
+  tests incl. the real -m browser run THROUGH BRAVE on a local page),
+  `tests/test_profile_kwargs.py` (the two rung-4 pins updated to the
+  verified mapping), `docs/M10_CAPTURE_LOG.md` (+1 row), `docs/
+  DECISIONS.md` (+1 row), this file.
+- Next exact step: start M10.5.4 (FlareSolverr adapter fixes + features,
+  scripts/start_flaresolverr.ps1 -Mode exe|docker -Path <folder>,
+  flaresolverr-check; bug B9; the fake server returns `response` where
+  the old code returned nothing).
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.5.3** (2026-12-02) (section 10.5 + task line 678) rung 4 as
+  an optional extra. `uv add --optional stealth botasaurus` ran
+  (spec-pre-approved): botasaurus 4.0.97 under [project.optional-
+  dependencies] stealth - it installs AND imports on this Windows 10 /
+  Python 3.12 machine (a test pins the import). `access/rung4.py`:
+  `rung4(url, ctx) -> RungResponse` (the M10.5.1 contract) - the
+  decorator built per call with the README-documented options (the
+  proxy in the FULL credential URL form, user_agent from the profile,
+  headless with the client's headed override honored, output=None so no
+  files are written, raise_exception=True so failures reach the loop,
+  create_error_logs=False); the scrape fn calls driver.get itself (the
+  probes proved botasaurus does NOT auto-navigate) and returns
+  Driver.page_html (a property). plumbing.rung4_kwargs UPDATED - the
+  M10.3.2 'not installed, no kwargs' premise no longer holds: the
+  mapping now emits {proxy, user_agent} with an empty note (the two
+  M10.3.2 pins updated). THE BRAVE FALLBACK (the owner's request,
+  verified LIVE on localhost): Google Chrome is NOT on this machine -
+  `_chrome_then_brave` tries Chrome first and on the Chrome-missing
+  FileNotFoundError retries through BRAVE via the decorator's
+  `chrome_executable_path` (browser_decorator.py:44; resolved from
+  Brave's three standard Windows paths - found under %LOCALAPPDATA%
+  here); any other error propagates; with NEITHER browser the rung
+  raises and the loop escalates. build_rungs includes rung 4 when the
+  ladder flag is on (lazy import - a machine without the extra is
+  unaffected). Acceptance: the 10.5 branches tested; the real run
+  verified. Proof:
+
+  ```text
+  $ uv run pytest tests/test_rung4.py tests/test_profile_kwargs.py -q
+  25 passed   (junitxml: tests=25 failures=0 errors=0 skipped=0)
+  # the factory contract (proxy in the full credential form, user_agent,
+  # headless, the client's headed override); no proxy/UA = no keys; the
+  # html returned as a RungResponse; the unavailable report (the import
+  # fails -> 'unavailable: botasaurus not installed'); the import
+  # premise pinned; build_rungs respects the rung4 flag; THE BRAVE
+  # FALLBACK: Chrome-missing -> Brave via chrome_executable_path (the
+  # call sequence [None, 'brave.exe']), neither browser -> the raise
+  # propagates, OTHER errors never trigger the fallback, the path
+  # resolver finds %LOCALAPPDATA%'s brave.exe and returns None without
+  # it; the M10.3.2 mapping pins updated to the verified kwargs
+  # THE -m BROWSER TEST RAN (no skip): the REAL botasaurus THROUGH
+  # BRAVE fetched the LOCAL page - 'calendula rung4 ok' in page_html
+
+  $ uv run pytest    # full suite after the last ruff pass
+  1477 passed / 0 failed / 3 skipped   (junitxml: tests=1477 failures=0 errors=0 skipped=3)
+  # +12 over M10.5.2; the 3 skips are tests/test_coverage_gate.py without a .coverage
+
+  $ uv run ruff check src/buyerintel/access/rung4.py src/buyerintel/access/rungs.py src/buyerintel/access/plumbing.py tests/test_rung4.py tests/test_profile_kwargs.py
+  All checks passed!
+  ```
+
+  Rule A4: the README (opened today, fetched in full) + the decorator's
+  signature inspected + the LIVE Brave probes (navigation + page_html
+  verified on localhost) - logged in `docs/M10_CAPTURE_LOG.md`.
+  Deviations (one DECISIONS row): the Brave fallback (Chrome preferred
+  first, Brave on the Chrome-missing error - the owner's request); no
+  mapping onto botasaurus's `profile=` (Chrome-profile names, ~100 MB -
+  undocumented to map, session state stays 8.4); the acceptance's
+  `access-selftest` mention is task M10.9.1's CLI command - this
+  task's proof is the rung's own tests (the same ok/unavailable
+  branches).
 
 - [x] **M10.5.2** (2026-12-02) (section 10.3 + 8.2 + task line 677)
   `access/rungs.py` - rungs 1 to 3 on profiles and proxies, with the

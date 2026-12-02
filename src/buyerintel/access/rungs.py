@@ -283,4 +283,10 @@ def build_rungs(*, cfg: AccessConfig | None = None, ladder=None,
         rungs[3] = partial(rung3, transport=transports.get(3),
                            browser=browser, solver=solver, actions=actions,
                            persist_dir=persist_dir, timeout_s=timeout_s)
+    if ladder.get("rung4_botasaurus"):
+        from buyerintel.access.rung4 import rung4  # lazy (10.5: the
+        # optional extra - importing this module must never fail)
+
+        rungs[4] = partial(rung4,
+                           headless=(browser.headless in (True, "auto")))
     return rungs

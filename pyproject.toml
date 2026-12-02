@@ -27,6 +27,11 @@ dependencies = [
 [project.scripts]
 buyerintel = "buyerintel.cli:app"
 
+[project.optional-dependencies]
+stealth = [
+    "botasaurus>=4.0.97",
+]
+
 [dependency-groups]
 dev = [
     "pytest>=8.0",

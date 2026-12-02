@@ -99,9 +99,11 @@ def flaresolverr_proxy_object(raw_url: str) -> tuple[dict | None, str]:
 # receives its OWN shape and passes it through; converting the session
 # store's cookies into a rung's shape is the session store's business,
 # M10.3.3). Rung 5 (FlareSolverr) takes no userAgent from us (8.2).
-# Rung 4 (botasaurus): the library is NOT installed, so its API cannot
-# be verified (R2) - the mapping emits no kwargs and the note says so
-# (8.2: 'record that in the attempt note').
+# Rung 4 (botasaurus): UPDATED by M10.5.3 - the library IS installed
+# (the `stealth` optional dependency) and its API IS verified (the
+# README opened 2026-12-02 + the decorator signature inspected): the
+# proxy takes the FULL credential URL form and user_agent the profile's
+# UA - rung4_kwargs now emits them.
 
 
 def user_data_dir(profile: dict, *, persist_dir: str = "data/profiles") -> str:
@@ -191,9 +193,20 @@ def rung4_kwargs(profile: dict, *,
                  proxy_url: str | None = None) -> tuple[dict, str]:
     """8.2 rung 4 (botasaurus): 'uses its own browser; pass the proxy
     and user agent where its API allows (read its documentation; if it
-    cannot take them, record that in the attempt note)'. botasaurus is
-    NOT installed, so its API cannot be verified with inspect (R2) - the
-    mapping emits NO kwargs and the note says so. Returns (kwargs,
-    note)."""
-    return {}, ("botasaurus is not installed - its proxy/user-agent API "
-                "is not verified (R2); no proxy arguments passed")
+    cannot take them, record that in the attempt note)'.
+
+    UPDATED by M10.5.3: botasaurus 4.0.97 is installed (the `stealth`
+    optional dependency) and its API IS verified - the README (opened
+    2026-12-02) documents the proxy in the FULL credential URL form
+    ("http://username:password@host:port") and the decorator's
+    signature (inspected the same day) has `proxy`/`user_agent`
+    (defaults None = the option off). The kwargs carry the raw URL for
+    the factory call only - never logged (rule A3); the note is empty
+    (nothing unverifiable left)."""
+    kwargs: dict = {}
+    if proxy_url:
+        kwargs["proxy"] = proxy_url
+    user_agent = profile.get("user_agent")
+    if user_agent:
+        kwargs["user_agent"] = user_agent
+    return kwargs, ""

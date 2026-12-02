@@ -187,16 +187,21 @@ def test_rung3_headless_auto_passes_through():
 
 # ------------------------------------------------------------------ rung 4
 
-def test_rung4_botasaurus_notes_the_limitation():
-    """8.2 rung 4: botasaurus is NOT installed here - its API cannot be
-    verified (R2), so the mapping emits NO kwargs and the note (which the
-    attempt record carries) says so."""
+def test_rung4_kwargs_carry_the_verified_mapping():
+    """8.2 rung 4, UPDATED by M10.5.3: botasaurus IS installed now (the
+    `stealth` optional dependency) and its API IS verified - the README
+    (opened 2026-12-02) shows the proxy takes the FULL credential URL
+    form and a `user_agent` option exists (the decorator's signature
+    inspected: both default to None = the option off). So the mapping
+    now emits them; the note is empty (nothing unverifiable left)."""
     kwargs, note = rung4_kwargs(PROFILE, proxy_url=RAW_PROXY)
-    assert kwargs == {}
-    assert "botasaurus" in note.lower()
+    assert kwargs == {"proxy": RAW_PROXY,
+                      "user_agent": PROFILE["user_agent"]}
+    assert note == ""
 
 
 def test_rung4_note_never_carries_the_proxy():
-    """The note is for the attempt record (A3): no raw URL inside."""
+    """The note is for the attempt record (A3): no raw URL inside - the
+    raw URL travels only inside the transport kwargs."""
     _kwargs, note = rung4_kwargs(PROFILE, proxy_url=RAW_PROXY)
     assert "s3cret-pw" not in note and "10.5.0.1" not in note
