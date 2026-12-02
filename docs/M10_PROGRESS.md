@@ -13,20 +13,73 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: none in progress (M10.3.3 done and committed; see the Completed list).
-- Files touched in M10.3.3: `src/buyerintel/access/sessions.py` (NEW - store_cookies,
-  load_cookies, cookies_as_dict, ensure_user_data_dir), `tests/test_sessions.py` (NEW,
-  12 tests), `docs/M10_CAPTURE_LOG.md` (+1 line), `docs/DECISIONS.md` (+1 row),
+- Task: none in progress (M10.3.4 done and committed; see the Completed list) - the
+  whole M10.3 fingerprints-and-sessions block (section 8) is now done.
+- Files touched in M10.3.4: `src/buyerintel/access/profiles.py` (+_active_filter,
+  +take_profile, +record_use, +record_block, +retire), `tests/test_profile_pool.py`
+  (NEW, 9 tests), `docs/M10_CAPTURE_LOG.md` (+1 line), `docs/DECISIONS.md` (+1 row),
   this file.
-- Next exact step: start M10.3.4 (section 8.3: profile pool, rotation, retirement -
-  pool_size active profiles created lazily and persisted, a profile fits the proxy's
-  country, rotate after rotate_after_requests requests or after a block when
-  rotate_after_block is true, retired profiles keep their rows for statistics.
-  Acceptance: tests for rotation after N requests and after a block).
+- Next exact step: start M10.4 (section 9 - challenge detection and the free-first
+  solver chain; check the M10.4 task list in 05_M10's breakdown for the first
+  sub-task, likely the detector `detect(url, status, headers, html)` - 9.1's signal
+  hypotheses need live captures per A4 before the detector ships, and fixtures per
+  kind).
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.3.4** (2026-12-02) (section 8.3) the profile pool in
+  `access/profiles.py`: `take_profile(session, country, *, profiles, now=)` - 8.3's
+  LITERAL rule: the least-recently-used ACTIVE profile that fits the proxy's country
+  (None = any country) is taken, 'generating one if none fits' (a fitting profile is
+  REUSED until it rotates - the LRU order differentiates at the cap and after
+  rotations); the generated row persists the full spec JSON + country + created_at +
+  user_data_dir = persist_dir/<spec id> (8.4); the `pool_size` cap counts ACTIVE
+  profiles across all countries - at the cap the LRU active (a never-used profile
+  counts as least recently used) retires to fit a new country; a countryless proxy
+  with an EMPTY pool falls back to the geo table's first country (EG). `record_use`
+  (uses += 1, last_used_at; retired after `rotate_after_requests` - per profile),
+  `record_block` (blocks += 1; retired immediately when `rotate_after_block`),
+  `retire` (the ROW IS KEPT for statistics). Acceptance: tests for rotation after N
+  requests and after a block. Proof:
+
+  ```text
+  $ uv run pytest tests/test_profile_pool.py -q
+  9 passed   (junitxml: tests=9 failures=0 errors=0 skipped=0)
+  # lazy generation + persistence (the spec passes the validator, the
+  # user_data_dir exists); the fitting profile is REUSED until it rotates (8.3's
+  # literal rule) and a retired one forces a fresh generation;
+  # country fit (DE stays for DE, US generates its own);
+  # a countryless proxy takes any active (empty pool -> EG);
+  # THE ACCEPTANCE: rotation after N requests (rotate_after_requests=3: two uses
+  # keep it active, the third retires it, the next take generates a fresh one,
+  # the retired row keeps uses=3 for statistics);
+  # rotation after a block (rotate_after_block=true retires immediately,
+  # blocks=1; =false only counts and the profile keeps answering);
+  # retire keeps the row (uses/blocks intact, never deletes);
+  # the pool_size cap retires the LRU ACTIVE profile (the OLDEST last_used -
+  # both were used, de at NOW and fr at NOW+1min, so de retired) to fit, the
+  # active set stays at the cap;
+  # the cap never counts retired rows
+
+  $ uv run pytest    # full suite after the last ruff pass
+  1360 passed / 0 failed / 3 skipped   (junitxml: tests=1360 failures=0 errors=0 skipped=3)
+  # +9 over M10.3.3; the 3 skips are tests/test_coverage_gate.py without a .coverage
+
+  $ uv run ruff check src/buyerintel/access/profiles.py tests/test_profile_pool.py
+  All checks passed!
+  ```
+
+  Rule A4: no external surface parsed (pool logic over our own fingerprint_profile
+  table; generation is browserforge's local data files, captured live in M10.3.1;
+  the config knobs are the seeded defaults pinned by test_access_config) - logged in
+  `docs/M10_CAPTURE_LOG.md`. Deviations (one DECISIONS row): the literal reuse rule
+  (no eager cycling - my first test draft assumed it; the TESTS were fixed to the
+  spec); the cap counts actives across all countries and retires the LRU any-country
+  profile; the countryless-empty-pool EG fallback; the stays-bound-to-one-proxy rule
+  is the AccessClient's composition (no binding column in section 6's table);
+  record_* commit; per-profile rotation counting.
 
 - [x] **M10.3.3** (2026-12-02) (section 8.4) `access/sessions.py` - the HTTP
   rungs' cookie store over `session_state` per (host, profile, proxy):

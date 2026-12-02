@@ -27,8 +27,13 @@ from __future__ import annotations
 import logging
 import re
 import uuid
+from typing import TYPE_CHECKING
 
 from buyerintel.config import load_yaml
+from buyerintel.timeutil import utcnow
+
+if TYPE_CHECKING:
+    from buyerintel.db.models import FingerprintProfile
 
 log = logging.getLogger(__name__)
 
@@ -248,3 +253,121 @@ def validate(profile: dict) -> None:
         raise ValueError(f"impersonate target {profile.get('impersonate')!r} "
                          f"does not match the user agent (expected "
                          f"{expected!r})")
+
+
+# ------------------------------------------------- the pool (8.3, M10.3.4)
+#
+# 'Keep profiles.pool_size active profiles, created lazily and
+# persisted. A request takes a profile that fits the proxy's country
+# (generating one if none fits). A profile stays bound to one proxy for
+# a session. After rotate_after_requests requests, or after a block
+# when rotate_after_block is true, the profile is retired and a new one
+# is generated; retired profiles keep their rows for statistics
+# (blocks, uses).'
+#
+# The stays-bound-to-one-proxy half is the ACCESS CLIENT's composition:
+# the sticky session_key keeps the proxy (7.3.3) and the client keeps
+# this profile for the same session's requests - the pool itself is
+# country-fit + LRU + lazy generation + the cap (logged in DECISIONS).
+# A countryless proxy (or a direct request) imposes no fit - any active
+# profile answers; an EMPTY pool falls back to the geo table's first
+# country (the owner's home, EG - logged in DECISIONS).
+
+
+def _active_filter():
+    from sqlalchemy import or_
+
+    from buyerintel.db.models import FingerprintProfile
+
+    return or_(FingerprintProfile.retired.is_(False),
+               FingerprintProfile.retired.is_(None))
+
+
+def take_profile(session, country: str | None, *, profiles,
+                 now=None) -> FingerprintProfile:
+    """One pool decision (8.3): the least-recently-used ACTIVE profile
+    that fits `country` (None = any country), or a freshly generated and
+    persisted one when none fits. The cap (`pool_size`) counts ACTIVE
+    profiles only; at the cap the LRU active profile - any country - is
+    retired to fit. The generated row carries the full spec JSON,
+    created_at/last_used_at on the fake clock and the user_data_dir
+    (8.4). Commits."""
+
+    from buyerintel.access.sessions import ensure_user_data_dir
+    from buyerintel.db.models import FingerprintProfile
+
+    now = now if now is not None else utcnow()
+    country = (country or "").upper() or None
+    query = session.query(FingerprintProfile).filter(_active_filter())
+    if country:
+        query = query.filter(FingerprintProfile.country == country)
+    row = (query.order_by(FingerprintProfile.last_used_at.asc().nulls_first(),
+                          FingerprintProfile.id.asc()).first())
+    if row is not None:
+        return row
+
+    # generate one (8.3: 'generating one if none fits')
+    if country is None:
+        # no fit imposed and the pool is empty: the geo table's first
+        # country (the owner's home) - logged in DECISIONS
+        country = next(iter(geo_profiles()))
+    active = (session.query(FingerprintProfile)
+              .filter(_active_filter()).count())
+    if active >= profiles.pool_size:
+        lru = (session.query(FingerprintProfile).filter(_active_filter())
+               .order_by(FingerprintProfile.last_used_at.asc().nulls_first(),
+                         FingerprintProfile.id.asc()).first())
+        if lru is not None:
+            retire(session, lru)
+            log.info("profile %s retired by the pool cap (pool_size=%d) to "
+                     "fit country %s", lru.id, profiles.pool_size, country)
+    spec = generate_profile(country)
+    new = FingerprintProfile(
+        spec=spec, country=spec["country"], created_at=now,
+        last_used_at=None, uses=0, blocks=0, retired=False,
+        user_data_dir=str(ensure_user_data_dir(
+            spec["id"], persist_dir=profiles.persist_dir)))
+    session.add(new)
+    session.commit()
+    return new
+
+
+def record_use(session, profile, *, profiles, now=None) -> bool:
+    """8.3: after `rotate_after_requests` requests the profile is
+    retired (and the next take generates a new one). uses += 1,
+    last_used_at = now. Returns True when this use rotated the profile.
+    Commits."""
+    now = now if now is not None else utcnow()
+    profile.uses = (profile.uses or 0) + 1
+    profile.last_used_at = now
+    rotated = False
+    if (profiles.rotate_after_requests or 0) > 0 \
+            and profile.uses >= profiles.rotate_after_requests:
+        profile.retired = True
+        rotated = True
+        log.info("profile %s retired after %d requests", profile.id,
+                 profile.uses)
+    session.commit()
+    return rotated
+
+
+def record_block(session, profile, *, profiles, now=None) -> bool:
+    """8.3: after a block, when `rotate_after_block` is true, the profile
+    is retired immediately. blocks += 1. Returns True when retired.
+    Commits."""
+    now = now if now is not None else utcnow()
+    profile.blocks = (profile.blocks or 0) + 1
+    rotated = bool(profiles.rotate_after_block)
+    if rotated:
+        profile.retired = True
+        log.info("profile %s retired after a block (blocks=%d)",
+                 profile.id, profile.blocks)
+    session.commit()
+    return rotated
+
+
+def retire(session, profile) -> None:
+    """8.3: retired = True - the ROW IS KEPT for statistics (blocks,
+    uses). Commits."""
+    profile.retired = True
+    session.commit()
