@@ -13,18 +13,68 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: none in progress (M10.3.2 done and committed; see the Completed list).
-- Files touched in M10.3.2: `src/buyerintel/access/plumbing.py` (+user_data_dir,
-  +rung1_kwargs, +rung2_kwargs, +rung3_kwargs, +rung4_kwargs), `tests/test_profile_kwargs.py`
-  (NEW, 13 tests - the key-subset acceptance), `docs/M10_CAPTURE_LOG.md` (+1 line),
-  `docs/DECISIONS.md` (+1 row), this file.
-- Next exact step: start M10.3.3 (section 8.4: session store, user-data directories,
-  expiry and matching rules. Acceptance: tests for reuse only with the same user agent
-  and proxy, expiry, and persistence across a reload).
+- Task: none in progress (M10.3.3 done and committed; see the Completed list).
+- Files touched in M10.3.3: `src/buyerintel/access/sessions.py` (NEW - store_cookies,
+  load_cookies, cookies_as_dict, ensure_user_data_dir), `tests/test_sessions.py` (NEW,
+  12 tests), `docs/M10_CAPTURE_LOG.md` (+1 line), `docs/DECISIONS.md` (+1 row),
+  this file.
+- Next exact step: start M10.3.4 (section 8.3: profile pool, rotation, retirement -
+  pool_size active profiles created lazily and persisted, a profile fits the proxy's
+  country, rotate after rotate_after_requests requests or after a block when
+  rotate_after_block is true, retired profiles keep their rows for statistics.
+  Acceptance: tests for rotation after N requests and after a block).
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.3.3** (2026-12-02) (section 8.4) `access/sessions.py` - the HTTP
+  rungs' cookie store over `session_state` per (host, profile, proxy):
+  `store_cookies` (upsert on the UNIQUE key - a second store REPLACES the set and the
+  earning user agent, never duplicates; the row's expires_at = the EARLIEST of the
+  cookies' own expiries, a cookie without a usable one - including Playwright's
+  expires <= 0 session cookies - gets the one-hour default; garbage cookies skipped),
+  `load_cookies` (reuse ONLY when the profile's user agent AND the proxy match the
+  ones stored, because clearance cookies are bound to both; an expired set is DELETED,
+  never served), `cookies_as_dict` (the rung-2 dict[str, str] shape from the stored
+  list - the conversion M10.3.2 left here), `ensure_user_data_dir` (8.4's
+  data/profiles/<profile id>, created lazily, idempotent - persists across reloads by
+  being a real directory). A2 by construction: the only writer is the fetch path.
+  Acceptance: tests for reuse only with the same user agent and proxy, expiry, and
+  persistence across a reload. Proof:
+
+  ```text
+  $ uv run pytest tests/test_sessions.py -q
+  12 passed   (junitxml: tests=12 failures=0 errors=0 skipped=0)
+  # THE ACCEPTANCE: roundtrip store->load (same UA + proxy);
+  # reuse REFUSED on a different user agent / different proxy / different host or
+  # profile; an expired set (the one-hour default run out) is deleted, count == 0;
+  # a cookie's OWN expiry holds the set at +90 minutes (over the one-hour default);
+  # the EARLIEST expiry wins (30m cookie + 2h cookie + a session cookie) and a
+  # Playwright session cookie (expires=-1) gets the one-hour default; garbage
+  # cookies (no name, unparsable expiry) never poison the store;
+  # a second store REPLACES (one row, new cookies + new UA; the OLD UA no longer
+  # matches); persistence across a reload (store, close, a NEW get_session ->
+  # the set returns); user_data_dir created lazily + idempotent; the rung-2
+  # dict shape conversion
+
+  $ uv run pytest    # full suite after the last ruff pass
+  1351 passed / 0 failed / 3 skipped   (junitxml: tests=1351 failures=0 errors=0 skipped=3)
+  # +12 over M10.3.2; the 3 skips are tests/test_coverage_gate.py without a .coverage
+
+  $ uv run ruff check src/buyerintel/access/sessions.py tests/test_sessions.py
+  All checks passed!   (6 auto-fixable findings fixed BEFORE the full suite ran)
+  ```
+
+  Rule A4: no external surface parsed (the cookie store over our own session_state
+  table; the SetCookieParam expires shape comes from M10.3.2's introspection) -
+  logged in `docs/M10_CAPTURE_LOG.md` WITH a repo-wide note the tests surfaced: a
+  NAIVE utcnow() datetime passed to .timestamp() is interpreted in LOCAL time
+  (UTC+2 here - a one-hour shift); every epoch built from a naive datetime must
+  carry .replace(tzinfo=timezone.utc) first. Deviations (one DECISIONS row): earliest
+  expiry wins; expires <= 0 = the one-hour default; expired sets deleted on load;
+  A2 by construction (no name filtering - it would false-positive on clearance
+  cookies); headless: auto escalation lands with the AccessClient (section 10).
 
 - [x] **M10.3.2** (2026-12-02) (section 8.2, tests per 8.5) `access/plumbing.py`
   additions - the profile-driven per-rung kwargs mapping, every emittable key verified
