@@ -13,22 +13,84 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: none in progress (M10.4.4 done and committed; see the Completed list).
-- Files touched in M10.4.4: `src/buyerintel/access/types.py` (+SolverError,
-  +Unsolved), `src/buyerintel/access/solvers/` (NEW - __init__, chain.solve /
-  build_solvers, nopecha.NopeChaSolver), `tests/test_solver_chain.py` (NEW,
-  10 tests), `tests/test_nopecha_solver.py` (NEW, 8 tests), `docs/
+- Task: none in progress (M10.4.5 done and committed; see the Completed list).
+- Files touched in M10.4.5: `src/buyerintel/access/solvers/task_api.py` (NEW -
+  TaskApiSolver: createTask/getTaskResult, wall-clock deadline polling, the
+  solution union read, ImageToTextTask's base64 body), `src/buyerintel/access/
+  solvers/chain.py` (build_solvers(cfg) - per-provider construction with the
+  key INJECTED), `src/buyerintel/access/config.py` (ProviderConfig
+  +task_types), `config/access.yaml` (anticaptcha's confirmed task_types; the
+  other three stay EMPTY), `tests/test_task_api.py` (NEW, 9 tests), `docs/
   M10_CAPTURE_LOG.md` (+1 vendor-doc row), `docs/DECISIONS.md` (+1 row), this
   file.
-- Next exact step: start M10.4.5 (the generic task-API client for the paid
-  providers - access/solvers/task_api.py per 9.3's list: create, poll, error,
-  timeout against a fake server, disabled without a key. Acceptance: uv run
-  pytest tests/test_task_api.py -q; A4: confirm the task-API shape on a
-  provider document opened the day).
+- Next exact step: start M10.4.6 (LLM vision for generic_image_captcha only -
+  access/solvers/llm_vision.py; add an optional images: list[bytes] argument
+  to LLMRouter.complete_json honored only by providers with vision: true in
+  config/providers.yaml (start with Gemini; confirm on its documentation how
+  inline images are sent and that the free tier allows them); validate
+  min_len/max_len/charset against captcha.llm_vision in access.yaml).
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.4.5** (2026-12-02) (section 9.3 line 400) `access/solvers/
+  task_api.py` - the generic task-API client: `TaskApiSolver(name, *,
+  base_url, key, task_types, poll_interval, max_wait_s)` - ONE client for
+  the createTask/getTaskResult services (2Captcha, CapSolver, CapMonster,
+  Anti-Captcha). Written against Anti-Captcha's CURRENT docs (opened
+  2026-12-02): POST {base}/createTask {"clientKey", "task": {type,
+  websiteURL, websiteKey}} -> errorId/taskId (errorId > 0 -> SolverError
+  with the errorCode); POST {base}/getTaskResult every poll_s up to
+  max_wait_s as a WALL-CLOCK deadline -> status processing|ready; the token
+  from solution.gRecaptchaResponse, .token or .text (the spec's union
+  verbatim); the Solution kind is 'text' only for generic_image_captcha;
+  ImageToTextTask needs challenge.extra['image_b64'] (base64 body). The
+  task_types map is CONFIG DATA - only Anti-Captcha's names confirmed
+  (RecaptchaV2TaskProxyless, RecaptchaV3TaskProxyless, TurnstileTaskProxyless,
+  ImageToTextTask; NO hCaptcha type listed there); 2captcha/capsolver/
+  capmonster stay EMPTY (names differ per provider - A4 forbids seeding the
+  spec's examples unconfirmed); an empty map supports NOTHING (inert).
+  build_solvers(cfg) now builds PER-PROVIDER instances with the key INJECTED
+  from the provider's key_secret (the M10.4.4 chain checked the key but
+  never passed it - a real wiring gap found while designing this task;
+  build_solvers() with no cfg keeps the bare registry shape, the M10.4.4
+  test unchanged). Disabled without a key (the no_key skip - nothing sent -
+  plus a defensive SolverError). Acceptance: uv run pytest
+  tests/test_task_api.py -q. Proof:
+
+  ```text
+  $ uv run pytest tests/test_task_api.py -q
+  9 passed   (junitxml: tests=9 failures=0 errors=0 skipped=0)
+  # THE ACCEPTANCE (fake 127.0.0.1 server): createTask (clientKey + task
+  # body verified on the wire) -> poll getTaskResult (processing, then
+  # ready) -> the token from gRecaptchaResponse, taskId 4242, provider
+  # 'anticaptcha'; the token/text union (both fields); createTask errorId
+  # -> SolverError with the code; the poll timeout (processing forever)
+  # -> SolverError on the deadline (the poll count verified); disabled
+  # without a key (NOTHING sent); supports only kinds with a documented
+  # task type (an empty map supports nothing - inert); the image task
+  # carries the base64 body, refuses without it; the chain runs a
+  # task_api provider END TO END (the key injected, the ledger row
+  # carries the provider's name) and skips it without a key (no_key,
+  # the API never touched)
+
+  $ uv run pytest    # full suite after the last ruff pass
+  1419 passed / 0 failed / 3 skipped   (junitxml: tests=1419 failures=0 errors=0 skipped=3)
+  # +9 over M10.4.4; the 3 skips are tests/test_coverage_gate.py without a .coverage
+
+  $ uv run ruff check src/buyerintel/access/solvers/task_api.py src/buyerintel/access/solvers/chain.py src/buyerintel/access/config.py tests/test_task_api.py
+  All checks passed!
+  ```
+
+  Rule A4: the createTask/getTaskResult protocol + the solution field names
+  confirmed on anti-captcha.com/apidoc (createTask, getTaskResult,
+  RecaptchaV2TaskProxyless pages, opened 2026-12-02) - logged in
+  `docs/M10_CAPTURE_LOG.md`. Deviations (one DECISIONS row): the task_types
+  map config-data-only (only Anti-Captcha confirmed; the other three empty +
+  inert); the wall-clock-deadline polling; the text-kind only for
+  generic_image_captcha; ImageToTextTask's base64-body requirement; the
+  build_solvers key-injection fix.
 
 - [x] **M10.4.4** (2026-12-02) (sections 9.2/9.3) `access/solvers/` - the
   solver interface, the chain and the NopeCHA adapter: `SolverError` +

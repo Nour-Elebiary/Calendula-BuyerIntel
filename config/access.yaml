@@ -51,10 +51,13 @@ captcha:
   enabled: true
   order: [nopecha, llm_vision, capsolver, twocaptcha, capmonster, anticaptcha]   # free first; the paid providers run only if the owner adds a key
   providers:
-    twocaptcha:  {kind: task_api, base_url: 'https://api.2captcha.com',    key_secret: twocaptcha_api_key}
-    capsolver:   {kind: task_api, base_url: 'https://api.capsolver.com',   key_secret: capsolver_api_key}
-    capmonster:  {kind: task_api, base_url: 'https://api.capmonster.cloud', key_secret: capmonster_api_key}
-    anticaptcha: {kind: task_api, base_url: 'https://api.anti-captcha.com', key_secret: anticaptcha_api_key}
+    twocaptcha:  {kind: task_api, base_url: 'https://api.2captcha.com',    key_secret: twocaptcha_api_key}    # task_types EMPTY: confirm its names from 2captcha's docs before adding a key (A4)
+    capsolver:   {kind: task_api, base_url: 'https://api.capsolver.com',   key_secret: capsolver_api_key}     # task_types EMPTY: confirm from capsolver's docs
+    capmonster:  {kind: task_api, base_url: 'https://api.capmonster.cloud', key_secret: capmonster_api_key}   # task_types EMPTY: confirm from capmonster's docs
+    anticaptcha: {kind: task_api, base_url: 'https://api.anti-captcha.com', key_secret: anticaptcha_api_key,
+                  # the names confirmed on anti-captcha.com/apidoc (opened 2026-12-02); NO hCaptcha type is listed there
+                  task_types: {recaptcha_v2: RecaptchaV2TaskProxyless, recaptcha_v3: RecaptchaV3TaskProxyless,
+                               cloudflare_turnstile: TurnstileTaskProxyless, generic_image_captcha: ImageToTextTask}}
     nopecha:     {kind: nopecha_token, base_url: 'https://api.nopecha.com', key_secret: nopecha_api_key, quota_per_day: 100, rolling_window_hours: 23}
     llm_vision:  {kind: llm_vision, task: bulk_extraction, types: [image_text]}
   limits: {daily_solves: 100, monthly_solves: 2500, max_wait_s: 180, poll_s: 4}   # 0 = unlimited; counts successful solves across all providers

@@ -104,6 +104,9 @@ class ProviderConfig(_Strict):
     rolling_window_hours: float | None = None   # nopecha's ~23h renewal (05_M10 s6)
     task: str | None = None                # llm_vision's router task name
     types: list[str] | None = None         # llm_vision's challenge types
+    # task_api: challenge kind -> the provider's task type
+    # (the map taken from EACH provider's own docs, never from memory)
+    task_types: dict[str, str] | None = None
 
 
 class LimitsConfig(_Strict):

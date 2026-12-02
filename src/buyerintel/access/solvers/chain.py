@@ -46,20 +46,50 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-# the provider name -> solver constructor (only real ones; llm_vision is
-# M10.4.6, the task_api providers M10.4.5)
-_REGISTRY = {"nopecha": "buyerintel.access.solvers.nopecha:NopeChaSolver"}
+# the provider name -> the solver CLASS (only real ones; llm_vision is
+# M10.4.6). The task_api providers all share TaskApiSolver - the
+# provider cfg carries the base_url / key_secret / task_types map.
+_REGISTRY = {
+    "nopecha": "buyerintel.access.solvers.nopecha:NopeChaSolver",
+    "twocaptcha": "buyerintel.access.solvers.task_api:TaskApiSolver",
+    "capsolver": "buyerintel.access.solvers.task_api:TaskApiSolver",
+    "capmonster": "buyerintel.access.solvers.task_api:TaskApiSolver",
+    "anticaptcha": "buyerintel.access.solvers.task_api:TaskApiSolver",
+}
 
 
-def build_solvers() -> dict:
-    """Instantiate every registered solver (the default registry)."""
+def build_solvers(cfg: dict | None = None) -> dict:
+    """Instantiate the registered solvers. With `cfg` (access.yaml's
+    `captcha` block) the instances are built PER PROVIDER: the key from
+    the provider's key_secret, the base_url, and the task_types map +
+    the poll params (limits.poll_s / max_wait_s) for the task_api kind.
+    Without cfg: bare class-default instances (the registry shape)."""
+    import importlib
+
+    def _load(path: str):
+        module_name, _, class_name = path.partition(":")
+        module = importlib.import_module(module_name)
+        return getattr(module, class_name)
+
+    if cfg is None:
+        return {name: _load(path)() for name, path in _REGISTRY.items()}
+
+    limits = cfg.get("limits") or {}
     solvers = {}
     for name, path in _REGISTRY.items():
-        module_name, _, class_name = path.partition(":")
-        import importlib
-
-        module = importlib.import_module(module_name)
-        solvers[name] = getattr(module, class_name)()
+        pcfg = (cfg.get("providers") or {}).get(name) or {}
+        cls = _load(path)
+        key = None
+        if pcfg.get("key_secret"):
+            key = get_secret(pcfg["key_secret"])
+        if pcfg.get("kind") == "task_api":
+            solvers[name] = cls(
+                name, base_url=pcfg.get("base_url") or "", key=key,
+                task_types=pcfg.get("task_types") or {},
+                poll_interval=float(limits.get("poll_s", 4) or 0),
+                max_wait_s=float(limits.get("max_wait_s", 180) or 0))
+        else:
+            solvers[name] = cls(base_url=pcfg.get("base_url") or "", key=key)
     return solvers
 
 
@@ -80,7 +110,7 @@ def solve(session: Session, challenge: Challenge, *, cfg: dict | None = None,
     order = cfg.get("order") or []
     providers = cfg.get("providers") or {}
     if solvers is None:
-        solvers = build_solvers()
+        solvers = build_solvers(cfg)
 
     details: dict = {}
     quota_resets: list = []
