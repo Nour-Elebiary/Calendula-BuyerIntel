@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from buyerintel.access.types import Deferred
 from buyerintel.db.models import ContactPoint, ExpoAppearance
 from buyerintel.discover import domain_of
 from buyerintel.enrich.crawl import strip_tags
@@ -310,6 +311,8 @@ def find_domain(session: Session, company, *, search, llm, config=None) -> Domai
     for domain, cand in ranked[:2]:
         try:
             page = ladder.fetch(f"https://{domain}")
+        except Deferred:
+            raise   # 'not now' - the job handler defers (10.1, M10.5.5)
         except Exception as exc:  # noqa: BLE001 - a fetch failure adds nothing
             log.info("domain find verify fetch failed for %s: %s", domain, exc)
             continue

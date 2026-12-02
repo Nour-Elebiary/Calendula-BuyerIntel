@@ -23,6 +23,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from buyerintel.pipeline.jobs._defer import catches_deferred
 from buyerintel.pipeline.registry import register
 from buyerintel.search.run_query import SOURCE_CLASSES
 
@@ -56,6 +57,7 @@ def _product_terms(session: Session) -> list[str]:
 
 
 @register("SEARCH_RUN")
+@catches_deferred
 def search_run_job(session: Session, item: WorkItem) -> JobOutcome:
     """Door B: one query on the routed engines, classified, routed
     (s6.2); the acceptance flow of task M9.5.7."""
@@ -94,6 +96,7 @@ def search_run_job(session: Session, item: WorkItem) -> JobOutcome:
 
 
 @register("SOURCE_SEED")
+@catches_deferred
 def source_seed_job(session: Session, item: WorkItem) -> JobOutcome:
     """s7.2 method 2 (with a query) and method 4 (the calendar sweep).
     Only the requested kind's result class becomes a source (s7.2 method

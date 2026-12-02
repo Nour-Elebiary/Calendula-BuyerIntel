@@ -380,3 +380,39 @@ class ProxySelector:
             else:
                 _BINDINGS[session_key] = {"proxy_id": row.id,
                                           "made_at": now, "uses": 1}
+
+
+# ---------------------------------------------- the real assembly (10.1)
+def make_pick_context(session: Session, config: AccessConfig):
+    """The real pick_context for the access client (10.2 step 3, task
+    M10.5.5): the proxy from ProxySelector.choose (7.3's policy, the
+    sticky binding, the weighted pick) and the profile from the pool
+    (8.3's take_profile) - both per call. The sticky proxy binding
+    lives in the selector's in-memory _BINDINGS."""
+    selector = ProxySelector(session, config)
+
+    def pick(url: str, host: str, *, country: str | None = None,
+             session_key: str | None = None, exclude: tuple = (),
+             now=None):
+        from buyerintel.access.profiles import record_use, take_profile
+
+        proxy = selector.choose(host, country=country, exclude=exclude,
+                                session_key=session_key, now=now)
+        row = take_profile(session, country, profiles=config.profiles,
+                           now=now)
+        record_use(session, row, profiles=config.profiles, now=now)
+        # the client's contract: the profile is the SPEC dict keyed by
+        # the DB row's id (the records' profile_id, the session store's
+        # FK and 8.4's data/profiles/<id> are all the ROW id; the
+        # generated spec carries a browserforge uuid instead)
+        profile = dict(row.spec or {})
+        profile["id"] = row.id
+        return proxy, profile
+
+    return pick
+
+
+def make_report(session: Session, config: AccessConfig):
+    """The proxy feedback callable (the access client's _report
+    signature: (proxy, host, outcome) - 7.4, after every attempt)."""
+    return ProxySelector(session, config).report

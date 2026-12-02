@@ -22,6 +22,7 @@ from datetime import date
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from buyerintel.access.types import Deferred
 from buyerintel.db.models import Expo, ExpoEdition
 from buyerintel.enrich.fetch import BlockedError, FetchLadder
 from buyerintel.sources.config import load_sources_config
@@ -212,6 +213,8 @@ def _fetch_website(session: Session, expo: Expo,
     ladder = FetchLadder(session, config=ladder_config)
     try:
         page = ladder.fetch(expo.website)
+    except Deferred:
+        raise   # 'not now' - the job handler defers (10.1, M10.5.5)
     except BlockedError as exc:
         return None, [f"blocked: {exc}"]
     except Exception as exc:  # noqa: BLE001 - DNS/TLS/anything else

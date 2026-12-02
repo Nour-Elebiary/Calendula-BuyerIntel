@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from buyerintel.pipeline.jobs._defer import catches_deferred
 from buyerintel.pipeline.registry import register
 
 if TYPE_CHECKING:
@@ -30,6 +31,7 @@ def _make_engine(session: Session):
 
 
 @register("ENRICH_LIGHT")
+@catches_deferred
 def enrich_light_job(session: Session, item: WorkItem) -> JobOutcome:
     """Stage functions s0, s1, s2 (s6.2): normalize, pre-score, website
     crawl and extraction, contacts. Also fixes `name_guess` names (s8.5)
@@ -93,6 +95,7 @@ def _set_needs(session: Session, company) -> None:
 
 
 @register("ENRICH_DEEP")
+@catches_deferred
 def enrich_deep_job(session: Session, item: WorkItem) -> JobOutcome:
     """Stage functions s3, s4, s6 (s6.2): search passes, social/job/archive
     signals, shipments.
@@ -116,6 +119,7 @@ def enrich_deep_job(session: Session, item: WorkItem) -> JobOutcome:
 
 
 @register("PEOPLE")
+@catches_deferred
 def people_job(session: Session, item: WorkItem) -> JobOutcome:
     """People and decision-maker discovery (s6.2):
     `discover_people(session, search, company, llm, config, deep)`.

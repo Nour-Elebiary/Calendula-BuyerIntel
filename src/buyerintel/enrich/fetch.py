@@ -253,7 +253,13 @@ class FetchLadder:
     def fetch(self, url: str, *,
               min_visible_chars: int | None = None,
               only_rung: int | None = None,
-              page_action=None) -> FetchResult:
+              page_action=None,
+              purpose: str | None = None,
+              session_key: str | None = None,
+              country: str | None = None,
+              host_class: str | None = None,
+              actions: list | None = None,
+              accept=None) -> FetchResult:
         """Cache-first, then rungs in order; a rung runs only after a block.
 
         Every rung raises `BlockedError` for a block, challenge page, or
@@ -273,7 +279,25 @@ class FetchLadder:
         metadata records the block). `page_action` (8.2's rung-3 hook):
         passed to the browser rung, which hands it the page (the capture
         tools save the screenshot through it).
+
+        EXTENDED by M10.5.5 (10.1): `purpose`, `session_key`, `country`,
+        `host_class`, `actions`, `accept` - the v2 loop's arguments. ANY
+        of them given (and no only_rung/page_action) routes the call
+        through `AccessClient.get` (the loop of 10.2 over the rungs
+        built by build_rungs, with the real picker of 7.3 + 8.3 and the
+        proxy feedback report of 7.4); a `Deferred` it raises flows out
+        for the job handler to catch. With NONE of them the behavior is
+        EXACTLY as before (A8: FetchLadder(session).fetch(url) and every
+        existing test keep passing - the old ladder stays the default
+        path; the reading is logged in docs/DECISIONS.md).
         """
+        if ((purpose or session_key or country or host_class
+             or actions or accept)
+                and only_rung is None and page_action is None):
+            return self._fetch_v2(
+                url, min_visible_chars=min_visible_chars, purpose=purpose,
+                session_key=session_key, country=country,
+                host_class=host_class, actions=actions, accept=accept)
         cached = _cache_get(self.session, url)
         if cached is not None:
             return cached
@@ -316,6 +340,34 @@ class FetchLadder:
             _cache_put(self.session, result)
             return result
         raise BlockedError(6, "all enabled rungs blocked for " + url)
+
+    def _fetch_v2(self, url: str, *, min_visible_chars: int | None,
+                  purpose: str | None, session_key: str | None,
+                  country: str | None, host_class: str | None,
+                  actions: list | None, accept) -> FetchResult:
+        """10.1: the v2 call goes through AccessClient.get - the loop
+        of 10.2 over the rungs built by build_rungs, with the real
+        picker (7.3's proxy policy + 8.3's profile pool) and the proxy
+        feedback report (7.4). A Deferred it raises flows out for the
+        job handler to catch (M10.5.5)."""
+        from buyerintel.access.client import AccessClient
+        from buyerintel.access.config import load_access_config
+        from buyerintel.access.rungs import build_rungs
+        from buyerintel.access.selection import (
+            make_pick_context,
+            make_report,
+        )
+
+        config = load_access_config()
+        client = AccessClient(
+            self.session, config=config,
+            rungs=build_rungs(cfg=config, timeout_s=self.timeout),
+            pick_context=make_pick_context(self.session, config),
+            report=make_report(self.session, config))
+        return client.get(url, min_visible_chars=min_visible_chars,
+                          purpose=purpose, session_key=session_key,
+                          country=country, host_class=host_class,
+                          actions=actions, accept=accept)
 
     def _run_rung(self, rung: int, url: str, *, page_action=None) -> str:
         if rung == 1:

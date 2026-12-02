@@ -12,7 +12,10 @@ in (it will have exactly those attributes).
 """
 from __future__ import annotations
 
+from functools import wraps
 from typing import TYPE_CHECKING
+
+from buyerintel.access.types import Deferred
 
 if TYPE_CHECKING:
     from buyerintel.pipeline.worker import JobOutcome
@@ -37,3 +40,19 @@ def deferred_outcome(exc: BaseException) -> JobOutcome:
     reason = getattr(exc, "reason", None) or str(exc) or "deferred"
     return JobOutcome(status="retry", run_after=until,
                       result={"error": reason, "deferred": True})
+
+
+def catches_deferred(handler):
+    """The job-level catch (10.1, task M10.5.5): a `Deferred` raised by
+    a fetch/search inside the handler becomes
+    `JobOutcome(status='retry', run_after=until)` - the worker defers
+    the item WITHOUT consuming an attempt (S3). Anything else
+    propagates (the worker's dead-letter path). Applied to every
+    fetching/searching handler."""
+    @wraps(handler)
+    def wrapped(session, item):
+        try:
+            return handler(session, item)
+        except Deferred as exc:
+            return deferred_outcome(exc)
+    return wrapped

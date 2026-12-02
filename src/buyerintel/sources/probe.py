@@ -24,6 +24,7 @@ from datetime import timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from buyerintel.access.types import Deferred
 from buyerintel.db.models import ScrapeRun, Source
 from buyerintel.enrich.fetch import BlockedError, FetchLadder
 from buyerintel.intake.core import intake_rows
@@ -67,6 +68,8 @@ def _ladder_fetch(session: Session, ladder_config: dict | None):
     def fetch(url: str) -> str:
         try:
             return ladder.fetch(url).html
+        except Deferred:
+            raise   # 'not now' - the job handler defers (10.1, M10.5.5)
         except BlockedError as exc:
             raise RuntimeError(f"blocked: {exc}") from exc
 
@@ -81,6 +84,8 @@ def _load_page(
     ladder = FetchLadder(session, config=ladder_config)
     try:
         result = ladder.fetch(url)
+    except Deferred:
+        raise   # 'not now' - the job handler defers (10.1, M10.5.5)
     except BlockedError as exc:
         return None, exc.rung, "blocked", [f"blocked: {exc}"]
     except Exception as exc:  # noqa: BLE001 - DNS/TLS/anything else

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from buyerintel.pipeline.jobs._defer import catches_deferred
 from buyerintel.pipeline.registry import register
 
 if TYPE_CHECKING:
@@ -40,6 +41,7 @@ def _make_llm(session: Session):
 
 
 @register("SOURCE_PROBE")
+@catches_deferred
 def source_probe(session: Session, item: WorkItem) -> JobOutcome:
     """Fetch, classify, find the list page, dry-run the ladder (s7.3);
     MINE_SOURCE as the next job when a list was found."""
@@ -75,6 +77,7 @@ def source_probe(session: Session, item: WorkItem) -> JobOutcome:
 
 
 @register("MINE_SOURCE")
+@catches_deferred
 def mine_source_job(session: Session, item: WorkItem) -> JobOutcome:
     """Run the scenario ladder for real; rows into intake door='A' (s6.2).
 
@@ -99,6 +102,7 @@ def mine_source_job(session: Session, item: WorkItem) -> JobOutcome:
 
 
 @register("EXPO_REFRESH")
+@catches_deferred
 def expo_refresh_job(session: Session, item: WorkItem) -> JobOutcome:
     """Re-check one expo's website (s7.6); a change (new edition year,
     changed list URL) enqueues MINE_SOURCE when the expo has a source.
@@ -184,6 +188,7 @@ def url_classify_job(session: Session, item: WorkItem) -> JobOutcome:
 
 
 @register("PROFILE_FOLLOW")
+@catches_deferred
 def profile_follow_job(session: Session, item: WorkItem) -> JobOutcome:
     """s5.6: follow the company's profile page and re-feed the enriched
     row to intake (door A) - intake_rows then enqueues the router's first
@@ -222,6 +227,7 @@ def profile_follow_job(session: Session, item: WorkItem) -> JobOutcome:
 
 
 @register("DOMAIN_FIND")
+@catches_deferred
 def domain_find_job(session: Session, item: WorkItem) -> JobOutcome:
     """Find the company's domain from thin data (s5.5). On accept the
     company carries the domain and ENRICH_LIGHT is enqueued; otherwise

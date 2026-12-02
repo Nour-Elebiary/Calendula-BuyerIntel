@@ -13,29 +13,96 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: none in progress (M10.5.4 done and committed; see the Completed
+- Task: none in progress (M10.5.5 done and committed; see the Completed
   list).
-- Files touched in M10.5.4: `src/buyerintel/access/flaresolverr.py`
-  (NEW - the adapter: health with the 60 s cache, request.get, sessions
-  with the proxy-on-create, destroy_for_profile, concurrency 1, rung5
-  reading solution.response - bug B9), `src/buyerintel/access/
-  plumbing.py` (flaresolverr_session_proxy_object), `src/buyerintel/
-  access/client.py` (RungResponse +user_agent additive; _store_cookies
-  prefers it; the rung-5 escalation marks the challenge solved),
-  `src/buyerintel/access/rungs.py` (build_rungs +rung 5 per the flag),
-  `src/buyerintel/access/profiles.py` (retire destroys the profile's
-  FlareSolverr sessions), `src/buyerintel/enrich/fetch.py` (the legacy
-  path's B9 fix: response before the old html fallback),
-  `src/buyerintel/cli.py` (flaresolverr-check), `scripts/
-  start_flaresolverr.ps1` (NEW - Mode exe|docker), `tests/
-  test_flaresolverr.py` (NEW, 26 tests), `docs/M10_CAPTURE_LOG.md`
-  (+1 row), `docs/DECISIONS.md` (+1 row), this file.
-- Next exact step: start M10.5.5 (rung 5/6 wiring, per the milestone
-  list at task line 680; read the task's exact wording first).
+- Files touched in M10.5.5: `src/buyerintel/enrich/fetch.py`
+  (FetchLadder.fetch + the 10.1 arguments; _fetch_v2 through
+  AccessClient), `src/buyerintel/access/selection.py`
+  (make_pick_context + make_report - the real assembly), `src/
+  buyerintel/sources/probe.py`, `src/buyerintel/sources/
+  expo_refresh.py`, `src/buyerintel/intake/profile_follow.py`, `src/
+  buyerintel/intake/domain_find.py`, `src/buyerintel/enrich/engine.py`
+  (except Deferred: raise in the fetch helpers), `src/buyerintel/
+  pipeline/jobs/_defer.py` (catches_deferred), `src/buyerintel/
+  pipeline/jobs/door_a.py`/`door_b.py`/`enrich.py` (the decorator on
+  the 10 fetching/searching handlers), `tests/test_ladder_v2.py` (NEW,
+  26 tests), `docs/M10_CAPTURE_LOG.md` (+1 row), `docs/DECISIONS.md`
+  (+1 row), this file.
+- Next exact step: start M10.5.6 (config wiring for pacing and the
+  breaker; access-stats; the acceptance: tests for the buckets and the
+  breaker threshold, and a stats query over seeded rows).
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.5.5** (2026-12-03) (section 10.1 + task line 680)
+  FetchLadder v2 + the jobs' Deferred catch. `FetchLadder.fetch`
+  extended with section 10.1's optional arguments (purpose,
+  session_key, country, host_class, actions, accept): ANY of them
+  given routes the call through `AccessClient.get` - the loop of 10.2
+  over the rungs built by build_rungs, with the REAL picker
+  (`selection.make_pick_context`: the proxy from ProxySelector.choose
+  - 7.3's policy, the sticky binding, the weighted pick - and the
+  profile from take_profile + record_use, handed to the client as the
+  SPEC dict keyed by the DB row's int id) and the proxy feedback
+  report (`selection.make_report` - 7.4). With NONE of them the
+  behavior is EXACTLY as before (A8's verbatim example; the old
+  ladder stays the default path; the reading is a DECISIONS row).
+  `Deferred` flows out of fetch() (it is NOT a BlockedError - the
+  MROs verified) and the fetch helpers re-raise it ahead of their
+  broad handlers (probe's _ladder_fetch - which would otherwise mask
+  it as RuntimeError - and _load_page, expo_refresh._fetch_website,
+  profile_follow, domain_find's verify loop, engine.fix_name_guess).
+  `_defer.catches_deferred` (the spec's deferred_outcome conversion)
+  applied to the 10 fetching/searching handlers: SOURCE_PROBE,
+  MINE_SOURCE, EXPO_REFRESH, PROFILE_FOLLOW, DOMAIN_FIND, SEARCH_RUN,
+  SOURCE_SEED, ENRICH_LIGHT, ENRICH_DEEP, PEOPLE. Acceptance: the
+  full existing suite still passes and a job-level test shows
+  Deferred becoming retry. Proof:
+
+  ```text
+  $ uv run pytest tests/test_ladder_v2.py -q
+  26 passed   (junitxml: tests=26 failures=0 errors=0 skipped=0)
+  # fetch(url) = the old ladder (the old rung runs, no client built);
+  # EACH v2 argument routes through the client (session/config/rungs/
+  # pick_context/report recorded); min_visible_chars/only_rung keep
+  # the old path; AccessError propagates AS a BlockedError; Deferred
+  # propagates; the v2 loop runs END TO END with the real client +
+  # real picker over a fake rung (the FetchResult with the attempt)
+  # make_pick_context: the proxy + the spec-dict profile (row id),
+  # the sticky binding holds (the same session_key -> the same
+  # proxy), direct mode goes direct; make_report records the feedback
+  # the Deferred pass-through: _load_page, _ladder_fetch (never a
+  # RuntimeError), _fetch_website, follow_profile, find_domain's
+  # verify, fix_name_guess
+  # THE ACCEPTANCE, job level: SOURCE_PROBE / SEARCH_RUN /
+  # ENRICH_LIGHT with a Deferred-raising fetch -> JobOutcome(
+  # status='retry', run_after=until, result.deferred=True); all 10
+  # handlers audited for the catch; the REAL handler through the REAL
+  # worker: deferred, status queued, attempts NOT consumed
+  # (the decorator is registered - REGISTRY[job_type] is the wrapped fn)
+
+  $ uv run pytest    # full suite after the last ruff pass
+  1529 passed / 0 failed / 3 skipped   (junitxml: tests=1529 failures=0 errors=0 skipped=3)
+  # +26 over M10.5.4; the 3 skips are tests/test_coverage_gate.py without a .coverage
+
+  $ uv run ruff check <the 12 touched files>
+  All checks passed!
+  ```
+
+  Rule A4: no new external format - the contracts verified by
+  INSPECTING the installed code (the client's profile-dict contract,
+  the picker/report signatures, take_profile/record_use's commit and
+  uuid-id facts, the Deferred/AccessError MROs) and reading section
+  10.1 today - logged in `docs/M10_CAPTURE_LOG.md`. Deviations (one
+  DECISIONS row, 8 choices): the old ladder stays the default path
+  (A8's verbatim example pins it) - the v2 loop serves the v2-style
+  calls; the picker returns the spec dict keyed by the ROW id; the
+  enrich engine's per-company isolation still swallows a side fetch's
+  Deferred (one stage's deferral must not kill the sweep);
+  capture_page/capture-serp keep only_rung (their v2 routing is
+  M10.6's step).
 
 - [x] **M10.5.4** (2026-12-02) (section 10.4 + task line 679, bug B9)
   FlareSolverr adapter fix and features. `access/flaresolverr.py` (NEW):

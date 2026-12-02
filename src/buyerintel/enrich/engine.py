@@ -27,6 +27,7 @@ from datetime import UTC, datetime
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from buyerintel.access.types import Deferred
 from buyerintel.config import load_yaml
 from buyerintel.db.models import (
     Company,
@@ -321,6 +322,8 @@ def fix_name_guess(
     ladder = FetchLadder(session, config=ladder_config)
     try:
         page = ladder.fetch(f"https://{company.domain}")
+    except Deferred:
+        raise   # 'not now' - the job handler defers (10.1, M10.5.5)
     except Exception as exc:  # noqa: BLE001 - an unfetchable site keeps the guess
         log.info("name_guess fix fetch failed for %s: %s", company.domain, exc)
         return None

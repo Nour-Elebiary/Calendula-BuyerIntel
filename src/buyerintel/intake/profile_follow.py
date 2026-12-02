@@ -17,6 +17,7 @@ from urllib.parse import urlsplit
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from buyerintel.access.types import Deferred
 from buyerintel.db.models import ContactPoint, Source
 from buyerintel.enrich.fetch import BlockedError, FetchLadder
 from buyerintel.intake.core import IntakeRow
@@ -87,6 +88,8 @@ def follow_profile(
     ladder = FetchLadder(session, config=ladder_config)
     try:
         page = ladder.fetch(profile_url)
+    except Deferred:
+        raise   # 'not now' - the job handler defers (10.1, M10.5.5)
     except BlockedError as exc:
         log.info("profile follow blocked for %s: %s", profile_url, exc)
         return []
