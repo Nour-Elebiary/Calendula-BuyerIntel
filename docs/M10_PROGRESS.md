@@ -13,21 +13,73 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: none in progress (M10.3.1 done and committed; see the Completed list).
-- Files touched in M10.3.1: `config/geo_profiles.yaml` (NEW - the 20 countries of
-  8.1: locale, Accept-Language list, IANA time zone), `src/buyerintel/access/profiles.py`
-  (NEW - geo_profiles/geo_profile, generate_profile, parse_user_agent,
-  pick_impersonate, impersonate_targets, validate), `tests/test_profiles.py` (NEW,
-  16 tests - a validator test per consistency rule with deliberately bad profiles),
-  `docs/M10_CAPTURE_LOG.md` (+2 lines), `docs/DECISIONS.md` (+1 row), this file.
-- Next exact step: start M10.3.2 (section 8.2: the per-rung kwargs mapping.
-  Acceptance: a test asserting every key the mapping can emit is in the verified key
-  lists (GetRequestParams and StealthSession annotations) and that solve_cloudflare
-  appears only when its flag is on).
+- Task: none in progress (M10.3.2 done and committed; see the Completed list).
+- Files touched in M10.3.2: `src/buyerintel/access/plumbing.py` (+user_data_dir,
+  +rung1_kwargs, +rung2_kwargs, +rung3_kwargs, +rung4_kwargs), `tests/test_profile_kwargs.py`
+  (NEW, 13 tests - the key-subset acceptance), `docs/M10_CAPTURE_LOG.md` (+1 line),
+  `docs/DECISIONS.md` (+1 row), this file.
+- Next exact step: start M10.3.3 (section 8.4: session store, user-data directories,
+  expiry and matching rules. Acceptance: tests for reuse only with the same user agent
+  and proxy, expiry, and persistence across a reload).
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.3.2** (2026-12-02) (section 8.2, tests per 8.5) `access/plumbing.py`
+  additions - the profile-driven per-rung kwargs mapping, every emittable key verified
+  against the library's OWN list (introspected today: ALL of section 8.2's keys exist
+  in GetRequestParams / StealthSession): `rung1_kwargs` (httpx - headers=profile.headers,
+  the raw-form proxy, timeout; keys pinned against httpx.get's inspect signature),
+  `rung2_kwargs` (Fetcher.get - impersonate=profile.impersonate, stealthy_headers=True,
+  headers, follow_redirects=True, optional cookies (dict[str, str] form), proxy (the
+  split-credentials form from M10.2.4) and timeout; optional keys stay ABSENT when not
+  given), `rung3_kwargs` (StealthyFetcher.fetch - every 8.2 key verbatim: headless,
+  network_idle, locale, timezone_id, useragent, allow_webgl, hide_canvas, block_webrtc,
+  real_chrome, google_search (ALWAYS emitted, the 8.2 expression's value),
+  solve_cloudflare (ONLY when the flag is on), user_data_dir = data/profiles/<id>
+  (8.4), the {server, username, password} proxy dict form, disable_resources, cookies
+  (Sequence[SetCookieParam] form), page_action), `rung4_kwargs` (botasaurus is NOT
+  installed - its API cannot be verified with inspect (R2), so NO kwargs are emitted
+  and the note says so, exactly 8.2's 'record that in the attempt note'),
+  `user_data_dir` (8.4's data/profiles/<profile id>). Acceptance: a test asserting
+  every key the mapping can emit is in the verified key lists (GetRequestParams and
+  StealthSession annotations) and that solve_cloudflare appears only when its flag is
+  on. Proof:
+
+  ```text
+  $ uv run pytest tests/test_profile_kwargs.py -q
+  13 passed   (junitxml: tests=13 failures=0 errors=0 skipped=0)
+  # THE ACCEPTANCE: rung 2's emittable keys are a SUBSET of GetRequestParams,
+  # rung 3's are a SUBSET of StealthSession (with every flag + optional on, the
+  # emitted set equals the FULL 8.2 16-key set), and solve_cloudflare appears
+  # ONLY when browser.solve_cloudflare is on (8.5's forbidden-key rule);
+  # rung 1's keys are httpx.get params, headers come from the profile, the
+  # minimal form is headers-only;
+  # rung 2 maps impersonate/stealthy_headers/follow_redirects verbatim, the
+  # cookies dict form passes through, optional keys stay absent;
+  # rung 3 maps every profile field (locale/timezone_id/useragent/webgl/
+  # canvas/webrtc), user_data_dir follows data/profiles/<id> (and a custom
+  # persist_dir moves it), google_search False for google targets / flag off /
+  # unknown target and True for a non-google target with the flag on, the proxy
+  # dict form {server, username, password}, headless 'auto' passes through;
+  # rung 4: {} + a note naming botasaurus, the note never carries the proxy
+
+  $ uv run pytest    # full suite after the last ruff pass
+  1339 passed / 0 failed / 3 skipped   (junitxml: tests=1339 failures=0 errors=0 skipped=3)
+  # +13 over M10.3.1; the 3 skips are tests/test_coverage_gate.py without a .coverage
+
+  $ uv run ruff check src/buyerintel/access/plumbing.py tests/test_profile_kwargs.py
+  All checks passed!   (2 auto-fixable findings fixed BEFORE the full suite ran)
+  ```
+
+  Rule A4: the TypedDicts and httpx.get re-introspected today (every 8.2 key confirmed
+  present; the cookie shapes differ - dict[str, str] vs Sequence[SetCookieParam]);
+  botasaurus confirmed NOT installed today - logged in `docs/M10_CAPTURE_LOG.md`.
+  Deviations (one DECISIONS row): google_search always emitted (solve_cloudflare is
+  the only conditional key); optional keys absent when not given; each rung receives
+  its own cookie shape (conversion is M10.3.3's); user_data_dir parameterized
+  persist_dir/<id>; rung 4's note instead of kwargs; headless 'auto' passes through.
 
 - [x] **M10.3.1** (2026-12-02) (section 8.1, tests per 8.5) `config/geo_profiles.yaml`
   (the 20 countries 8.1 names - Egypt, UAE, Saudi Arabia, Turkey, Germany, France,

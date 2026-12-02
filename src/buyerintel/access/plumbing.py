@@ -30,6 +30,7 @@ Nothing in this module logs the raw URL or its credentials (rule A3).
 """
 from __future__ import annotations
 
+from pathlib import Path
 from urllib.parse import urlsplit
 
 FLARESOLVERR_CREDENTIAL_NOTE = (
@@ -85,3 +86,114 @@ def flaresolverr_proxy_object(raw_url: str) -> tuple[dict | None, str]:
     if user is not None:
         return None, FLARESOLVERR_CREDENTIAL_NOTE
     return {"url": f"{scheme}://{host_port}"}, ""
+
+
+# ------------------------------------------------ section 8.2's mapping
+#
+# The profile-driven per-rung kwargs (05_M10 section 8.2, task
+# M10.3.2). Every key the mapping can emit is verified against the
+# library's OWN list - rung 1 against httpx.get's signature, rung 2
+# against the GetRequestParams TypedDict, rung 3 against the
+# StealthSession TypedDict (introspected: rung 2's cookies take a
+# dict[str, str], rung 3's a Sequence of SetCookieParam - each rung
+# receives its OWN shape and passes it through; converting the session
+# store's cookies into a rung's shape is the session store's business,
+# M10.3.3). Rung 5 (FlareSolverr) takes no userAgent from us (8.2).
+# Rung 4 (botasaurus): the library is NOT installed, so its API cannot
+# be verified (R2) - the mapping emits no kwargs and the note says so
+# (8.2: 'record that in the attempt note').
+
+
+def user_data_dir(profile: dict, *, persist_dir: str = "data/profiles") -> str:
+    """8.4: the browser rung's user_data_dir = data/profiles/<profile
+    id>, so consent and other session cookies persist between runs."""
+    return str(Path(persist_dir) / str(profile.get("id") or ""))
+
+
+def rung1_kwargs(profile: dict, *, proxy_url: str | None = None,
+                 timeout_s: float | None = None) -> dict:
+    """8.2 rung 1 (httpx): `headers=profile.headers`, proxy. The proxy
+    keeps the raw form (httpx takes the credentials inside the URL)."""
+    kwargs: dict = {"headers": dict(profile["headers"])}
+    if proxy_url:
+        kwargs["proxy"] = proxy_url
+    if timeout_s is not None:
+        kwargs["timeout"] = timeout_s
+    return kwargs
+
+
+def rung2_kwargs(profile: dict, *, proxy_url: str | None = None,
+                 cookies: dict[str, str] | None = None,
+                 timeout_s: float | None = None) -> dict:
+    """8.2 rung 2 (`Fetcher.get`): `impersonate=profile.impersonate`,
+    `stealthy_headers=True`, `headers=profile.headers`, cookies,
+    proxy (split-credentials form from M10.2.4), timeout,
+    `follow_redirects=True`. Optional keys stay ABSENT when not given
+    (a test pins the key sets)."""
+    kwargs: dict = {"impersonate": profile["impersonate"],
+                    "stealthy_headers": True,
+                    "headers": dict(profile["headers"]),
+                    "follow_redirects": True}
+    if cookies:
+        kwargs["cookies"] = dict(cookies)
+    if proxy_url:
+        kwargs.update(scrapling_fetcher_kwargs(proxy_url))
+    if timeout_s is not None:
+        kwargs["timeout"] = timeout_s
+    return kwargs
+
+
+def rung3_kwargs(profile: dict, *, browser, target: str | None = None,
+                 proxy_url: str | None = None,
+                 cookies: list[dict] | None = None,
+                 page_action=None,
+                 persist_dir: str = "data/profiles") -> dict:
+    """8.2 rung 3 (`StealthyFetcher.fetch`), every key verbatim from the
+    section: headless, network_idle, locale, timezone_id, useragent,
+    allow_webgl, hide_canvas, block_webrtc, real_chrome,
+    google_search (`<browser.google_search_referer and target is not
+    google>` - an UNKNOWN target conservatively gets False), 
+    solve_cloudflare (ONLY when the flag is on), user_data_dir (8.4's
+    data/profiles/<id>), proxy (the {server, username, password} dict
+    form), disable_resources, cookies, page_action."""
+    kwargs: dict = {
+        "headless": browser.headless,
+        "network_idle": True,
+        "locale": profile["locale"],
+        "timezone_id": profile["timezone_id"],
+        "useragent": profile["user_agent"],
+        "allow_webgl": profile["webgl"],
+        "hide_canvas": profile["canvas_noise"],
+        "block_webrtc": profile["webrtc_block"],
+        "real_chrome": browser.real_chrome,
+        "disable_resources": browser.disable_resources,
+        "user_data_dir": user_data_dir(profile, persist_dir=persist_dir),
+    }
+    if browser.solve_cloudflare:
+        kwargs["solve_cloudflare"] = True
+    # 8.2's expression verbatim: '<browser.google_search_referer and
+    # target is not google>' - the key is ALWAYS emitted (False for a
+    # google target, the flag off, or an UNKNOWN target); only
+    # solve_cloudflare is conditional (the forbidden-key rule)
+    kwargs["google_search"] = bool(
+        browser.google_search_referer and target
+        and "google" not in target.lower())
+    if proxy_url:
+        kwargs.update(stealthy_fetcher_kwargs(proxy_url))
+    if cookies:
+        kwargs["cookies"] = list(cookies)
+    if page_action is not None:
+        kwargs["page_action"] = page_action
+    return kwargs
+
+
+def rung4_kwargs(profile: dict, *,
+                 proxy_url: str | None = None) -> tuple[dict, str]:
+    """8.2 rung 4 (botasaurus): 'uses its own browser; pass the proxy
+    and user agent where its API allows (read its documentation; if it
+    cannot take them, record that in the attempt note)'. botasaurus is
+    NOT installed, so its API cannot be verified with inspect (R2) - the
+    mapping emits NO kwargs and the note says so. Returns (kwargs,
+    note)."""
+    return {}, ("botasaurus is not installed - its proxy/user-agent API "
+                "is not verified (R2); no proxy arguments passed")
