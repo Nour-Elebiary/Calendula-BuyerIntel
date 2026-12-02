@@ -1,0 +1,21 @@
+<html>
+  <head>
+    <title>reCAPTCHA v3 demo (the vendor's documented markup)</title>
+    <script src="https://www.google.com/recaptcha/api.js?render=6LeIxAcTAAAAAJcZVRqyHh71UMIEGNQ_MXjiZKhI"></script>
+  </head>
+  <body>
+    <button class="g-recaptcha"
+            data-sitekey="6LeIxAcTAAAAAJcZVRqyHh71UMIEGNQ_MXjiZKhI"
+            data-callback='onSubmit'
+            data-action='submit'>Submit</button>
+    <script>
+      function onSubmit(token) {
+        document.getElementById("demo-form").submit();
+      }
+      grecaptcha.ready(function() {
+        grecaptcha.execute('6LeIxAcTAAAAAJcZVRqyHh71UMIEGNQ_MXjiZKhI', {action: 'submit'}).then(function(token) {
+        });
+      });
+    </script>
+  </body>
+</html>

@@ -13,23 +13,71 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: none in progress (M10.4.1 done and committed; see the Completed list).
-- Files touched in M10.4.1: `src/buyerintel/access/capture.py` (NEW - capture_page,
-  capture_serp, serp_url, _screenshot_action, _append_log, _ladder_config),
-  `src/buyerintel/enrich/fetch.py` (FetchLadder.fetch + only_rung/page_action kwargs,
-  backward compatible), `src/buyerintel/cli.py` (+capture-page / capture-serp),
-  `tests/test_capture.py` (NEW, 8 tests), `docs/M10_CAPTURE_LOG.md` (+2 lines),
-  `docs/DECISIONS.md` (+1 row), this file.
-- Next exact step: start M10.4.2 (capture challenge fixtures with those tools: the
-  public demo pages for reCAPTCHA, hCaptcha and Turnstile - take the URLs from the
-  VENDORS' documentation - plus any real challenge or consent page from M10.6; save
-  under tests/fixtures/challenges/ with the date in the log; a kind with no fixture
-  ships with status: pending_fixture in config/challenge_kinds.yaml. Acceptance: one
-  fixture per available kind and a log line each).
+- Task: none in progress (M10.4.2 done and committed; see the Completed list).
+- Files touched in M10.4.2: `config/challenge_kinds.yaml` (NEW - all 11 kinds of
+  9.1 with status captured/pending_fixture), `tests/fixtures/challenges/` (NEW -
+  4 widget-kind fixtures), `tests/test_challenge_fixtures.py` (NEW, 4 tests),
+  `docs/M10_CAPTURE_LOG.md` (+5 lines: 3 vendor-doc ledger rows + 1 summary +
+  the 4 capture rows from the tools), `docs/DECISIONS.md` (+1 row), this file.
+- Next exact step: start M10.4.3 (the challenge detector `detect(url, status,
+  headers, html) -> Challenge | None` in access/challenges.py per section 9's
+  file list; cheap string/tag checks, no network, run on every response BEFORE
+  it is cached - check how enrich/fetch.py caches and fix it if challenge pages
+  can be stored; extract_* per kind tested on the M10.4.2 fixtures; the signals
+  are the hypotheses the fixtures confirm/correct).
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.4.2** (2026-12-02) (task list; feeds 9.1/A4) `config/challenge_kinds.yaml`
+  + `tests/fixtures/challenges/` - the challenge-kind registry and the fixtures:
+  ALL 11 kinds of 9.1's table (pinned verbatim by the tests, with the signal
+  column carried into the config); the four widget kinds CAPTURED through the
+  M10.4.1 tools (recaptcha_v2, recaptcha_v3, hcaptcha, cloudflare_turnstile -
+  page.html + metadata.json each, outcome ok, rung 1) and the other seven
+  shipped with status: pending_fixture (Unverified - M10.6 feeds them). THE KEY
+  DEVIATION (DECISIONS): the vendors' documentation OPENED TODAY provides NO
+  hosted demo-page URLs - Google's docs give code snippets, hCaptcha's and
+  Cloudflare's give test keys + markup - so the fixture pages ARE the vendors'
+  own documented example markup with their DOCUMENTED TEST sitekeys (reCAPTCHA
+  FAQ's automated-testing pair, hCaptcha's test key set, Turnstile's dummy
+  keys), SERVED LOCALLY and captured through the real tools; no URL or key from
+  memory. Acceptance: one fixture per available kind and a log line each.
+  Proof:
+
+  ```text
+  $ uv run python $TEMP/opencode/m1042_capture.py   # the capture run
+  recaptcha_v2 ok rung 1
+  recaptcha_v3 ok rung 1
+  hcaptcha ok rung 1
+  cloudflare_turnstile ok rung 1
+  # -> 4 page.html + 4 metadata.json under tests/fixtures/challenges/
+  # -> 4 log rows in docs/M10_CAPTURE_LOG.md (date 2026-12-02, purpose
+  #    'challenge fixture', tool capture-page, rung 1, outcome ok)
+
+  $ uv run pytest tests/test_challenge_fixtures.py -q
+  4 passed   (junitxml: tests=4 failures=0 errors=0 skipped=0)
+  # the config lists every 9.1 kind with a valid status + source + signals;
+  # each captured fixture carries its kind's 9.1 markers AND the vendor-
+  # documented TEST sitekey; the metadata is the tool's own output (localhost
+  # URL, 2026-12-02, ok, rung 1); pending kinds declare why (no vendor demo)
+
+  $ uv run pytest    # full suite after the last ruff pass
+  1372 passed / 0 failed / 3 skipped   (junitxml: tests=1372 failures=0 errors=0 skipped=3)
+  # +4 over M10.4.1; the 3 skips are tests/test_coverage_gate.py without a .coverage
+
+  $ uv run ruff check tests/test_challenge_fixtures.py
+  All checks passed!
+  ```
+
+  Rule A4: three vendor-document ledger rows (reCAPTCHA display/v3/faq;
+  docs.hcaptcha.com; Cloudflare Turnstile client-side-rendering/testing - each
+  with what it confirmed and what it does NOT provide) + the capture summary
+  row, in `docs/M10_CAPTURE_LOG.md`. Deviations (one DECISIONS row): local
+  vendor-markup pages instead of the nonexistent vendor demo URLs; the v2 test
+  key rides v3's render= (no public v3 test key); 7 kinds pending_fixture;
+  tests pin 9.1's kind list + markers.
 
 - [x] **M10.4.1** (2026-12-02) (section 13.1, feeding section 9 + A4)
   `access/capture.py` - the capture tools: `capture_page(session, url, *, rung=,

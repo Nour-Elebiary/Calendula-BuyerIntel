@@ -1,0 +1,16 @@
+{
+  "url": "http://127.0.0.1:56283/recaptcha_v3",
+  "captured_at": "2026-12-02T13:23:45.778139",
+  "rung": 1,
+  "proxy_id": null,
+  "outcome": "ok",
+  "challenge": null,
+  "purpose": "challenge fixture",
+  "tool": "capture-page",
+  "note": "vendor markup: developers.google.com/recaptcha/docs/v3 (programmatic example); no public v3 test key - the documented v2 TEST key rides render=",
+  "files": {
+    "html": "tests\\fixtures\\challenges\\recaptcha_v3\\page.html",
+    "metadata": "tests\\fixtures\\challenges\\recaptcha_v3\\metadata.json",
+    "screenshot": null
+  }
+}

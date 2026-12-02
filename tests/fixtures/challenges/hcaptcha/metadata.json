@@ -1,0 +1,16 @@
+{
+  "url": "http://127.0.0.1:56283/hcaptcha",
+  "captured_at": "2026-12-02T13:23:45.818358",
+  "rung": 1,
+  "proxy_id": null,
+  "outcome": "ok",
+  "challenge": null,
+  "purpose": "challenge fixture",
+  "tool": "capture-page",
+  "note": "vendor markup + test key set: docs.hcaptcha.com (sitekey 10000000-ffff-ffff-ffff-000000000001, never challenges)",
+  "files": {
+    "html": "tests\\fixtures\\challenges\\hcaptcha\\page.html",
+    "metadata": "tests\\fixtures\\challenges\\hcaptcha\\metadata.json",
+    "screenshot": null
+  }
+}

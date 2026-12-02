@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<meta charset="UTF-8" />
+		<title>Implicit Rendering with Cloudflare Turnstile</title>
+		<script
+			src="https://challenges.cloudflare.com/turnstile/v0/api.js"
+			async
+			defer
+		></script>
+	</head>
+	<body>
+		<h1>Contact Us</h1>
+		<form action="/submit" method="POST">
+			<label for="name">Name:</label><br />
+			<input type="text" id="name" name="name" required /><br />
+			<label for="email">Email:</label><br />
+			<input type="email" id="email" name="email" required /><br />
+			<div class="cf-turnstile" data-sitekey="1x00000000000000000000AA"></div>
+			<br />
+			<button type="submit">Submit</button>
+		</form>
+	</body>
+</html>

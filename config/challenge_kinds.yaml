@@ -1,0 +1,117 @@
+# Challenge kinds (05_M10 section 9.1, task M10.4.2).
+#
+# status:
+#   captured        - a fixture exists under tests/fixtures/challenges/<kind>/
+#                     (page.html + metadata.json, captured through the M10.4.1
+#                     capture tools on the date in docs/M10_CAPTURE_LOG.md);
+#                     the detector (M10.4.3) and the extract_* functions are
+#                     tested against it.
+#   pending_fixture - no vendor-documented demo page exists and no real page
+#                     was captured yet (Unverified; M10.6's capture-all feeds
+#                     these). The detector must treat such kinds conservatively
+#                     and never ship signals written from memory (A4).
+#
+# Every page fixture for a captured kind was SERVED LOCALLY and captured
+# through the M10.4.1 tools; the markup and sitekeys come from the vendor
+# documents opened on 2026-12-02 (see docs/M10_CAPTURE_LOG.md and
+# docs/DECISIONS.md - the vendors' docs provide no hosted demo URLs).
+
+challenge_kinds:
+  cloudflare_interstitial:
+    status: pending_fixture
+    source: "05_M10 section 9.1 (hypothesis)"
+    signals:
+      - "status 403 or 503"
+      - "page title 'Just a moment...'"
+      - "markers containing cf-chl or challenge-platform"
+      - "response header cf-mitigated: challenge"
+      - "server header cloudflare"
+    note: "no vendor-documented demo page exists - a real interstitial is
+      site-dependent; M10.6's capture-all is expected to feed one."
+
+  cloudflare_turnstile:
+    status: captured
+    fixture: tests/fixtures/challenges/cloudflare_turnstile/
+    source: "https://developers.cloudflare.com/turnstile/get-started/client-side-rendering/ + https://developers.cloudflare.com/turnstile/troubleshooting/testing/ (opened 2026-12-02)"
+    sitekey: "1x00000000000000000000AA"   # Cloudflare's DOCUMENTED dummy key
+    signals:
+      - "an element with class cf-turnstile and data-sitekey"
+      - "a script from challenges.cloudflare.com/turnstile"
+
+  recaptcha_v2:
+    status: captured
+    fixture: tests/fixtures/challenges/recaptcha_v2/
+    source: "https://developers.google.com/recaptcha/docs/display + https://developers.google.com/recaptcha/docs/faq (opened 2026-12-02)"
+    sitekey: "6LeIxAcTAAAAAJcZVRqyHh71UMIEGNQ_MXjiZKhI"   # Google's DOCUMENTED test key
+    signals:
+      - "an element with class g-recaptcha and data-sitekey"
+      - "an iframe whose URL contains recaptcha/api2/anchor with a k= parameter"
+
+  recaptcha_v3:
+    status: captured
+    fixture: tests/fixtures/challenges/recaptcha_v3/
+    source: "https://developers.google.com/recaptcha/docs/v3 (opened 2026-12-02)"
+    sitekey: "6LeIxAcTAAAAAJcZVRqyHh71UMIEGNQ_MXjiZKhI"   # no public v3 test key; the documented v2 TEST key rides render=
+    signals:
+      - "a script recaptcha/api.js?render=<sitekey> and no visible widget"
+      - "an action name (data-action / grecaptcha.execute)"
+
+  hcaptcha:
+    status: captured
+    fixture: tests/fixtures/challenges/hcaptcha/
+    source: "https://docs.hcaptcha.com/ (opened 2026-12-02)"
+    sitekey: "10000000-ffff-ffff-ffff-000000000001"   # hCaptcha's DOCUMENTED test key
+    signals:
+      - "an element with class h-captcha and data-sitekey"
+      - "an iframe from hcaptcha.com"
+
+  google_sorry:
+    status: pending_fixture
+    source: "05_M10 section 9.1 (hypothesis)"
+    signals:
+      - "the URL path starts with /sorry/ on a Google host"
+      - "a reCAPTCHA widget inside a form that posts back to a /sorry/ address"
+    note: "only appears from a real blocked Google query; M10.6's capture-all
+      is expected to feed one."
+
+  yandex_smartcaptcha:
+    status: pending_fixture
+    source: "05_M10 section 9.1 (hypothesis)"
+    signals:
+      - "an element with class smart-captcha or a script from smartcaptcha.yandexcloud.net, with data-sitekey"
+      - "a Yandex URL path containing showcaptcha"
+    note: "no vendor-documented demo page captured; support depends on the
+      solver (9.3) - deferral until a real capture."
+
+  baidu_verify:
+    status: pending_fixture
+    source: "05_M10 section 9.1 (hypothesis)"
+    signals:
+      - "a redirect to a Baidu verification host"
+      - "a slider or rotation widget"
+    note: "usually unsupported by free solvers: defer and switch engine; no
+      demo page exists to capture."
+
+  generic_image_captcha:
+    status: pending_fixture
+    source: "05_M10 section 9.1 (hypothesis)"
+    signals:
+      - "an img next to an input whose name or id contains captcha, with no known widget"
+    note: "site-specific; M10.6 captures feed it (and M10.4.6's LLM vision)."
+
+  consent_wall:
+    status: pending_fixture
+    source: "05_M10 section 9.1 (hypothesis)"
+    signals:
+      - "a host such as consent.google.com"
+      - "a form and buttons whose text matches the accept list"
+    note: "host-specific; M10.6's capture-all is expected to feed one."
+
+  rate_limit_page:
+    status: pending_fixture
+    source: "05_M10 section 9.1 (hypothesis)"
+    signals:
+      - "status 429"
+      - "a page whose text says too many requests or unusual traffic without a widget"
+    note: "server behavior, not a page format one can visit on demand; M10.6
+      captures feed it."
