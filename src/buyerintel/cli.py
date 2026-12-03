@@ -1820,6 +1820,58 @@ def flaresolverr_check() -> None:
                f"userAgent={data.get('userAgent')}")
 
 
+# ------------------------------------------- FlareSolverr lifecycle (A.3)
+
+@app.command("flaresolverr-install")
+def flaresolverr_install() -> None:
+    """Download the latest release, extract to tools/flaresolverr/ and
+    record the version (05_M10 s17.4, task M10.A.3)."""
+    from buyerintel.access.flaresolverr_admin import install
+
+    try:
+        out = install()
+    except Exception as exc:    # noqa: BLE001 - honest failure
+        typer.echo(f"install failed: {exc}")
+        raise typer.Exit(1) from exc
+    typer.echo(f"flaresolverr installed: tag {out['tag']} -> "
+               f"{out['dest']} ({out['bytes']} bytes)")
+
+
+@app.command("flaresolverr-start")
+def flaresolverr_start() -> None:
+    """Start the installed executable and poll the health JSON until
+    ready; records the version it reports (task M10.A.3)."""
+    from buyerintel.access.flaresolverr_admin import start_process
+
+    try:
+        out = start_process()
+    except Exception as exc:    # noqa: BLE001 - honest failure
+        typer.echo(f"start failed: {exc}")
+        raise typer.Exit(1) from exc
+    typer.echo(f"flaresolverr started on {out['url']} - "
+               f"version={out['version']}")
+
+
+@app.command("flaresolverr-update")
+def flaresolverr_update() -> None:
+    """Replace the files when the newest release tag (from the
+    releases/latest redirect - no API token) is newer than the
+    recorded one (task M10.A.3)."""
+    from buyerintel.access.flaresolverr_admin import maybe_update
+
+    try:
+        out = maybe_update()
+    except Exception as exc:    # noqa: BLE001 - honest failure
+        typer.echo(f"update failed: {exc}")
+        raise typer.Exit(1) from exc
+    if out["action"] == "updated":
+        typer.echo(f"flaresolverr updated: {out['from']} -> {out['to']}")
+    else:
+        typer.echo(f"flaresolverr already current "
+                   f"({out.get('version') or 'not installed'})"
+                   + (f" - {out['detail']}" if out.get("detail") else ""))
+
+
 @app.command("access-stats")
 def access_stats_cmd(
     days: int = typer.Option(7, "--days", help="How many days back to aggregate."),

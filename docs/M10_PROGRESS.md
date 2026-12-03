@@ -13,22 +13,89 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: none in progress (M10.A.2 done and committed; see the
+- Task: none in progress (M10.A.3 done and committed; see the
   Completed list).
-- Files touched in M10.A.2: `src/buyerintel/setup_keys.py` (NEW -
-  the providers, the harmless probes, validate_key, the
-  comment-keeping secrets writer, restrict_file, run_setup_keys),
-  `src/buyerintel/cli.py` (setup-keys), `tests/test_setup_keys.py`
-  (NEW, 11 tests over a 127.0.0.1 fake of the four providers),
-  `docs/M10_CAPTURE_LOG.md` (+1 row), `docs/DECISIONS.md` (+1 row),
-  this file.
-- Next exact step: start M10.A.3 (FlareSolverr lifecycle:
-  flaresolverr-install / flaresolverr-start / flaresolverr-update;
-  task line 828); read the exact task wording before starting.
+- Files touched in M10.A.3: `src/buyerintel/access/
+  flaresolverr_admin.py` (NEW - latest_tag/install/start_process/
+  maybe_update/FlareWatchdog/maybe_start_watchdog), `src/buyerintel/
+  pipeline/worker.py` (the watchdog thread inside run_worker),
+  `src/buyerintel/cli.py` (flaresolverr-install/-start/-update),
+  `tests/test_flaresolverr_admin.py` (NEW, 13 tests: a fake release
+  server + a fake executable), `docs/M10_CAPTURE_LOG.md` (+1 row),
+  `docs/DECISIONS.md` (+1 row), this file.
+- Next exact step: start M10.A.4 (`buyerintel
+  proxy-sync-webshare` + `proxy-refresh`; the webshare key name is
+  `webshare_api_key` in config/secrets.yaml - M10.A.2's DECISIONS
+  row); read the exact task wording before starting.
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.A.3** (2026-12-03) (section 17.4, task line 828)
+  FlareSolverr lifecycle. `src/buyerintel/access/
+  flaresolverr_admin.py` (NEW): `latest_tag` (the releases/latest
+  redirect - 302 -> tag/<tag>, NO API token; asset URL derived from
+  the tag), `install` (download the zip, extract to
+  tools/flaresolver/ REPLACING - never merging - and record the
+  release tag into version.txt), `start_process` (spawn, poll the
+  health JSON until ready, record the version the process REPORTS;
+  kill + FlareSolverrError on timeout - honest), `maybe_update`
+  (replace only when the latest tag is DEFINITELY newer - a parsed
+  vA.B.C compare; never downgrade; unparseable = no-op), and
+  `FlareWatchdog` (health every 60 s, restart at most once per
+  10 min, only when the exe is installed; tick returns up |
+  restarted | restart_skipped | down_no_exe | restart_failed with
+  the now injected so the rate limit is testable). The worker:
+  `run_worker` consults `maybe_start_watchdog` once at start - a
+  daemon thread ONLY when tools/flaresolverr/flaresolverr.exe is
+  installed (in CI: None - no thread, no HTTP; the existing worker
+  tests untouched), stopped+joined at exit. CLI:
+  flaresolverr-install / -start / -update (honest failures, exit 1).
+  Acceptance: tests against a fake release server and a fake
+  flaresolverr executable cover install, start, health, crash and
+  restart, update. Proof:
+
+  ```text
+  $ uv run pytest tests/test_flaresolverr_admin.py -q
+  13 passed   (junitxml: tests=13 failures=0 errors=0 skipped=0)
+  # latest_tag from a 302 redirect (the fake release server's call
+  #   recorded); install: download -> extract -> the tag recorded,
+  #   the fetched URL ends with /releases/download/<tag>/
+  #   flaresolverr_windows_x64.zip; install REPLACES (the stale
+  #   file gone, never merged)
+  # start with the fake exe: polls to ready, records the version it
+  #   REPORTS (vTEST) into version.txt; a start with nothing
+  #   listening: killed + FlareSolverrError within max_wait
+  # update: v3.3.0 -> v9.9.9 replaced; == current: no download;
+  #   v10.0.0 vs v9.9.9: NEVER downgrades
+  # the watchdog: up while healthy; after the fake's crash ->
+  #   restarted (the new process serves again); a second down
+  #   5 s later -> restart_skipped (5 < 600); 700 s later ->
+  #   restarted again; without the exe: down_no_exe, no restart
+  # the worker hook: run_worker consults maybe_start_watchdog (a
+  #   real run_worker(factory, once=True) call)
+
+  $ uv run pytest tests/test_flaresolverr.py tests/test_worker.py
+  (the neighbors: 26 + 13 - all pass with the hook in place)
+
+  $ uv run pytest    # full suite after the last ruff pass
+  1569 passed / 0 failed / 3 skipped   (junitxml: tests=1569 failures=0 errors=0 skipped=3)
+  # +13 over M10.A.2; the 3 skips are tests/test_coverage_gate.py without a .coverage
+
+  $ uv run ruff check src/buyerintel/access/flaresolverr_admin.py src/buyerintel/pipeline/worker.py src/buyerintel/cli.py tests/test_flaresolverr_admin.py
+  All checks passed!
+  ```
+
+  Rule A4: the releases/latest redirect followed LIVE today (302 ->
+  tag/v3.5.2, no API token) - logged in `docs/M10_CAPTURE_LOG.md`
+  (the health-JSON shape from M10.5.4's live capture). Deviations
+  (one DECISIONS row, 6 choices): install records the TAG (the
+  running process's reported version is recorded by start/watchdog
+  - starting the exe at install time would need a Chrome);
+  maybe_update never downgrades and never guesses on an
+  unparseable version; a FAILED watchdog restart does not consume
+  the 10-minute window (one ATTEMPT per 10 min for a wedged exe).
 
 - [x] **M10.A.2** (2026-12-03) (section 17.2 Keys row + task line
   827) buyerintel setup-keys - the keys wizard. For each provider

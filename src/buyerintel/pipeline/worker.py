@@ -235,45 +235,66 @@ def run_worker(
     worker_id = worker_id or default_worker_id()
     budget = [max_jobs] if max_jobs is not None else None
 
-    if concurrency <= 1:
-        try:
-            return _run_loop(
-                factory, worker_id=worker_id, once=once, types=types,
-                budget=budget, poll_interval=poll_interval,
-                beat_interval=beat_interval, recover_interval=recover_interval,
-                max_idle=max_idle)
-        finally:
-            session = factory()
-            try:
-                _clear_heartbeat(session, worker_id)
-            finally:
-                session.close()
-
-    total = {"processed": 0, "done": 0, "retried": 0, "deferred": 0, "dead": 0}
-    lock = threading.Lock()
-    thread_ids = [f"{worker_id}-t{i}"[:40] for i in range(concurrency)]
-
-    threads = []
-    for wid in thread_ids:
-        def target(wid=wid) -> None:
-            result = _run_loop(
-                factory, worker_id=wid, once=once, types=types, budget=budget,
-                poll_interval=poll_interval, beat_interval=beat_interval,
-                recover_interval=recover_interval, max_idle=max_idle)
-            with lock:
-                for key in total:
-                    total[key] += result[key]
-        threads.append(threading.Thread(target=target))
-
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join()
-
-    session = factory()
+    # M10.A.3: the FlareSolverr watchdog runs INSIDE the worker - a
+    # daemon thread (health every 60 s, restart at most once per
+    # 10 min) WHEN the exe is installed; None (inert) otherwise.
+    wd_stop = threading.Event()
     try:
+        from buyerintel.access.flaresolverr_admin import (
+            maybe_start_watchdog,
+        )
+
+        watchdog_thread = maybe_start_watchdog(wd_stop)
+    except Exception as exc:    # noqa: BLE001 - never kill the worker
+        log.warning("watchdog start failed: %s", type(exc).__name__)
+        watchdog_thread = None
+
+    try:
+        if concurrency <= 1:
+            try:
+                return _run_loop(
+                    factory, worker_id=worker_id, once=once, types=types,
+                    budget=budget, poll_interval=poll_interval,
+                    beat_interval=beat_interval,
+                    recover_interval=recover_interval, max_idle=max_idle)
+            finally:
+                session = factory()
+                try:
+                    _clear_heartbeat(session, worker_id)
+                finally:
+                    session.close()
+
+        total = {"processed": 0, "done": 0, "retried": 0, "deferred": 0,
+                 "dead": 0}
+        lock = threading.Lock()
+        thread_ids = [f"{worker_id}-t{i}"[:40] for i in range(concurrency)]
+
+        threads = []
         for wid in thread_ids:
-            _clear_heartbeat(session, wid)
+            def target(wid=wid) -> None:
+                result = _run_loop(
+                    factory, worker_id=wid, once=once, types=types,
+                    budget=budget, poll_interval=poll_interval,
+                    beat_interval=beat_interval,
+                    recover_interval=recover_interval, max_idle=max_idle)
+                with lock:
+                    for key in total:
+                        total[key] += result[key]
+            threads.append(threading.Thread(target=target))
+
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+
+        session = factory()
+        try:
+            for wid in thread_ids:
+                _clear_heartbeat(session, wid)
+        finally:
+            session.close()
+        return total
     finally:
-        session.close()
-    return total
+        wd_stop.set()
+        if watchdog_thread is not None:
+            watchdog_thread.join(timeout=2.0)
