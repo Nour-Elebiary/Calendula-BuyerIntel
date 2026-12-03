@@ -1856,6 +1856,23 @@ def access_stats_cmd(
         session.close()
 
 
+@app.command("setup-check")
+def setup_check_cmd() -> None:
+    """Print each prerequisite and its state (05_M10 s17.3, task
+    M10.A.1): ok / missing / unknown, with the remedy in the detail.
+    Never prints a secret value (A3)."""
+    from buyerintel.setup import prerequisites
+
+    rows = prerequisites()
+    for r in rows:
+        typer.echo(f"{r['state']:<8} {r['name']:<22} {r['detail']}")
+    counts = {}
+    for r in rows:
+        counts[r["state"]] = counts.get(r["state"], 0) + 1
+    summary = ", ".join(f"{v} {k}" for k, v in sorted(counts.items()))
+    typer.echo(f"setup-check: {len(rows)} prerequisites ({summary})")
+
+
 
 
 # ------------------------------------------- capture tools (M10.4.1, 13.1)

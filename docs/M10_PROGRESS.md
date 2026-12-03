@@ -13,21 +13,116 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: none in progress (M10.5.6 done and committed; see the Completed
-  list).
-- Files touched in M10.5.6: `src/buyerintel/access/stats.py` (NEW -
-  access_stats per (host, rung) + deferred_jobs), `src/buyerintel/
-  cli.py` (access-stats [--days N]), `tests/test_access_stats.py`
-  (NEW, 10 tests), `docs/M10_CAPTURE_LOG.md` (+1 row), `docs/
-  DECISIONS.md` (+1 row), this file.
-- Next exact step: M10.5 is COMPLETE - the milestone list moves to
-  M10.A (the automation, done right after M10.5 per line 704: tasks
-  M10.A.1 to M10.A.4) and M10.6 (the live capture campaign); read the
-  exact task wording before starting.
+- Task: none in progress (M10.A.1 done and committed; see the
+  Completed list).
+- Files touched in M10.A.1: `scripts/setup.ps1` (NEW - the 12 steps,
+  -DryRun, -SkipFlareSolverr, -Reset, logging, the summary), `src/
+  buyerintel/setup.py` (NEW - prerequisites/reset_created/
+  append_gitignore_needs), `src/buyerintel/cli.py` (setup-check),
+  `.gitignore` (+tools/), `tests/test_setup.py` (NEW, 6 tests),
+  `docs/M10_CAPTURE_LOG.md` (+1 row), `docs/DECISIONS.md` (+1 row),
+  this file.
+- Next exact step: start M10.A.2 (`buyerintel setup-keys`: for each
+  missing key open its sign-up or key page with the default browser
+  and prompt with hidden input; task line 827); read the exact task
+  wording before starting.
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.A.1** (2026-12-03) (section 17 + 17.3, task line 826)
+  scripts/setup.ps1 + buyerintel setup-check. `scripts/setup.ps1`
+  (NEW, Windows PowerShell 5.1 compatible, no admin): the 12 steps -
+  prerequisites (git, uv with the auto-install), setup-check, uv
+  sync, scrapling install, the config files (secrets.yaml/proxies.txt
+  /.env copied from the templates only when missing),
+  FlareSolverr (download from the releases/latest stable URL, extract
+  to tools/flaresolverr/, start, a 60 s ready poll), db-upgrade,
+  setup-keys, the proxies, the scheduled tasks, capture-all (only
+  with -Capture), access-selftest, SETUP_REPORT - each reporting ok /
+  skipped / failed with a reason, logged to data/logs/setup-*.log
+  (A3: names and outcomes only, never secret values), finishing with
+  the plain-language summary. -DryRun lists every step and changes
+  NOTHING (not even the log file); -SkipFlareSolverr leaves step 5
+  out; -Reset removes ONLY what setup created (tools/flaresolverr/,
+  the setup logs, the template-identical config files - an
+  owner-edited file is KEPT). All the testable logic lives in
+  `src/buyerintel/setup.py` (NEW): prerequisites() - 12 rows of
+  {name, state: ok|missing|unknown, detail with the remedy, key NAMES
+  only (A3)}; reset_created(); append_gitignore_needs(). `buyerintel
+  setup-check` (cli.py) prints the rows + the counts. Acceptance:
+  the PowerShell parses cleanly, -DryRun lists every step and changes
+  nothing, running the real script twice leaves the same state.
+  Proof:
+
+  ```text
+  $ [System.Management.Automation.Language.Parser]::ParseFile(setup.ps1)
+  PARSE-OK   (no errors - the exact acceptance check, as a test)
+
+  $ .\scripts\setup.ps1 -DryRun -SkipFlareSolverr
+  [dry-run] would: prerequisites: git, uv (install uv if absent)
+  [dry-run] would: uv sync
+  [dry-run] would: browser install (uv run scrapling install)
+  [dry-run] would: config files (access.yaml, secrets.yaml, proxies.txt, .env)
+  [dry-run] would: buyerintel db-upgrade ... (every step listed; the
+  # directory snapshot before/after IDENTICAL - the test asserts it)
+
+  $ .\scripts\setup.ps1 -SkipFlareSolverr   # run 1: created secrets.yaml,
+  # proxies.txt, .env; run 2: "all present" - the snapshot compare showed
+  # run 2 changed NOTHING beyond run 1's created files
+
+  $ uv run buyerintel setup-check
+  ok       git                    C:\Program Files\Git\cmd\git.EXE
+  ok       uv                     ...\uv.EXE
+  ok       python dependencies    the project imports (uv sync done)
+  unknown  scrapling browsers     ... - run uv run scrapling install
+  ok       config access.yaml     config\access.yaml
+  missing  config secrets.yaml    copy from config/secrets.example.yaml ...
+  missing  config proxies.txt     optional; setup creates a commented template
+  missing  .env                   copy from .env.example
+  ok       .gitignore             the local state files are ignored
+  ok       database revision      current at 0006_access_tables
+  missing  FlareSolverr           not installed; setup downloads it ...
+  missing  solver keys            no keys set yet - buyerintel setup-keys ...
+  setup-check: 12 prerequisites (5 missing, 6 ok, 1 unknown)
+
+  $ uv run pytest tests/test_setup.py -q
+  6 passed   (junitxml: tests=6 failures=0 errors=0 skipped=0)
+  # the parse test; the DryRun snapshot test (every step listed, no
+  # change); reset_created (the template-identical file removed, the
+  # owner-edited kept, the dry run removes nothing); the
+  # prerequisites rows (every name, the states, A3: the fake key
+  # VALUE never in the output); the setup-check CLI
+
+  $ uv run pytest    # full suite after the last ruff pass
+  1545 passed / 0 failed / 3 skipped   (junitxml: tests=1545 failures=0 errors=0 skipped=3)
+  # +6 over M10.5.6; the 3 skips are tests/test_coverage_gate.py without a .coverage
+  # NOTE: the FIRST full-suite run failed the two rung-4 library tests -
+  # the real setup run's bare `uv sync` had pruned the stealth extra
+  # (botasaurus); fixed (the script syncs --extra stealth) and re-run
+
+  $ uv run ruff check src/buyerintel/setup.py src/buyerintel/cli.py tests/test_setup.py
+  All checks passed!
+  ```
+
+  Rule A4: the script's one external format (the FlareSolverr
+  download URL) verified LIVE today - a HEAD request to
+  releases/latest/download/flaresolverr_windows_x64.zip returned 200
+  with Content-Length 378135875 - logged in
+  `docs/M10_CAPTURE_LOG.md`. Deviations (one DECISIONS row, 9
+  choices): the twice-run acceptance was demonstrated with
+  -SkipFlareSolverr (the full un-skipped run - the 378 MB download +
+  the browser downloads + the interactive setup-keys - is the
+  owner's one-time run, not a CI action); -DryRun writes no log
+  file; the not-yet-implemented commands (setup-keys,
+  proxy-sync-webshare/proxy-refresh, register_tasks.ps1,
+  capture-all, access-selftest, SETUP_REPORT) report skipped with
+  the later task named; setup's sync step runs `uv sync --extra
+  stealth` - the spec's bare `uv sync` (17.2) PRUNES the stealth
+  extra (rung 4's botasaurus), proven live when the first full
+  suite after a real setup run failed the two rung-4 library tests;
+  setup must leave the ladder complete.
 
 - [x] **M10.5.6** (2026-12-03) (section 5 + 10.2 step 2 + 10.8 + S9 +
   13.1, task line 681) config wiring for pacing and the breaker;

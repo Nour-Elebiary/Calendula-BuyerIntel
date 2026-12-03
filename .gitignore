@@ -3,6 +3,7 @@ config/secrets.yaml
 config/proxies.txt
 .env
 *.key
+tools/
 
 # Data layer - local database, caches, snapshots, parquet (spec section 4)
 data/
