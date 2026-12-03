@@ -26,7 +26,7 @@ profiles:
   rotate_after_block: true
   persist_dir: data/profiles
 proxies:
-  files: [config/proxies.txt]
+  files: [config/proxies.txt, data/proxies.webshare.txt]   # webshare: M10.A.4's sync writes it (gitignored under data/)
   gateways: []             # [{name: gw1, url: 'http://user:pass@host:port', country: ANY, sticky_minutes: 10}]
   public_sources:
     enabled: true

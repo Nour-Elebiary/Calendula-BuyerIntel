@@ -28,7 +28,9 @@ def test_loads_the_shipped_access_yaml():
     assert cfg.browser.real_chrome is False
     assert cfg.browser.max_concurrent == 2
     assert cfg.profiles.pool_size == 12
-    assert cfg.proxies.files == ["config/proxies.txt"]
+    # M10.A.4: the webshare sync's file is one more loader file
+    assert cfg.proxies.files == ["config/proxies.txt",
+                                 "data/proxies.webshare.txt"]
     assert cfg.proxies.public_sources.enabled is True
     assert cfg.proxies.sticky.requests == 25
     assert cfg.captcha.enabled is True

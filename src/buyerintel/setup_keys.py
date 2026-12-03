@@ -81,7 +81,7 @@ def _probe(provider: dict, keys: dict) -> tuple[str, dict]:
     if provider["kind"] == "webshare":
         return (f"{b}/api/v2/proxy/list/"
                 f"?mode=direct&page=1&page_size=1",
-                {"Authorization": keys["webshare_api_key"]})
+                {"Authorization": f"Token {keys['webshare_api_key']}"})
     if provider["kind"] == "brave":
         return (f"{b}/res/v1/web/search?q=test&count=1",
                 {"X-Subscription-Token": keys["brave_api_key"]})

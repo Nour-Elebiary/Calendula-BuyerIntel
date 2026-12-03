@@ -65,7 +65,7 @@ class _Handler(BaseHTTPRequestHandler):
                                         "message": "Invalid key"})
             return self._send(200, {"credit": 87, "plan": "free"})
         if parts.path == "/api/v2/proxy/list/":             # Webshare
-            if not auth or auth == "bad":
+            if not auth or "bad" in auth:   # "Token bad" -> rejected
                 return self._send(401, {"detail": "no credentials"})
             return self._send(200, {"results": [], "count": 0})
         if parts.path == "/res/v1/web/search":              # Brave

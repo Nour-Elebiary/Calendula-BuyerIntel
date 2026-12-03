@@ -13,24 +13,102 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: none in progress (M10.A.3 done and committed; see the
+- Task: none in progress (M10.A.4 done and committed; see the
   Completed list).
-- Files touched in M10.A.3: `src/buyerintel/access/
-  flaresolverr_admin.py` (NEW - latest_tag/install/start_process/
-  maybe_update/FlareWatchdog/maybe_start_watchdog), `src/buyerintel/
-  pipeline/worker.py` (the watchdog thread inside run_worker),
-  `src/buyerintel/cli.py` (flaresolverr-install/-start/-update),
-  `tests/test_flaresolverr_admin.py` (NEW, 13 tests: a fake release
-  server + a fake executable), `docs/M10_CAPTURE_LOG.md` (+1 row),
-  `docs/DECISIONS.md` (+1 row), this file.
-- Next exact step: start M10.A.4 (`buyerintel
-  proxy-sync-webshare` + `proxy-refresh`; the webshare key name is
-  `webshare_api_key` in config/secrets.yaml - M10.A.2's DECISIONS
-  row); read the exact task wording before starting.
+- Files touched in M10.A.4: `src/buyerintel/access/webshare.py`
+  (NEW - fetch_webshare_proxies/build_webshare_entry/
+  write_webshare_file/sync_webshare), `src/buyerintel/pipeline/jobs/
+  access.py` (PROXY_SYNC_WEBSHARE), `src/buyerintel/sched/tasks.py`
+  (the daily proxy_sync_webshare task), `src/buyerintel/cli.py`
+  (proxy-sync-webshare), `src/buyerintel/setup_keys.py` (the
+  Webshare probe: `Authorization: Token <key>` - the docs
+  correction), `config/access.yaml` (+data/proxies.webshare.txt in
+  proxies.files), `tests/test_webshare.py` (NEW, 12 tests),
+  `tests/test_setup_keys.py` (the Token header), `tests/
+  test_access_config.py` (the shipped-config pin updated: the
+  webshare file IS one of proxies.files), `docs/
+  M10_CAPTURE_LOG.md` (+1 row), `docs/DECISIONS.md` (+2 rows: the
+  M10.A.2 amendment + this task), this file.
+- Next exact step: start M10.A.5 (`buyerintel capture-all` - it
+  REPLACES the manual work of M10.6: config/capture_plan.yaml, the
+  capture loop, --only/--resume; task line 830); read the exact
+  task wording before starting.
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.A.4** (2026-12-03) (section 17.4, task line 829)
+  proxy-sync-webshare. `src/buyerintel/access/webshare.py` (NEW):
+  `fetch_webshare_proxies` (page through
+  <base>/api/v2/proxy/list/?mode=direct&page=N&page_size=25 with
+  `Authorization: Token <key>` - the Webshare docs' header,
+  CONFIRMED from apidocs.webshare.io opened TODAY; pagination by
+  the page counter stopping at a null `next`, max_pages=40),
+  `build_webshare_entry` (VALID proxies only - valid=False and
+  incomplete results skipped; the tags
+  kind=datacenter source=webshare budget=webshare + country from
+  country_code), `write_webshare_file` (data/proxies.webshare.txt,
+  LF - the FILE carries the credentials, that is its gitignored
+  purpose), `sync_webshare` (write + sync_file_proxies over the
+  COMBINED files - sync_file_proxies kills file rows absent from
+  the given entries, so config/proxies.txt's entries ride along).
+  The proxy table holds url_hash + the masked display - the
+  password reaches NO log, NO output, NO database row (each pinned
+  by a test). `buyerintel proxy-sync-webshare` (the CLI: honest
+  without a key - "run setup-keys"; exit 1 on a sync failure);
+  `PROXY_SYNC_WEBSHARE` (the job - skipped honestly without a
+  key) + the daily `proxy_sync_webshare` scheduler task (ONLY
+  enqueues, dedupe key - 04_M9 6.4); config/access.yaml's
+  proxies.files gains data/proxies.webshare.txt (the daily
+  PROXY_REFRESH re-reads it automatically). AND the M10.A.2
+  correction: setup_keys's Webshare probe now sends
+  `Authorization: Token <key>` (the raw token was WRONG - the
+  docs confirmed it; the M10.A.2 DECISIONS row amended as it
+  reserved). Acceptance: a fake Webshare server covers pagination,
+  invalid proxies skipped, a 401 giving a clear message, and a
+  credential never reaching a log or the database. Proof:
+
+  ```text
+  $ uv run pytest tests/test_webshare.py tests/test_setup_keys.py -q
+  23 passed   (junitxml: tests=23 failures=0 errors=0 skipped=0)
+  # pagination: pages 1+2 fetched (mode=direct on every call,
+  #   `Token good` on every call), 4 results
+  # entries: 2 of page 1's 3 built (valid=False skipped), the tags
+  #   kind/datacenter + source/webshare + budget/webshare
+  # 401: "webshare 401: authentication failed - check
+  #   webshare_api_key (...)" - and NEVER the key itself
+  # the line format: http://u:p@addr:port country=US kind=datacenter
+  #   source=webshare budget=webshare; the file LF, one line per proxy
+  # the sync: written=2, added=2; the proxy ROWS contain NO password
+  #   (display masked u:***@); the caplog carries NO password, no Token
+  # the sync is idempotent (added=0 the second time); the OTHER
+  #   files' proxies survive (3 rows active, none killed)
+  # config: data/proxies.webshare.txt IS one of proxies.files
+  # the CLI: honest without a key (setup-keys mentioned); with the
+  #   fake: exit 0, the file written, the output masked (A3)
+  # the daily task: TASKS['proxy_sync_webshare'](session) ->
+  #   'enqueued=1', one PROXY_SYNC_WEBSHARE work item
+
+  $ uv run pytest tests/test_proxy_cli.py tests/test_proxy_selection.py tests/test_proxy_loaders.py tests/test_sched.py tests/test_sched_m9.py tests/test_proxy_health.py tests/test_proxy_feedback.py tests/test_access_attempts.py
+  100 passed   (the config change broke nothing)
+
+  $ uv run pytest    # full suite after the last ruff pass
+  1581 passed / 0 failed / 3 skipped   (junitxml: tests=1581 failures=0 errors=0 skipped=3)
+  # +12 over M10.A.3; the 3 skips are tests/test_coverage_gate.py without a .coverage
+
+  $ uv run ruff check <the 7 touched files>
+  All checks passed!
+  ```
+
+  Rule A4: the endpoint + header + response schema confirmed from
+  the Webshare API docs (apidocs.webshare.io, opened TODAY); the
+  401 shape captured live (M10.A.2's row) - logged in
+  `docs/M10_CAPTURE_LOG.md`. Deviations (one DECISIONS row, 7
+  choices): the M10.A.2 auth-header correction (Token, not raw);
+  the combined-files sync (the dead-mark interaction); the
+  budget=webshare tag; the daily task enqueues (the repo's rule);
+  the no-key paths are honest skips (exit 0), never failures.
 
 - [x] **M10.A.3** (2026-12-03) (section 17.4, task line 828)
   FlareSolverr lifecycle. `src/buyerintel/access/

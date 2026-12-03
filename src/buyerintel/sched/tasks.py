@@ -337,3 +337,18 @@ def proxy_refresh(session: Session, **params) -> str:
         return "skipped (a refresh is already queued)"
     session.commit()
     return "enqueued=1"
+
+
+@register_task("proxy_sync_webshare")
+def proxy_sync_webshare(session: Session, **params) -> str:
+    """Daily (17.4, task M10.A.4): enqueue PROXY_SYNC_WEBSHARE - the
+    job re-fetches Webshare's valid proxies and rewrites
+    data/proxies.webshare.txt. ONLY enqueues (04_M9 6.4); the dedupe
+    key keeps a queued-but-unclaimed sync from duplicating."""
+    from buyerintel.pipeline.queue import enqueue
+
+    if enqueue(session, "PROXY_SYNC_WEBSHARE", payload={},
+               dedupe_key="PROXY_SYNC_WEBSHARE") is None:
+        return "skipped (a webshare sync is already queued)"
+    session.commit()
+    return "enqueued=1"

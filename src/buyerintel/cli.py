@@ -1872,6 +1872,39 @@ def flaresolverr_update() -> None:
                    + (f" - {out['detail']}" if out.get("detail") else ""))
 
 
+# ---------------------------------------------------- Webshare sync (A.4)
+
+@app.command("proxy-sync-webshare")
+def proxy_sync_webshare_cmd() -> None:
+    """With webshare_api_key: page through Webshare's proxy list
+    (mode direct), write the valid proxies to
+    data/proxies.webshare.txt (kind=datacenter source=webshare, the
+    bandwidth budget tag) and sync the proxy table (05_M10 s17.4,
+    task M10.A.4). Credentials never in the output (A3)."""
+    from buyerintel.access.webshare import sync_webshare
+    from buyerintel.config import load_settings
+    from buyerintel.db.engine import get_engine, get_session, init_db
+
+    settings = load_settings()
+    init_db(get_engine(settings.db_url))
+    session = get_session(settings.db_url)
+    try:
+        out = sync_webshare(session)
+        if out.get("skipped"):
+            typer.echo(f"skipped: {out['skipped']} - run buyerintel "
+                       "setup-keys")
+            return
+        typer.echo(f"webshare synced: {out['fetched']} results, "
+                   f"{out['written']} valid written to "
+                   f"data/proxies.webshare.txt, "
+                   f"{out['sync']['added']} added to the proxy table")
+    except Exception as exc:    # noqa: BLE001 - honest failure
+        typer.echo(f"webshare sync failed: {exc}")
+        raise typer.Exit(1) from exc
+    finally:
+        session.close()
+
+
 @app.command("access-stats")
 def access_stats_cmd(
     days: int = typer.Option(7, "--days", help="How many days back to aggregate."),

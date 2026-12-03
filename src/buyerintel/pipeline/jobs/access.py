@@ -92,3 +92,21 @@ def proxy_refresh_job(session: Session, item: WorkItem) -> JobOutcome:
                               "gateway_added": gateways.get("added", 0),
                               "public_added": public["added"],
                               "public_fetched": public["fetched"]})
+
+
+@register("PROXY_SYNC_WEBSHARE")
+def proxy_sync_webshare_job(session: Session, item: WorkItem) -> JobOutcome:
+    """The daily Webshare sync (17.4, task M10.A.4): fetch the valid
+    direct proxies, write data/proxies.webshare.txt (one more loader
+    file), sync the proxy table. Without a key: an honest skip (the
+    free capacity was never granted). Credentials never in the result
+    or a log (A3)."""
+    from buyerintel.access.webshare import sync_webshare
+    from buyerintel.pipeline.worker import JobOutcome
+
+    out = sync_webshare(session)
+    if out.get("skipped"):
+        return JobOutcome(result={"skipped": out["skipped"]})
+    return JobOutcome(result={"fetched": out["fetched"],
+                              "written": out["written"],
+                              "added": out["sync"]["added"]})
