@@ -13,24 +13,107 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: none in progress (M10.A.5 done and committed; see the
+- Task: none in progress (M10.9.1 done and committed; see the
   Completed list).
-- Files touched in M10.A.5: `src/buyerintel/access/capture_all.py`
-  (NEW - generate_plan/load_or_generate_plan/build_item_url/
-  capture_item/run_capture_all/make_fetch/write_report), `src/
-  buyerintel/cli.py` (capture-all [--only] [--resume]),
-  `tests/test_capture_all.py` (NEW, 15 tests: fake adapters + a
-  127.0.0.1 fixture server), `docs/M10_CAPTURE_LOG.md` (+1 row),
-  `docs/DECISIONS.md` (+1 row, 9 choices), this file.
-- Next exact step: M10.A.1-A.5 are DONE - per line 704 the next
-  tasks are M10.A.6 to M10.A.12 AFTER M10.9, then M9.7.5 and M9.8
-  from 04_M9; the next M10 task in order is M10.9.1 (the remaining
-  CLI commands: access-selftest, captcha-quota, captcha-test,
-  engines-verify); read the exact task wording before starting.
+- Files touched in M10.9.1: `src/buyerintel/access/selftest.py`
+  (NEW - selftest_rows/quota_rows/_default_probes/
+  run_captcha_test), `src/buyerintel/access/verify.py` (NEW -
+  verify_rows: the fixtures re-parsed through the adapters),
+  `src/buyerintel/cli.py` (access-selftest / captcha-quota /
+  captcha-test / engines-verify), `tests/test_access_selftest.py`
+  (NEW, 15 tests), `tests/test_webshare.py` (the CLI sync test
+  pinned to session_db - the dev DB's 3 fake rows deleted),
+  `docs/M10_CAPTURE_LOG.md` (+1 row), `docs/DECISIONS.md` (+1 row,
+  9 choices), this file.
+- Next exact step: start M10.9.2 (the UI Access tab and the
+  Mission Control lines, 13.3); read the exact task wording before
+  starting.
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.9.1** (2026-12-03) (section 13.1 + line 422 + line 721,
+  task line 702) the remaining CLI commands: access-selftest,
+  captcha-quota, captcha-test, engines-verify. `access/selftest.py`
+  (NEW): `selftest_rows` - the component | state | detail table:
+  rungs 1-6 (ok / unavailable with a NAMED reason / flaresolverr_down
+  - rung 4's probe is the import check with M10.5.3's wording; rung
+  5 = the FlareSolverr health; rung 6 = at least one solver: a key
+  or llm_vision), the proxies row ('none configured' honestly),
+  --engines (VERIFIED -> ok 'verified=live'; the rest ->
+  parser_pending WITH the adapter's own written reason) and
+  --challenges (the captured kinds ok; the pending kinds honest);
+  `quota_rows` - the ledger's UTC windows per provider (used/left
+  today + this month, the caps from the config, the demotion);
+  `run_captcha_test` - the LIVE solver smoke (never run by tests,
+  line 422; requires --url - the vendors host no demo pages; the
+  token printed ONLY masked). `access/verify.py` (NEW):
+  `verify_rows` - the engines' SAVED FIXTURES re-parsed through the
+  adapters (17.6.4; offline by design; zero parsed results = fail;
+  exit 1 on a fail, 2 on a bad invocation; --all and --engine).
+  Acceptance (line 721, run LIVE on this machine):
+
+  ```text
+  $ uv run buyerintel access-selftest
+  ok                rung 1                 200, 577 bytes
+  ok                rung 2                 impersonate, 573 bytes
+  ok                rung 3                 browser page fetched, 1973 bytes
+  ok                rung 4                 the stealth extra imports
+  flaresolverr_down rung 5                 flaresolverr_down: http://localhost:8191 unreachable (ConnectError)
+  ok                rung 6                 solvers available: llm_vision
+  none configured   proxies                no active proxies (...)
+
+  $ uv run buyerintel access-selftest --engines
+  (the same rungs + every engine: bing/duckduckgo/naver/osm/
+  yahoo_japan = ok verified=live; baidu/brave/google/google_maps/
+  searxng/yandex = parser_pending with each adapter's written
+  reason) - no fail line
+
+  $ uv run buyerintel engines-verify --all
+  ok           bing           fixtures=1   verified=live       10 results parsed
+  ok           naver          fixtures=1   verified=live       19 results parsed
+  ok           osm            fixtures=1   verified=live       fixtures present
+  ok           yahoo_japan    fixtures=1   verified=live       9 results parsed
+  no_fixtures  duckduckgo     fixtures=0   verified=live       ...
+  pending      baidu/brave/google/google_maps/searxng/yandex (each with its reason)
+
+  $ uv run buyerintel captcha-quota
+  provider     used today left today used month left month  demoted
+  anticaptcha           0        100          0       2500  false
+  capmonster/capsolver/nopecha/twocaptcha (the same shape)
+
+  $ uv run pytest tests/test_access_selftest.py -q
+  15 passed   (junitxml: tests=15 failures=0 errors=0 skipped=0)
+  # the rungs over INJECTED probes (A7 - the real probes hit the
+  #   live web and belong to the command); --rung filters; the
+  #   proxies row lists the pool; the engines' verified=live vs
+  #   parser_pending rows; the challenge kinds' rows
+  # captcha-quota: 2 today + 1 earlier-this-month seeded -> used
+  #   today 2 / month 3 / left 98; the CLI prints the ledger
+  # engines-verify: the REAL repo fixtures re-parsed; a garbage
+  #   fixture -> fail + exit 1; an unknown engine -> exit 2
+  # captcha-test: --help only (a live command, never run by tests)
+
+  $ uv run pytest    # full suite after the last ruff pass
+  1611 passed / 0 failed / 3 skipped   (junitxml: tests=1611 failures=0 errors=0 skipped=3)
+  # +15 over M10.A.5; the 3 skips are tests/test_coverage_gate.py without a .coverage
+
+  $ uv run ruff check src/buyerintel/access/selftest.py src/buyerintel/access/verify.py src/buyerintel/cli.py tests/test_access_selftest.py tests/test_webshare.py
+  All checks passed!
+  ```
+
+  Rule A4: no new external format - the plumbing contracts
+  (rung2/rung3_kwargs's profile keys, generate_profile, the ledger's
+  windows, build_solvers's key handling, VERIFIED + the fixtures
+  layout) verified by INSPECTING the installed code and logged in
+  `docs/M10_CAPTURE_LOG.md`. Deviations (one DECISIONS row, 9
+  choices): the probe target example.com; rung 4 = the import
+  check only; the proxies row rides the full run only; captcha-test
+  requires --url and masks the token; AND the test-pollution fix -
+  test_webshare's CLI test had synced the fake server's proxies
+  into the dev DB (3 rows, now deleted; the test pinned to
+  session_db).
 
 - [x] **M10.A.5** (2026-12-03) (section 17.3 + 17.4, task line 830)
   capture-all + capture_plan.yaml + the capture report. `src/

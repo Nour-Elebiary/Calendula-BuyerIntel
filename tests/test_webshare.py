@@ -301,7 +301,11 @@ def test_cli_sync_without_a_key_is_honest(monkeypatch, tmp_path):
     assert "setup-keys" in result.output
 
 
-def test_cli_sync_with_the_fake_server(fake_webshare, monkeypatch, tmp_path):
+def test_cli_sync_with_the_fake_server(fake_webshare, monkeypatch, tmp_path,
+                                       session_db):
+    """The sync goes to the TMP database (session_db) - never the dev
+    DB (this test's first run polluted the dev DB with the fake
+    server's proxies; fixed)."""
     from typer.testing import CliRunner
 
     import buyerintel.access.webshare as ws
@@ -316,6 +320,13 @@ def test_cli_sync_with_the_fake_server(fake_webshare, monkeypatch, tmp_path):
     assert "pSECRET" not in result.output        # A3: masked only
     assert "webshare" in result.output
     assert (tmp_path / "proxies.webshare.txt").is_file()
+    from buyerintel.db.engine import get_session
+    from buyerintel.db.models import Proxy
+
+    s = get_session()
+    hosts = [r.display or "" for r in s.query(Proxy).all()]
+    s.close()
+    assert any("10.1.0." in h for h in hosts)
 
 
 def test_the_daily_scheduler_task_enqueues(tmp_path):

@@ -1905,6 +1905,118 @@ def proxy_sync_webshare_cmd() -> None:
         session.close()
 
 
+# --------------------------------------------- the selftest family (9.1)
+
+@app.command("access-selftest")
+def access_selftest_cmd(
+    rung: int = typer.Option(
+        None, "--rung", help="Test only THIS rung (1-6)."),
+    engines: bool = typer.Option(
+        False, "--engines", help="Include the engine rows."),
+    challenges: bool = typer.Option(
+        False, "--challenges", help="Include the challenge-kind rows."),
+) -> None:
+    """The self-test table: component | state | detail (05_M10 s13.1,
+    task M10.9.1). The rung probes touch the live web - the real
+    command's job, never a test's."""
+    from buyerintel.access.selftest import selftest_rows
+    from buyerintel.config import load_settings
+    from buyerintel.db.engine import get_engine, get_session, init_db
+
+    settings = load_settings()
+    init_db(get_engine(settings.db_url))
+    session = get_session(settings.db_url)
+    try:
+        rows = selftest_rows(session, rung=rung, engines=engines,
+                             challenges=challenges)
+    finally:
+        session.close()
+    for r in rows:
+        typer.echo(f"{r['state']:<17} {r['component']:<22} "
+                   f"{r['detail']}")
+    fails = [r for r in rows if r["state"] == "fail"]
+    if fails:
+        raise typer.Exit(1)
+
+
+@app.command("captcha-quota")
+def captcha_quota_cmd() -> None:
+    """Solves used and left today and this month per provider (the
+    ledger's windows; 05_M10 s13.1, task M10.9.1)."""
+    from buyerintel.access.selftest import quota_rows
+    from buyerintel.config import load_settings
+    from buyerintel.db.engine import get_engine, get_session, init_db
+
+    settings = load_settings()
+    init_db(get_engine(settings.db_url))
+    session = get_session(settings.db_url)
+    try:
+        rows = quota_rows(session)
+    finally:
+        session.close()
+    typer.echo(f"{'provider':<12} {'used today':>10} {'left today':>10} "
+               f"{'used month':>10} {'left month':>10}  demoted")
+    for r in rows:
+        left_today = r["left_today"] if r["left_today"] is not None else "-"
+        left_month = r["left_month"] if r["left_month"] is not None else "-"
+        typer.echo(f"{r['provider']:<12} {r['used_today']:>10} "
+                   f"{str(left_today):>10} {r['used_month']:>10} "
+                   f"{str(left_month):>10}  {str(r['demoted']).lower()}")
+
+
+@app.command("captcha-test")
+def captcha_test_cmd(
+    kind: str = typer.Option(
+        ..., "--kind", help="recaptcha_v2 | recaptcha_v3 | hcaptcha | "
+        "cloudflare_turnstile."),
+    url: str = typer.Option(
+        None, "--url", help="A LIVE demo page URL carrying the widget "
+        "(the vendors host no demo pages - see the capture log)."),
+) -> None:
+    """LIVE solver smoke test - a real challenge of the given kind
+    solved through the chain (05_M10 s13.1; a live command, never run
+    by tests - line 422)."""
+    from buyerintel.access.selftest import run_captcha_test
+
+    try:
+        rows = run_captcha_test(kind=kind, url=url)
+    except Exception as exc:    # noqa: BLE001 - honest failure
+        typer.echo(f"captcha-test failed: {exc}")
+        raise typer.Exit(1) from exc
+    for r in rows:
+        typer.echo(f"{r['state']:<8} {r['provider']:<12} {r['detail']}")
+
+
+@app.command("engines-verify")
+def engines_verify_cmd(
+    all: bool = typer.Option(
+        False, "--all", help="Verify every registered engine."),
+    engine: str = typer.Option(
+        None, "--engine", help="Verify ONE engine's fixtures."),
+) -> None:
+    """Re-parse the engines' saved fixtures through their adapters
+    (05_M10 s17.6.4, task M10.9.1): only if all pass does the status
+    return to ok. Offline by design - the fixtures, never the web."""
+    from buyerintel.access.verify import verify_rows
+
+    if not all and not engine:
+        typer.echo("pass --all (every engine) or --engine NAME")
+        raise typer.Exit(2)
+    try:
+        rows = verify_rows(engine=engine)
+    except ValueError as exc:
+        typer.echo(str(exc))
+        raise typer.Exit(2) from exc
+    for r in rows:
+        typer.echo(f"{r['state']:<12} {r['engine']:<14} "
+                   f"fixtures={r['fixtures']:<3} verified={r['verified']:<10} "
+                   f"{r['detail']}")
+    if any(r["state"] == "fail" for r in rows):
+        typer.echo("engines-verify: FAIL - repair before the status "
+                   "returns to ok (17.6.4)")
+        raise typer.Exit(1)
+
+
 @app.command("access-stats")
 def access_stats_cmd(
     days: int = typer.Option(7, "--days", help="How many days back to aggregate."),
