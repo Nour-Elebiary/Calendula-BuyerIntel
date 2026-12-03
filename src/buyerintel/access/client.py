@@ -48,7 +48,7 @@ import json
 import logging
 import time
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta
 from random import uniform
 from urllib.parse import urlsplit
 
@@ -81,6 +81,47 @@ _CHALLENGE_OUTCOMES = frozenset({
     OutcomeClass.CHALLENGE_CLOUDFLARE, OutcomeClass.CHALLENGE_CAPTCHA,
     OutcomeClass.CHALLENGE_UNKNOWN,
 })
+
+DEFAULT_BREAKER_PATH = "data/access_breaker.json"
+
+
+def load_breaker_state(path=None) -> dict:
+    """The persisted OPEN breakers ({'<exit>|<host>': iso-open-until});
+    expired entries are dropped. An absent or corrupt file is an empty
+    state, never a crash."""
+    import pathlib
+
+    file = pathlib.Path(path or DEFAULT_BREAKER_PATH)
+    try:
+        data = json.loads(file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    now = utcnow()
+    out: dict = {}
+    for key, until in data.items():
+        try:
+            parsed = datetime.fromisoformat(str(until))
+        except ValueError:
+            continue
+        if parsed > now:
+            out[str(key)] = str(until)
+    return out
+
+
+def save_breaker_state(state: dict, path=None) -> None:
+    """Persist the open breakers (best-effort: a failed write is
+    logged, never raised)."""
+    import pathlib
+
+    file = pathlib.Path(path or DEFAULT_BREAKER_PATH)
+    try:
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes((json.dumps(state, indent=1, sort_keys=True)
+                          + "\n").encode("utf-8"))
+    except OSError as exc:
+        log.warning("breaker state not written (%s): %s", file, exc)
 
 
 @dataclass
@@ -142,7 +183,8 @@ class AccessClient:
 
     def __init__(self, session, config=None, *, rungs=None,
                  pick_context=None, report=None, solver=None,
-                 memory_path=None, sleeper=None, rand=None):
+                 memory_path=None, sleeper=None, rand=None,
+                 breaker_path=None):
         self.session = session
         self.config = config
         self.rungs = dict(rungs or {})
@@ -155,6 +197,24 @@ class AccessClient:
         # the breaker: per (exit, host) challenge timestamps + open state
         self._breaker_hits: dict[tuple, list] = {}
         self._breaker_open: dict[tuple, object] = {}
+        # the breaker's OPEN state persisted across client instances (the
+        # client is built per fetch - and across processes, so the UI's
+        # Access tab sees the worker's opens, M10.9.2). Only when a path
+        # is given (the production fetch passes one; unit tests don't).
+        self.breaker_path = breaker_path
+        if breaker_path is not None:
+            for key, until in load_breaker_state(breaker_path).items():
+                exit_s, _, host_s = key.partition("|")
+                try:
+                    exit_key: object = int(exit_s)
+                except ValueError:
+                    exit_key = exit_s
+                try:
+                    parsed = datetime.fromisoformat(until)
+                except ValueError:
+                    continue
+                if parsed > utcnow():
+                    self._breaker_open[(exit_key, host_s)] = parsed
         # the token buckets: (exit, host class) -> last attempt (monotonic)
         self._buckets: dict[tuple, float] = {}
         self._host = ""          # set per get() (the cookie store's key)
@@ -443,6 +503,13 @@ class AccessClient:
             self._breaker_open[key] = now + timedelta(minutes=b.breaker_minutes)
             log.info("breaker OPEN for %s (exit %s) until %s",
                      key[1], key[0], self._breaker_open[key])
+            if self.breaker_path is not None:
+                # persist across client instances and processes (the UI
+                # Access tab's 'breaker state per host and exit', M10.9.2)
+                state = load_breaker_state(self.breaker_path)
+                state[f"{key[0]}|{key[1]}"] = (
+                    self._breaker_open[key].isoformat())
+                save_breaker_state(state, self.breaker_path)
 
     def _pace(self, host_class: str, exit_key) -> None:
         """S4: the (exit, host class) token bucket - [min, max] seconds

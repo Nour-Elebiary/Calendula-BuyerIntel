@@ -14,14 +14,22 @@ foundational set for Mission Control and System (s10.4 pages 1 and 9).
 
 from __future__ import annotations
 
-from datetime import UTC
+from datetime import UTC, datetime
 from typing import Any
 
 import streamlit as st
 from sqlalchemy import String, func, select
 
 from buyerintel.db.engine import get_session
-from buyerintel.db.models import Source, WorkerHeartbeat, WorkItem
+from buyerintel.db.models import (
+    AccessAttempt,
+    Proxy,
+    ProxyHostState,
+    SearchRun,
+    Source,
+    WorkerHeartbeat,
+    WorkItem,
+)
 
 TTL_S = 30
 PAGE_SIZE = 500  # s10.5: > 5,000 rows are paged in SQL - every table
@@ -242,6 +250,35 @@ def needs_attention() -> dict[str, Any]:
         if last_beat.tzinfo is None:
             last_beat = last_beat.replace(tzinfo=UTC)
         stale = datetime.now(UTC) - last_beat > timedelta(seconds=WORKER_STALE_AFTER_S)
+    # the M10.9.2 access lines (13.3): deferred jobs, a solver quota
+    # used up (+ reset), a breaker open, FlareSolverr down, engines
+    # parser_pending, no usable proxy for a host that needs one
+    from buyerintel.access.stats import deferred_jobs as _deferred
+
+    session3 = get_session()
+    try:
+        deferred = _deferred(session3)
+    finally:
+        session3.close()
+    quota_exhausted = []
+    for row in access_solver_quota():
+        if row["left_today"] == 0 or row["left_month"] == 0:
+            quota_exhausted.append({
+                "provider": row["provider"],
+                "resets_at": _next_quota_reset(row["left_today"] == 0),
+            })
+    breaker_open = access_breakers()
+    flare_up, flare_detail = _flare_is_up()
+    parser_pending = [
+        e["engine"] for e in engine_health()
+        if e["status"] == "parser_pending"
+    ]
+    no_proxy_hosts = []
+    pool = access_proxy_pool()
+    active = [p for p in pool if p["status"] == "active"]
+    for host in sorted(_per_host_needing_pool()):
+        if not active:
+            no_proxy_hosts.append(host)
     return {
         "dead_jobs": int(dead),
         "failing_sources": [
@@ -250,7 +287,55 @@ def needs_attention() -> dict[str, Any]:
         "blocked_engines": sorted(e for e, ok in engines.items() if not ok),
         "canary_failures": [],  # the canary has no implementation yet
         "stale_worker": stale,
+        "deferred_jobs": deferred,
+        "quota_exhausted": quota_exhausted,
+        "breaker_open": breaker_open,
+        "flaresolverr_down": not flare_up,
+        "flaresolverr_detail": flare_detail,
+        "parser_pending_engines": parser_pending,
+        "no_proxy_hosts": no_proxy_hosts,
     }
+
+
+def _next_quota_reset(daily: bool) -> Any:
+    """When the exhausted window resets: the next UTC midnight for a
+    daily cap (the ledger's day window), next month start otherwise."""
+    from datetime import datetime, timedelta
+
+    from buyerintel.timeutil import utcnow
+
+    now = utcnow().replace(tzinfo=None)
+    if daily:
+        return datetime(now.year, now.month, now.day) + timedelta(days=1)
+    y, m = ((now.year + 1, 1) if now.month == 12
+            else (now.year, now.month + 1))
+    return datetime(y, m, 1)
+
+
+def _flare_is_up() -> tuple[bool, str]:
+    """The FlareSolverr readiness (13.3's 'FlareSolverr down' line) -
+    a short, best-effort check (down is a state, never a crash)."""
+    try:
+        from buyerintel.access.flaresolverr import get_adapter
+
+        data = get_adapter().health()
+        return True, f"ready, version {data.get('version')}"
+    except Exception as exc:  # noqa: BLE001 - the state IS the line
+        return False, f"{type(exc).__name__}: {exc}"[:120]
+
+
+def _per_host_needing_pool() -> set[str]:
+    """The hosts whose per_host policy includes a pool ('pool' or
+    'direct_then_pool') - the 'no usable proxy for a host that needs
+    one' check."""
+    try:
+        from buyerintel.access.config import load_access_config
+
+        cfg = load_access_config()
+        return {host for host, policy in (cfg.proxies.per_host or {}).items()
+                if policy != "direct"}
+    except Exception:  # noqa: BLE001
+        return set()
 
 
 @st.cache_data(ttl=TTL_S)
@@ -538,15 +623,32 @@ def engine_health() -> list[dict[str, Any]]:
     for name in engines:
         cfg = engines.get(name) or {}
         ok = latest.get(name)
+        # M10.9.2 (13.3): the engines' status and verified labels in
+        # plain text - verified from the adapters' live-captured-fixture
+        # registry (adapters.VERIFIED), status parser_pending for the rest
+        from buyerintel.search.adapters import VERIFIED
+
+        verified = "live" if name in VERIFIED else "unverified"
         out.append(
             {
                 "engine": name,
                 "enabled": bool(cfg.get("enabled")),
                 "best_for": cfg.get("best_for") or "",
                 "last_ok": ok,
+                "verified": verified,
+                "status": "ok" if name in VERIFIED else "parser_pending",
             }
         )
     return out
+
+
+def source_label(source: str | None) -> str:
+    """The human label for a source string (13.3: a company whose source
+    is `maps:google` or `osm` shows the source label)."""
+    labels = {"maps:google": "Google Maps", "osm": "OpenStreetMap"}
+    if not source:
+        return "-"
+    return labels.get(source, source)
 
 
 @st.cache_data(ttl=TTL_S)
@@ -760,7 +862,7 @@ def companies_table(
                 "last_enriched": _cairo_dt(c.last_enriched),
                 "last_outreach": _cairo_dt(last_ts),
                 "contacts": " + ".join(flags) if flags else "-",
-                "source": c.first_source or "-",
+                "source": source_label(c.first_source),
             }
         )
     return {"rows": out_rows, "count": int(total)}
@@ -855,7 +957,7 @@ def company_detail(company_id: int) -> dict[str, Any] | None:
             for p in people
         ],
         "evidence": {
-            "first_source": c.first_source or "-",
+            "first_source": source_label(c.first_source),
             "intake_door": c.intake_door or "-",
             "state_reason": c.state_reason or "-",
             "attributes": dict(c.attributes or {}),
@@ -1503,3 +1605,286 @@ def canary_results() -> dict[str, Any] | None:
     from buyerintel.sources.canary import load_report
 
     return load_report()
+
+
+# ===================================================== the Access tab (13.3)
+
+BREAKER_PATH = "data/access_breaker.json"   # the client's persisted opens
+
+
+@st.cache_data(ttl=TTL_S)
+def access_rung_rows() -> list[dict[str, Any]]:
+    """Per rung 1-6: the attempts/successes/challenges/solves from the
+    RECORDED access_attempt rows (the tab never probes the live web -
+    the 'Run self-test' button does that as a job; DECISIONS M10.9.2)."""
+    from buyerintel.access.stats import access_stats
+
+    session = get_session()
+    try:
+        rows = access_stats(session, days=7)
+    finally:
+        session.close()
+    by_rung: dict[int, dict[str, int]] = {
+        r: {"attempts": 0, "successes": 0, "challenges": 0, "solves": 0,
+            "bytes": 0}
+        for r in range(1, 7)
+    }
+    for r in rows:
+        bucket = by_rung.get(r["rung"])
+        if bucket is None:
+            continue
+        for k in list(bucket):
+            bucket[k] += int(r.get(k) or 0)
+    return [{"rung": rung, **counts} for rung, counts in by_rung.items()]
+
+
+@st.cache_data(ttl=TTL_S)
+def access_proxy_pool() -> list[dict[str, Any]]:
+    """The proxy pool (13.3): id, masked display, kind, country, status,
+    success rate, latency, bytes used this month against its budget,
+    and the hosts it is cooling for."""
+
+    from buyerintel.timeutil import utcnow
+
+    session = get_session()
+    try:
+        proxies = session.scalars(select(Proxy).order_by(Proxy.id)).all()
+        now = utcnow().replace(tzinfo=None)
+        month_start = now.replace(day=1, hour=0, minute=0, second=0,
+                                  microsecond=0)
+        bytes_by_proxy: dict[int, int] = {}
+        for pid, n in session.execute(
+            select(AccessAttempt.proxy_id, func.sum(AccessAttempt.bytes))
+            .where(AccessAttempt.ts >= month_start,
+                   AccessAttempt.proxy_id.is_not(None))
+            .group_by(AccessAttempt.proxy_id)
+        ).all():
+            bytes_by_proxy[pid] = int(n or 0)
+        cooling: dict[int, list[str]] = {}
+        for state in session.scalars(
+            select(ProxyHostState).where(
+                ProxyHostState.cooling_until.is_not(None),
+                ProxyHostState.cooling_until > now)
+        ).all():
+            cooling.setdefault(state.proxy_id, []).append(state.host or "")
+    finally:
+        session.close()
+
+    # the budgets (config/access.yaml proxies.budgets: {tag: mb_per_month})
+    budgets: dict[str, int] = {}
+    try:
+        from buyerintel.access.config import load_access_config
+
+        raw = load_access_config().proxies.budgets or {}
+        for tag, b in raw.items():
+            mb = getattr(b, "mb_per_month", None)
+            if mb is not None:
+                budgets[tag] = int(mb)
+    except Exception:  # noqa: BLE001 - no budgets = no caps shown
+        budgets = {}
+
+    out = []
+    for p in proxies:
+        tags = p.tags or {}
+        budget_key = tags.get("budget") or (
+            "webshare" if (tags.get("source") == "webshare"
+                           or p.source == "webshare") else None)
+        budget_mb = budgets.get(budget_key) if budget_key else None
+        used_bytes = bytes_by_proxy.get(p.id, 0)
+        out.append({
+            "id": p.id,
+            "display": p.display or p.url_hash[:12],
+            "kind": p.kind or "unknown",
+            "country": p.country or "-",
+            "status": p.status or "unknown",
+            "success_rate": p.success_ema,
+            "latency_ms": p.latency_ms_ema,
+            "bytes_month_mb": round(used_bytes / (1024 * 1024), 1),
+            "budget_mb": budget_mb,
+            "cooling_hosts": sorted(h for h in cooling.get(p.id, []) if h),
+        })
+    return out
+
+
+@st.cache_data(ttl=TTL_S)
+def access_profiles() -> dict[str, int]:
+    """The fingerprint profiles (13.3): count, retired, blocks."""
+    from buyerintel.db.models import FingerprintProfile
+
+    session = get_session()
+    try:
+        total = session.scalar(
+            select(func.count()).select_from(FingerprintProfile)) or 0
+        retired = session.scalar(
+            select(func.count()).select_from(FingerprintProfile)
+            .where(FingerprintProfile.retired.is_(True))) or 0
+        blocks = session.scalar(
+            select(func.coalesce(func.sum(FingerprintProfile.blocks), 0))
+        ) or 0
+    finally:
+        session.close()
+    return {"total": int(total), "active": int(total) - int(retired),
+            "retired": int(retired), "blocks": int(blocks)}
+
+
+@st.cache_data(ttl=TTL_S)
+def access_solver_quota() -> list[dict[str, Any]]:
+    """The solver quota (13.3): used and left today and this month, the
+    bad-answer rate (reported_bad / ok, the month) and whether demoted -
+    the ledger's windows via access.selftest.quota_rows."""
+    from buyerintel.access.ledger import solves_month
+    from buyerintel.access.selftest import quota_rows
+
+    session = get_session()
+    try:
+        rows = quota_rows(session)
+        for r in rows:
+            provider = r["provider"]
+            bad = 0
+            ok_n = 0
+            if provider and provider != "-":
+                from buyerintel.db.models import CaptchaSolve
+
+                for ok_val, is_bad, n in session.execute(
+                    select(CaptchaSolve.ok, CaptchaSolve.reported_bad,
+                           func.count())
+                    .where(CaptchaSolve.provider == provider,
+                           CaptchaSolve.ts >= _month_start())
+                    .group_by(CaptchaSolve.ok, CaptchaSolve.reported_bad)
+                ).all():
+                    if ok_val and not is_bad:
+                        ok_n += int(n)
+                    if is_bad:
+                        bad += int(n)
+                total_month = int(solves_month(session, provider))
+            else:
+                total_month = 0
+            r["bad_rate"] = (bad / total_month) if total_month else 0.0
+    finally:
+        session.close()
+    return rows
+
+
+def _month_start() -> Any:
+    """The UTC calendar month's start (the ledger's month window)."""
+    from buyerintel.timeutil import utcnow
+
+    now = utcnow()
+    return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+
+
+@st.cache_data(ttl=TTL_S)
+def access_breakers(*, path: str | None = None) -> list[dict[str, Any]]:
+    """The OPEN breakers per (exit, host) with their open-until (13.3),
+    read from the client's persisted state (M10.9.2)."""
+    from buyerintel.access.client import load_breaker_state
+
+    state = load_breaker_state(path or BREAKER_PATH)
+    rows = []
+    for key, until in sorted(state.items()):
+        exit_s, _, host = key.partition("|")
+        try:
+            dt = datetime.fromisoformat(str(until))
+        except ValueError:
+            continue
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=UTC)
+        rows.append({"exit": exit_s, "host": host, "open_until": dt})
+    return rows
+
+
+@st.cache_data(ttl=TTL_S)
+def access_attempts(limit: int = 50) -> list[dict[str, Any]]:
+    """The last `limit` access attempts with outcome and challenge
+    (13.3's 'the last 50 attempts')."""
+    from datetime import UTC
+
+    from buyerintel.timeutil import to_local
+
+    session = get_session()
+    try:
+        rows = session.scalars(
+            select(AccessAttempt).order_by(AccessAttempt.ts.desc(),
+                                           AccessAttempt.id.desc())
+            .limit(limit)
+        ).all()
+    finally:
+        session.close()
+    out = []
+    for a in rows:
+        ts = a.ts
+        if ts is not None and ts.tzinfo is None:
+            ts = ts.replace(tzinfo=UTC)
+        out.append({
+            "id": a.id,
+            "ts_display": to_local(ts).strftime("%Y-%m-%d %H:%M")
+            if ts is not None else "-",
+            "host": a.host or "-",
+            "host_class": a.host_class or "-",
+            "rung": a.rung,
+            "outcome": a.outcome or "-",
+            "http_status": a.http_status,
+            "ms": a.ms,
+            "challenge": a.challenge,
+            "solver": a.solver,
+        })
+    return out
+
+
+@st.cache_data(ttl=TTL_S)
+def access_engine_table() -> list[dict[str, Any]]:
+    """The engine table (13.3): enabled, status, verified, last capture
+    (the newest saved fixture's mtime), last result (the latest
+    search_run's verdict)."""
+    from buyerintel.config import PROJECT_ROOT, load_yaml
+    from buyerintel.search.adapters import ADAPTER_CLASSES, VERIFIED
+
+    engines = (load_yaml("engines.yaml") or {}).get("engines") or {}
+    session = get_session()
+    try:
+        latest: dict[str, bool] = {}
+        for engine, ok in session.execute(
+            select(SearchRun.engine, SearchRun.ok)
+            .order_by(SearchRun.id.desc())
+        ).all():
+            if engine not in latest:
+                latest[engine] = bool(ok)
+    finally:
+        session.close()
+
+    fixtures_root = PROJECT_ROOT / "tests" / "fixtures" / "search"
+    out = []
+    for name in sorted(ADAPTER_CLASSES):
+        cfg = engines.get(name) or {}
+        # the last capture: the newest fixture file for the engine
+        last_capture = "-"
+        last_capture_reason = "no fixture yet (R3)"
+        newest = None
+        for candidate in (fixtures_root / f"{name}.html",
+                          fixtures_root / "live" / name):
+            if candidate.is_dir():
+                files = sorted(candidate.glob("*.html"),
+                               key=lambda p: p.stat().st_mtime)
+                newest = files[-1] if files else None
+                if newest is not None:
+                    break
+            elif candidate.is_file():
+                newest = candidate
+                break
+        if newest is not None:
+            from datetime import datetime as _dt
+
+            last_capture = _dt.fromtimestamp(
+                newest.stat().st_mtime, UTC).strftime("%Y-%m-%d %H:%M")
+            last_capture_reason = newest.name
+        out.append({
+            "engine": name,
+            "enabled": bool(cfg.get("enabled")),
+            "status": "ok" if name in VERIFIED else "parser_pending",
+            "verified": "live" if name in VERIFIED else "unverified",
+            "last_capture": last_capture,
+            "last_capture_reason": last_capture_reason,
+            "last_result": ("ok" if latest.get(name)
+                            else ("failed" if name in latest else "-")),
+        })
+    return out

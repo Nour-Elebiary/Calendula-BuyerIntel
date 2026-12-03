@@ -23,12 +23,17 @@ from buyerintel.ui.components import error_box, status_pill
 
 
 def _engine_label(e: dict) -> str:
-    """The engines multi-select's option label: name, status and health
-    (s10.4 page 3: 'engines multi-select showing health and status')."""
+    """The engines multi-select's option label: name, status, health and
+    the verified label in plain text (s10.4 page 3; M10.9.2 adds the
+    status + verified labels)."""
+    bits = []
+    bits.append("enabled" if e["enabled"] else "disabled")
     if e["enabled"]:
         state = "healthy" if e["last_ok"] else ("failing" if e["last_ok"] is False else "no runs")
-        return f"{e['engine']} (enabled - {state})"
-    return f"{e['engine']} (disabled)"
+        bits.append(state)
+    bits.append(f"status={e.get('status', '-')}")
+    bits.append(f"verified={e.get('verified', '-')}")
+    return f"{e['engine']} ({' - '.join(bits)})"
 
 
 st.subheader("Search")
@@ -75,10 +80,11 @@ with left:
         terms = st.multiselect("Product terms (ontology)", options=term_opts, key="plan_terms")
         purpose = st.selectbox(
             "Purpose",
-            options=["find_companies", "find_sources"],
+            options=["find_companies", "find_sources", "maps"],
             key="plan_purpose",
             help="find_companies: role words x terms; find_sources: "
-            "sourcing contexts x terms (s8.4).",
+                "sourcing contexts x terms (s8.4); maps: a Google Maps "
+                "plan (M10.9.2) - the rows come from the cards, door B.",
         )
         languages = st.multiselect(
             "Languages (translated variants)", options=lang_opts, default=["en"], key="plan_langs"
@@ -90,7 +96,23 @@ with left:
             key="plan_engines",
         )
         engines_chosen = tuple(engine_labels[e] for e in engines)
-        if terms and countries:
+        if purpose == "maps":
+            # 13.3's Maps purpose: country, city and keyword pickers
+            # that enqueue one MAPS_PLAN (the handler lands in M10.8.5;
+            # enqueue-only - DECISIONS M10.9.2)
+            maps_country = st.text_input(
+                "Country (ISO code)", value="EG", key="maps_country")
+            maps_city = st.text_input("City", value="", key="maps_city")
+            maps_keyword = st.text_input(
+                "Keyword", value="", key="maps_keyword")
+            if maps_keyword.strip() and maps_country.strip():
+                plan = [{
+                    "maps_plan": True,
+                    "country": maps_country.strip().upper(),
+                    "city": maps_city.strip() or None,
+                    "keyword": maps_keyword.strip(),
+                }]
+        elif terms and countries:
             try:
                 from buyerintel.search.planner import plan_queries
 
@@ -136,6 +158,19 @@ with left:
     if st.button("Run", type="primary", key="search_run"):
         if not plan:
             st.info("Type a query (or pick product terms) first - nothing to run.")
+        elif len(plan) == 1 and plan[0].get("maps_plan"):
+            try:
+                entry = plan[0]
+                item = actions.enqueue_maps_plan(
+                    country=entry["country"], city=entry["city"],
+                    keyword=entry["keyword"])
+            except Exception as e:
+                error_box("Could not queue the Maps plan", exception=e)
+            else:
+                if item:
+                    st.success(f"MAPS_PLAN queued (#{item}).")
+                else:
+                    st.info("This Maps plan is already active.")
         else:
             try:
                 counts = actions.enqueue_queries(plan)
@@ -192,6 +227,9 @@ with right:
                 status_pill("failing", "failing")
             else:
                 status_pill("no runs", "dormant")
+        # M10.9.2 (13.3): the status and verified labels in plain text
+        st.caption(f"{e['engine']}: status={e['status']} - "
+                   f"verified={e['verified']}")
     if st.button(
         "Self-test",
         key="search_selftest",

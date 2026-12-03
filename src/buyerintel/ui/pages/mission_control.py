@@ -151,6 +151,58 @@ with st.container(border=True):
         lines = True
         st.caption("Worker heartbeat is stale - the worker may have died.")
 
+    # the M10.9.2 access lines (13.3) ----------------------------------
+
+    deferred = report.get("deferred_jobs") or {}
+    if deferred.get("deferred_now"):
+        lines = True
+        resume = deferred.get("earliest_resume")
+        from buyerintel.timeutil import to_local
+
+        when = (f", earliest resumes {to_local(resume):%Y-%m-%d %H:%M} "
+                "(Cairo)") if resume else ""
+        st.caption(f"{deferred['deferred_now']} deferred job(s) waiting{when}.")
+        for reason in (deferred.get("reasons") or [])[:5]:
+            st.caption(f"- deferred: {reason}")
+
+    for row in report.get("quota_exhausted") or []:
+        lines = True
+        resets = row.get("resets_at")
+        when = f", resets {resets:%Y-%m-%d %H:%M} (UTC)" if resets else ""
+        st.caption(f"Solver quota used up: {row['provider']}{when}.")
+
+    for b in report.get("breaker_open") or []:
+        lines = True
+        from buyerintel.timeutil import to_local
+
+        st.caption(
+            f"Breaker open: host {b['host']} (exit {b['exit']}) until "
+            f"{to_local(b['open_until']):%Y-%m-%d %H:%M} (Cairo)."
+        )
+
+    if report.get("flaresolverr_down"):
+        lines = True
+        st.caption(
+            "FlareSolverr is down"
+            + (f" - {report['flaresolverr_detail']}"
+               if report.get("flaresolverr_detail") else "")
+            + " - rung 5 is unavailable until it runs."
+        )
+
+    for engine in report.get("parser_pending_engines") or []:
+        lines = True
+        st.caption(
+            f"Engine {engine} is parser_pending - its parser waits for "
+            "a live capture (M10.7)."
+        )
+
+    for host in report.get("no_proxy_hosts") or []:
+        lines = True
+        st.caption(
+            f"No usable proxy for {host} (its per_host policy needs the "
+            "pool) - sync or add proxies."
+        )
+
     if not lines:
         st.caption("Nothing needs attention.")
 

@@ -13,25 +13,88 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: none in progress (M10.9.1 done and committed; see the
+- Task: none in progress (M10.9.2 done and committed; see the
   Completed list).
-- Files touched in M10.9.1: `src/buyerintel/access/selftest.py`
-  (NEW - selftest_rows/quota_rows/_default_probes/
-  run_captcha_test), `src/buyerintel/access/verify.py` (NEW -
-  verify_rows: the fixtures re-parsed through the adapters),
-  `src/buyerintel/cli.py` (access-selftest / captcha-quota /
-  captcha-test / engines-verify), `tests/test_access_selftest.py`
-  (NEW, 15 tests), `tests/test_webshare.py` (the CLI sync test
-  pinned to session_db - the dev DB's 3 fake rows deleted),
-  `docs/M10_CAPTURE_LOG.md` (+1 row), `docs/DECISIONS.md` (+1 row,
-  9 choices), this file.
-- Next exact step: start M10.9.2 (the UI Access tab and the
-  Mission Control lines, 13.3); read the exact task wording before
+- Files touched in M10.9.2: `src/buyerintel/ui/queries.py`
+  (source_label, engine_health +status/+verified, the access_* reads,
+  needs_attention +the six access lines), `src/buyerintel/ui/actions.py`
+  (enqueue_access_selftest / retest_proxies / refresh_public_proxies /
+  enqueue_maps_plan), `src/buyerintel/ui/pages/system.py` (the Access
+  tab), `src/buyerintel/ui/pages/search.py` (the engine labels +
+  verified, the Maps purpose), `src/buyerintel/ui/pages/mission_control.py`
+  (the six new lines), `src/buyerintel/access/client.py` (the breaker's
+  persisted open state), `src/buyerintel/enrich/fetch.py` (the
+  production _fetch_v2 passes the breaker path), `tests/test_ui_access.py`
+  (NEW, 14 tests), `tests/test_ui_system.py` (the two page-shape pins
+  updated for the 9th tab), `docs/M10_CAPTURE_LOG.md` (+1 row),
+  `docs/DECISIONS.md` (+1 row, 9 choices), this file.
+- Next exact step: start M10.9.3 (the scheduler tasks and job types,
+  13.2); read the exact task wording before starting.
   starting.
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.9.2** (2026-12-03) (section 13.3, task line 702) the UI
+  Access tab and the Mission Control lines. `ui/queries.py`:
+  `access_rung_rows` (from the RECORDED attempts - a page render never
+  probes the web), `access_proxy_pool` (masked display, kind, country,
+  status, success rate, latency, bytes this month against the config
+  budget, the cooling hosts), `access_profiles`, `access_solver_quota`
+  (the ledger's windows + the bad-answer rate), `access_breakers`
+  (the client's persisted opens), `access_attempts` (the last 50),
+  `access_engine_table` (enabled, status, verified, last capture =
+  the newest fixture's mtime, last result); `needs_attention` gains
+  the six access lines (deferred jobs + earliest resume + reasons, a
+  quota used up + its reset, a breaker open, FlareSolverr down,
+  engines parser_pending, no usable proxy for a pool-needing host).
+  `ui/actions.py`: the three buttons enqueue ACCESS_SELFTEST
+  {engines: true} / PROXY_HEALTH / PROXY_REFRESH (enqueue-only; the
+  handlers land in M10.9.3) and `enqueue_maps_plan` (MAPS_PLAN, the
+  M10.8.5 payload + the city). The Search page: the engines' status
+  and verified labels in plain text + the Maps purpose (country,
+  city, keyword pickers -> one MAPS_PLAN). The Companies table and
+  the detail show the source labels (maps:google -> Google Maps, osm
+  -> OpenStreetMap). THE BREAKER NOW PERSISTS: AccessClient is built
+  per fetch (and the UI is another process), so an open breaker is
+  persisted to data/access_breaker.json (opt-in via breaker_path -
+  the production _fetch_v2 passes it; tests don't) - which also
+  makes the breaker survive across fetches (a real gap, fixed).
+  Acceptance:
+
+  ```text
+  $ uv run pytest tests/test_ui_access.py -q
+  14 passed   (junitxml: tests=14 failures=0 errors=0 skipped=0)
+  # the proxy pool: masked, bytes-vs-budget (600 MB of the 900 MB
+  #   webshare budget), the cooling host; the profiles; the solver
+  #   quota's bad rate (2/4) + the demotion flag
+  # the breaker: 2 challenges on one (exit, host) -> the open state
+  #   PERSISTED; a NEW client on the same path raises Deferred
+  #   WITHOUT running a rung; needs_attention's six lines (a patched
+  #   flare health + the per-host config)
+  # the three buttons enqueue ACCESS_SELFTEST/PROXY_HEALTH/
+  #   PROXY_REFRESH; the Maps purpose enqueues MAPS_PLAN with the
+  #   speced payload + the city; the source labels
+
+  $ uv run pytest    # full suite after the last ruff pass
+  1625 passed / 0 failed / 3 skipped   (junitxml: tests=1625 failures=0 errors=0 skipped=3)
+  # +14 over M10.9.1; the 3 skips are tests/test_coverage_gate.py without a .coverage
+
+  $ uv run ruff check src/buyerintel/ui/queries.py src/buyerintel/ui/actions.py src/buyerintel/ui/pages/system.py src/buyerintel/ui/pages/search.py src/buyerintel/ui/pages/mission_control.py src/buyerintel/access/client.py src/buyerintel/enrich/fetch.py tests/test_ui_access.py tests/test_ui_system.py
+  All checks passed!
+  ```
+
+  Rule A4: no new external format - the models (Proxy/ProxyHostState/
+  FingerprintProfile/AccessAttempt/CaptchaSolve/SearchRun), stats.py's
+  deferred_jobs, quota_rows, VERIFIED, the budgets and the enqueue
+  contract verified by INSPECTING the installed code and logged in
+  `docs/M10_CAPTURE_LOG.md`. Deviations (one DECISIONS row, 9
+  choices): the breaker persistence (above); the tab's rung status
+  from recorded attempts (never live probes from a render); the
+  buttons enqueue-only (M10.9.3 lands the handlers); the source
+  FILTER keeps the raw strings (the labels are display-only); the
+  MAPS_* gate mapping stays for M10.9.3.
 
 - [x] **M10.9.1** (2026-12-03) (section 13.1 + line 422 + line 721,
   task line 702) the remaining CLI commands: access-selftest,

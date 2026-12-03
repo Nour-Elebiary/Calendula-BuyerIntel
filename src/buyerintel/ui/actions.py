@@ -475,6 +475,46 @@ def run_selftest() -> int | None:
         return None
 
 
+# -------------------------------------------------- the Access tab (9.2)
+
+def _enqueue_access(job_type: str, *, payload: dict | None = None,
+                    priority: int = 20) -> int | None:
+    """One ACCESS_* job from an Access-tab button (13.3: 'each
+    enqueuing its job'). Enqueue-only (the handlers land in M10.9.3;
+    the established enqueue-only pattern)."""
+    return enqueue_job(job_type, payload=payload, priority=priority)
+
+
+def enqueue_access_selftest() -> int | None:
+    """'Run self-test' (13.3): the ACCESS_SELFTEST job with payload
+    {engines: true} (13.2's spec - the engines' probes are network
+    work, always a job)."""
+    return _enqueue_access("ACCESS_SELFTEST", payload={"engines": True})
+
+
+def retest_proxies() -> int | None:
+    """'Re-test proxies' (13.3): the PROXY_HEALTH job (13.2)."""
+    return _enqueue_access("PROXY_HEALTH")
+
+
+def refresh_public_proxies() -> int | None:
+    """'Refresh public proxies' (13.3): the PROXY_REFRESH job (13.2)."""
+    return _enqueue_access("PROXY_REFRESH")
+
+
+def enqueue_maps_plan(*, country: str, city: str | None,
+                      keyword: str) -> int | None:
+    """The Search page's Maps purpose (13.3): one MAPS_PLAN job with
+    the payload of M10.8.5's spec ({country, keywords?, min_pop?,
+    grid?}) plus the city the picker chose. Enqueue-only - the
+    MAPS_PLAN/MAPS_SEARCH handlers land in M10.8.5/M10.9.3."""
+    payload: dict = {"country": country, "keywords": [keyword]}
+    if city:
+        payload["city"] = city
+    return enqueue_job("MAPS_PLAN", payload=payload, priority=20,
+                       dedupe_key=f"maps:{country}:{city}:{keyword}")
+
+
 def enqueue_queries(plan: list[dict]) -> dict[str, int]:
     """The Search page's 'Run' (s10.4 page 3): one SEARCH_RUN per plan
     entry {query, engines?, country?, language?, query_type?}. Each job

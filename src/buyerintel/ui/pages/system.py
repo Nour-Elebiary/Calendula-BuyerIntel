@@ -9,6 +9,12 @@ sqlite3.Connection.backup, keep the newest 14), Logs (the last 200
 lines of data/logs/buyerintel.log) and Database (the alembic revision
 + table row counts).
 
+M10.9.2 (05_M10 s13.3) adds the 'Access' tab: rung status (from the
+recorded attempts), the proxy pool, the profiles, the solver quota,
+the breaker state per (exit, host), the last 50 attempts, the engine
+table, and the three enqueue buttons (Run self-test / Re-test
+proxies / Refresh public proxies).
+
 All reads via ui.queries, all writes via ui.actions - no SQL here
 (s10.5). Queue retry/cancel act on the dataframe's selected row
 (one-click; AppTest cannot drive row selection - DECISIONS M9.6.5 - so
@@ -26,7 +32,7 @@ from buyerintel.ui.components import error_box, status_pill
 st.subheader("System")
 st.caption(
     "The machinery: the queue, the scheduler, the engines, the "
-    "audit trail, the backups and the database."
+    "audit trail, the backups, the database and the access layer."
 )
 
 (
@@ -38,6 +44,7 @@ st.caption(
     tab_b,
     tab_l,
     tab_d,
+    tab_acc,
 ) = st.tabs(
     [
         "Queue",
@@ -48,6 +55,7 @@ st.caption(
         "Backups",
         "Logs",
         "Database",
+        "Access",
     ]
 )
 
@@ -328,3 +336,139 @@ with tab_d:
             hide_index=True,
             key="sys_tables",
         )
+
+# ---------------------------------------------------------------- Access
+
+with tab_acc:
+    st.markdown("**Access** - the fetch ladder's live machinery (13.3).")
+
+    c_run, c_proxy, c_pub = st.columns(3)
+    with c_run:
+        if st.button("Run self-test", key="acc_selftest",
+                     help="Enqueues ACCESS_SELFTEST {engines: true} - the "
+                          "probes are network work, always a job."):
+            item = actions.enqueue_access_selftest()
+            if item:
+                st.success(f"ACCESS_SELFTEST queued (#{item}).")
+            else:
+                st.info("A self-test job is already active.")
+    with c_proxy:
+        if st.button("Re-test proxies", key="acc_proxytest",
+                     help="Enqueues PROXY_HEALTH (13.2)."):
+            item = actions.retest_proxies()
+            if item:
+                st.success(f"PROXY_HEALTH queued (#{item}).")
+            else:
+                st.info("A proxy-health job is already active.")
+    with c_pub:
+        if st.button("Refresh public proxies", key="acc_pub",
+                     help="Enqueues PROXY_REFRESH (13.2)."):
+            item = actions.refresh_public_proxies()
+            if item:
+                st.success(f"PROXY_REFRESH queued (#{item}).")
+            else:
+                st.info("A proxy-refresh job is already active.")
+
+    # ------------------------------------------------- rung status
+    st.markdown("**Rung status** (from the recorded attempts, 7 days)")
+    try:
+        rung_rows = queries.access_rung_rows()
+    except Exception as e:
+        error_box("Could not read the rung stats", exception=e)
+        rung_rows = []
+    if rung_rows:
+        st.dataframe(
+            pd.DataFrame(rung_rows).rename(columns={
+                "rung": "rung", "attempts": "attempts",
+                "successes": "successes", "challenges": "challenges",
+                "solves": "solves used", "bytes": "bytes"}),
+            hide_index=True, key="acc_rungs",
+        )
+
+    # ------------------------------------------------- the proxy pool
+    st.markdown("**Proxy pool**")
+    try:
+        pool = queries.access_proxy_pool()
+    except Exception as e:
+        error_box("Could not read the proxy pool", exception=e)
+        pool = []
+    if not pool:
+        st.caption("No proxies configured.")
+    else:
+        st.dataframe(pd.DataFrame(pool), hide_index=True,
+                     key="acc_pool")
+
+    c_prof, c_break = st.columns(2)
+    with c_prof:
+        st.markdown("**Profiles**")
+        try:
+            prof = queries.access_profiles()
+        except Exception as e:
+            error_box("Could not read the profiles", exception=e)
+            prof = {}
+        st.caption(
+            f"{prof.get('active', 0)} active - {prof.get('retired', 0)} "
+            f"retired - {prof.get('blocks', 0)} blocks"
+        )
+    with c_break:
+        st.markdown("**Breakers open** (per exit and host)")
+        try:
+            breakers = queries.access_breakers()
+        except Exception as e:
+            error_box("Could not read the breaker state", exception=e)
+            breakers = []
+        if not breakers:
+            st.caption("No breaker is open.")
+        for b in breakers:
+            status_pill(
+                f"exit {b['exit']} - {b['host']} until "
+                f"{b['open_until'].strftime('%Y-%m-%d %H:%M')} (Cairo)",
+                "failing",
+            )
+
+    # ------------------------------------------------- the solver quota
+    st.markdown("**Solver quota** (the ledger's windows)")
+    try:
+        quota = queries.access_solver_quota()
+    except Exception as e:
+        error_box("Could not read the solver quota", exception=e)
+        quota = []
+    if quota:
+        st.dataframe(
+            pd.DataFrame([
+                {"provider": r["provider"],
+                 "used today": r["used_today"],
+                 "left today": r["left_today"]
+                 if r["left_today"] is not None else "-",
+                 "used month": r["used_month"],
+                 "left month": r["left_month"]
+                 if r["left_month"] is not None else "-",
+                 "bad answers": f"{r['bad_rate']:.0%}",
+                 "demoted": str(r["demoted"]).lower()}
+                for r in quota]),
+            hide_index=True, key="acc_quota",
+        )
+
+    # ------------------------------------------------- the engine table
+    st.markdown("**Engines**")
+    try:
+        engine_rows = queries.access_engine_table()
+    except Exception as e:
+        error_box("Could not read the engine table", exception=e)
+        engine_rows = []
+    if engine_rows:
+        st.dataframe(pd.DataFrame(engine_rows), hide_index=True,
+                     key="acc_engines")
+
+    # ------------------------------------------------- the last attempts
+    st.markdown("**Last 50 attempts** (outcome and challenge)")
+    try:
+        attempts = queries.access_attempts(limit=50)
+    except Exception as e:
+        error_box("Could not read the attempts", exception=e)
+        attempts = []
+    if not attempts:
+        st.caption("No attempts recorded yet.")
+    else:
+        st.dataframe(pd.DataFrame(attempts), hide_index=True,
+                     key="acc_attempts")
