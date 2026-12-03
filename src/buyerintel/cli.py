@@ -2049,5 +2049,34 @@ def capture_serp_cmd(
             typer.echo(f"  {key}: {path}")
 
 
+@app.command("capture-all")
+def capture_all_cmd(
+    only: str = typer.Option(
+        None, "--only", help="Capture only ONE engine's planned pages."),
+    resume: bool = typer.Option(
+        False, "--resume", help="Skip the finished captures (the state "
+        "file data/capture_state.json)."),
+) -> None:
+    """The capture campaign (05_M10 s17.3, task M10.A.5): the plan
+    (config/capture_plan.yaml, generated on first run), every page
+    through the access layer at normal pacing, the fixtures under
+    tests/fixtures/, the log lines, and data/capture_report.md."""
+    from buyerintel.access.capture_all import run_capture_all
+    from buyerintel.config import load_settings
+    from buyerintel.db.engine import get_engine, get_session, init_db
+
+    settings = load_settings()
+    init_db(get_engine(settings.db_url))
+    session = get_session(settings.db_url)
+    try:
+        out = run_capture_all(only=only, resume=resume, session=session)
+    finally:
+        session.close()
+    typer.echo(f"capture-all: {out['captured']} captured, "
+               f"{out['deferred']} deferred, {out['blocked']} blocked, "
+               f"{out['skipped']} skipped")
+    typer.echo(f"report: {out['report']}")
+
+
 if __name__ == "__main__":
     app()

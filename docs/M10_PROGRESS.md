@@ -13,30 +13,101 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: none in progress (M10.A.4 done and committed; see the
+- Task: none in progress (M10.A.5 done and committed; see the
   Completed list).
-- Files touched in M10.A.4: `src/buyerintel/access/webshare.py`
-  (NEW - fetch_webshare_proxies/build_webshare_entry/
-  write_webshare_file/sync_webshare), `src/buyerintel/pipeline/jobs/
-  access.py` (PROXY_SYNC_WEBSHARE), `src/buyerintel/sched/tasks.py`
-  (the daily proxy_sync_webshare task), `src/buyerintel/cli.py`
-  (proxy-sync-webshare), `src/buyerintel/setup_keys.py` (the
-  Webshare probe: `Authorization: Token <key>` - the docs
-  correction), `config/access.yaml` (+data/proxies.webshare.txt in
-  proxies.files), `tests/test_webshare.py` (NEW, 12 tests),
-  `tests/test_setup_keys.py` (the Token header), `tests/
-  test_access_config.py` (the shipped-config pin updated: the
-  webshare file IS one of proxies.files), `docs/
-  M10_CAPTURE_LOG.md` (+1 row), `docs/DECISIONS.md` (+2 rows: the
-  M10.A.2 amendment + this task), this file.
-- Next exact step: start M10.A.5 (`buyerintel capture-all` - it
-  REPLACES the manual work of M10.6: config/capture_plan.yaml, the
-  capture loop, --only/--resume; task line 830); read the exact
-  task wording before starting.
+- Files touched in M10.A.5: `src/buyerintel/access/capture_all.py`
+  (NEW - generate_plan/load_or_generate_plan/build_item_url/
+  capture_item/run_capture_all/make_fetch/write_report), `src/
+  buyerintel/cli.py` (capture-all [--only] [--resume]),
+  `tests/test_capture_all.py` (NEW, 15 tests: fake adapters + a
+  127.0.0.1 fixture server), `docs/M10_CAPTURE_LOG.md` (+1 row),
+  `docs/DECISIONS.md` (+1 row, 9 choices), this file.
+- Next exact step: M10.A.1-A.5 are DONE - per line 704 the next
+  tasks are M10.A.6 to M10.A.12 AFTER M10.9, then M9.7.5 and M9.8
+  from 04_M9; the next M10 task in order is M10.9.1 (the remaining
+  CLI commands: access-selftest, captcha-quota, captcha-test,
+  engines-verify); read the exact task wording before starting.
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.A.5** (2026-12-03) (section 17.3 + 17.4, task line 830)
+  capture-all + capture_plan.yaml + the capture report. `src/
+  buyerintel/access/capture_all.py` (NEW): `generate_plan` (the plan
+  on first run: for every engine two product queries from the
+  ontology catalog - config/products.yaml - one region-specific
+  query for the engines that have a region, one nonsense query for
+  the no-results page; for Maps Cairo + Istanbul x two keywords;
+  for Google API and Brave API one call each IF the keys exist) -
+  the item URLs ONLY from the repo-documented formats (A4:
+  router._ddg_url, capture.SERP_URLS, the CSE endpoint, the brave
+  API, the Maps search URL confirmed LIVE today) - the engines
+  WITHOUT one (brave HTML, yandex, baidu, google_html) are planned
+  url=null and reported PENDING (never invented). `run_capture_all`
+  (--only ENGINE, --resume): every page through the access layer AT
+  NORMAL PACING (the v2 fetch - purpose/session_key/host_class
+  through AccessClient: the pacing buckets, the breaker ->
+  Deferred, the profiles), the fixtures under tests/fixtures/
+  search/live/<engine>/ or tests/fixtures/maps/ with the metadata
+  (browser_rung_ran from the attempts), the challenge/consent pages
+  saved as THEIR OWN fixtures (M10.4.2's feed), the log lines
+  appended to docs/M10_CAPTURE_LOG.md, resumable via
+  data/capture_state.json (written after EVERY item), Deferred
+  rows continue the run, and data/capture_report.md (engine |
+  pages captured | challenge kinds seen | parser tests present |
+  status) with the engines-verify note (the command is M10.9.1 -
+  it runs via subprocess when it exists, pending until then).
+  `buyerintel capture-all [--only ENGINE] [--resume]` (the CLI).
+  Acceptance: with fake adapters and a local fixture server the
+  command captures every planned page, writes the log lines and
+  the report, resumes after an interruption without repeating
+  finished captures, and a challenge page met on the way is saved
+  as its own fixture. Proof:
+
+  ```text
+  $ uv run pytest tests/test_capture_all.py -q
+  15 passed   (junitxml: tests=15 failures=0 errors=0 skipped=0)
+  # the plan: every engine (2 product + 1 no-results), yandex's
+  #   region item (Russia), Cairo+Istanbul x 2 keywords, NO api
+  #   items without keys + WITH keys both api engines appear;
+  #   url-less engines planned honestly (brave url=None, bing/
+  #   duckduckgo url built); the plan generation is idempotent
+  # THE RUN over the local fixture server: every planned page
+  #   captured (fixture html + metadata), the log lines (one per
+  #   processed item), the report's table (pages/challenge kinds/
+  #   parser tests/status) + the engines-verify note
+  # RESUME: the second run makes ZERO fetch calls; removing ONE
+  #   item's state entry redoes EXACTLY that one (1 call)
+  # the challenge page: detect() -> its OWN fixture under
+  #   tests/fixtures/challenges/<kind>/, the kind in the row + log
+  # Deferred (the breaker) -> the row deferred, the run CONTINUES;
+  # BlockedError -> the outcome, no crash; --only bing -> only bing
+  # the DEFAULT fetch: FetchLadder.fetch with purpose=session_key=
+  #   host_class (the v2 pacing/breaker/profiles apply)
+  # the api items: through the repo's adapters (fetch_api), the
+  #   JSON results saved as the fixture
+  # the CLI: --only bing -> the summary + the report path
+
+  $ uv run pytest    # full suite after the last ruff pass
+  1596 passed / 0 failed / 3 skipped   (junitxml: tests=1596 failures=0 errors=0 skipped=3)
+  # +15 over M10.A.4; the 3 skips are tests/test_coverage_gate.py without a .coverage
+
+  $ uv run ruff check src/buyerintel/access/capture_all.py src/buyerintel/cli.py tests/test_capture_all.py
+  All checks passed!
+  ```
+
+  Rule A4: the Maps search URL + the duckduckgo html endpoint
+  verified LIVE today (200/202 with real pages - logged in
+  `docs/M10_CAPTURE_LOG.md`); the other URL formats are the
+  repo's own documented ones. Deviations (one DECISIONS row, 9
+  choices): the url-less engines planned honestly (pending, never
+  invented); the product queries from the ontology catalog in the
+  persona's style; the live capture campaign itself is the
+  OWNER's run (this session verified the formats live; the
+  acceptance ran with fakes); the screenshot file rides the
+  rung's page_action (the metadata records browser_rung_ran);
+  engines-verify noted pending until M10.9.1.
 
 - [x] **M10.A.4** (2026-12-03) (section 17.4, task line 829)
   proxy-sync-webshare. `src/buyerintel/access/webshare.py` (NEW):
