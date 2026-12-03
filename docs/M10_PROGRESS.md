@@ -13,23 +13,84 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: none in progress (M10.A.1 done and committed; see the
+- Task: none in progress (M10.A.2 done and committed; see the
   Completed list).
-- Files touched in M10.A.1: `scripts/setup.ps1` (NEW - the 12 steps,
-  -DryRun, -SkipFlareSolverr, -Reset, logging, the summary), `src/
-  buyerintel/setup.py` (NEW - prerequisites/reset_created/
-  append_gitignore_needs), `src/buyerintel/cli.py` (setup-check),
-  `.gitignore` (+tools/), `tests/test_setup.py` (NEW, 6 tests),
+- Files touched in M10.A.2: `src/buyerintel/setup_keys.py` (NEW -
+  the providers, the harmless probes, validate_key, the
+  comment-keeping secrets writer, restrict_file, run_setup_keys),
+  `src/buyerintel/cli.py` (setup-keys), `tests/test_setup_keys.py`
+  (NEW, 11 tests over a 127.0.0.1 fake of the four providers),
   `docs/M10_CAPTURE_LOG.md` (+1 row), `docs/DECISIONS.md` (+1 row),
   this file.
-- Next exact step: start M10.A.2 (`buyerintel setup-keys`: for each
-  missing key open its sign-up or key page with the default browser
-  and prompt with hidden input; task line 827); read the exact task
-  wording before starting.
+- Next exact step: start M10.A.3 (FlareSolverr lifecycle:
+  flaresolverr-install / flaresolverr-start / flaresolverr-update;
+  task line 828); read the exact task wording before starting.
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.A.2** (2026-12-03) (section 17.2 Keys row + task line
+  827) buyerintel setup-keys - the keys wizard. For each provider
+  with a missing key: open its sign-up or key page with the default
+  browser (NopeCHA dashboard, Webshare API keys, Brave API keys,
+  Google Programmable Search control panel), prompt with hidden
+  input (getpass), test the key with ONE harmless call, write it to
+  config/secrets.yaml (a TEXT line edit - the comments survive),
+  then restrict the file with icacls to the current user. Enter
+  skips a key. `src/buyerintel/setup_keys.py` (NEW): the four
+  providers (nopecha / webshare / brave / google - google takes the
+  api key AND the cx id together), `validate_key` (the probe rides
+  the key in a HEADER only - never a URL; states written | invalid |
+  network | skipped | already), `write_secrets_key`,
+  `restrict_file` (icacls /inheritance:r /grant:r; chmod 600
+  elsewhere). A4: all four endpoints CONFIRMED LIVE today
+  (unauthenticated, harmless - the shapes logged in the capture
+  log): nopecha /v1/status 401 {"error":15,...}; webshare's
+  proxylist 401 auth-required; brave's 422 names
+  `x-subscription-token`; google's 400 via the X-goog-api-key
+  HEADER. Acceptance: fake-local-server tests cover valid, invalid
+  (401), skipped, network error, and the key never appears in
+  output, logs or process arguments. Proof:
+
+  ```text
+  $ uv run pytest tests/test_setup_keys.py -q
+  11 passed   (junitxml: tests=11 failures=0 errors=0 skipped=0)
+  # valid: all four written, the comments kept, the sign-up pages
+  #   opened (nopecha's first), exactly 4 validation calls, the rows
+  #   carry NO key value
+  # invalid (401): state invalid with the HTTP code in the detail,
+  #   NOTHING written; skipped (Enter): state skipped, ZERO http
+  #   calls; network error: state network, nothing written, no crash
+  # already-set: left alone; the key never in sys.argv; the secrets
+  #   writer preserves comments byte-for-byte (LF); restrict_file:
+  #   the icacls command shape pinned + a REAL icacls run on a tmp
+  #   file; the CLI: all skipped on empty input, and with a valid
+  #   key: 'written' shown, the key value NEVER echoed (A3)
+
+  $ uv run buyerintel setup-keys --help
+  For each missing key: open its sign-up page, prompt with hidden
+  input, test the key with one harmless call, write it to
+  config/secrets.yaml and restrict the file to the current user ...
+
+  $ uv run pytest    # full suite after the last ruff pass
+  1556 passed / 0 failed / 3 skipped   (junitxml: tests=1556 failures=0 errors=0 skipped=3)
+  # +11 over M10.A.1; the 3 skips are tests/test_coverage_gate.py without a .coverage
+
+  $ uv run ruff check src/buyerintel/setup_keys.py src/buyerintel/cli.py tests/test_setup_keys.py
+  All checks passed!
+  ```
+
+  Rule A4: the four endpoints verified live TODAY (one harmless
+  unauthenticated call each - no key exists yet), logged in
+  `docs/M10_CAPTURE_LOG.md`. Deviations (one DECISIONS row, 8
+  choices): `webshare_api_key` is a NEW secrets name (nothing reads
+  it yet - M10.A.4 must read this name); google's key rides the
+  `X-goog-api-key` header (never a URL); webshare auth = the RAW
+  token (no Bearer prefix; amended if M10.A.4 shows otherwise); the
+  nopecha path = /v1/status (both answered live); the secrets write
+  keeps comments (text line edit, not a yaml re-dump); a skipped
+  provider still had its page opened (the task's order).
 
 - [x] **M10.A.1** (2026-12-03) (section 17 + 17.3, task line 826)
   scripts/setup.ps1 + buyerintel setup-check. `scripts/setup.ps1`

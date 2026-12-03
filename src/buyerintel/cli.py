@@ -1873,6 +1873,21 @@ def setup_check_cmd() -> None:
     typer.echo(f"setup-check: {len(rows)} prerequisites ({summary})")
 
 
+@app.command("setup-keys")
+def setup_keys_cmd() -> None:
+    """For each missing key: open its sign-up page, prompt with hidden
+    input, test the key with one harmless call, write it to
+    config/secrets.yaml and restrict the file to the current user
+    (05_M10 s17.2, task M10.A.2). Enter skips a key."""
+    from buyerintel.setup_keys import run_setup_keys
+
+    rows = run_setup_keys()
+    for r in rows:
+        typer.echo(f"{r['state']:<8} {r['provider']:<10} {r['detail']}")
+    typer.echo("setup-keys done - config/secrets.yaml updated (Enter "
+               "had skipped the rest)")
+
+
 
 
 # ------------------------------------------- capture tools (M10.4.1, 13.1)
