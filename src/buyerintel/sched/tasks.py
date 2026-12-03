@@ -352,3 +352,33 @@ def proxy_sync_webshare(session: Session, **params) -> str:
         return "skipped (a webshare sync is already queued)"
     session.commit()
     return "enqueued=1"
+
+
+@register_task("access_prune")
+def access_prune(session: Session, **params) -> str:
+    """Daily (05_M10 13.2, task M10.9.3): enqueue ACCESS_PRUNE - the
+    job deletes the access_attempt rows older than 30 days and the
+    expired session_state rows. ONLY enqueues (04_M9 6.4); the dedupe
+    key keeps a queued-but-unclaimed prune from duplicating."""
+    from buyerintel.pipeline.queue import enqueue
+
+    if enqueue(session, "ACCESS_PRUNE", payload={},
+               dedupe_key="ACCESS_PRUNE") is None:
+        return "skipped (a prune is already queued)"
+    session.commit()
+    return "enqueued=1"
+
+
+@register_task("engine_selftest")
+def engine_selftest(session: Session, **params) -> str:
+    """Weekly (05_M10 13.2, task M10.9.3): enqueue ACCESS_SELFTEST with
+    engines=true - the rung probes plus the engines' rows. ONLY
+    enqueues (04_M9 6.4); the dedupe key keeps a queued-but-unclaimed
+    self-test from duplicating."""
+    from buyerintel.pipeline.queue import enqueue
+
+    if enqueue(session, "ACCESS_SELFTEST", payload={"engines": True},
+               dedupe_key="ACCESS_SELFTEST") is None:
+        return "skipped (a self-test is already queued)"
+    session.commit()
+    return "enqueued=1"

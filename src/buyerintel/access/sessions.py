@@ -126,3 +126,18 @@ def ensure_user_data_dir(profile_id, *, persist_dir: str = "data/profiles",
     path = root / persist_dir / str(profile_id)
     path.mkdir(parents=True, exist_ok=True)
     return path
+
+
+def prune_sessions(session: Session, *, now: datetime | None = None) -> int:
+    """Delete the EXPIRED session_state rows (expires_at in the past;
+    rows without an expiry are kept - 13.2's access_prune). Returns the
+    deleted count. Idempotent. Commits."""
+    from sqlalchemy import delete
+
+    now = now if now is not None else utcnow().replace(tzinfo=None)
+    result = session.execute(
+        delete(SessionState).where(
+            SessionState.expires_at.is_not(None),
+            SessionState.expires_at < now))
+    session.commit()
+    return result.rowcount or 0

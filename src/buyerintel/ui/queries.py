@@ -140,7 +140,11 @@ def sources_table(limit: int = PAGE_SIZE, offset: int = 0) -> list[dict[str, Any
 
 # the s10.4 gate map: gate -> its job types
 GATES: dict[str, tuple[str, ...]] = {
-    "Discover": ("SOURCE_SEED", "SEARCH_RUN", "EXPO_REFRESH"),
+    # M10.9.3 (13.2): MAPS_* runs in the Discover gate; the system jobs
+    # (ACCESS_SELFTEST, ACCESS_PRUNE, PROXY_*) map to NO gate - they
+    # show on the System page's Queue instead.
+    "Discover": ("SOURCE_SEED", "SEARCH_RUN", "EXPO_REFRESH",
+                 "MAPS_PLAN", "MAPS_SEARCH"),
     "Mine": ("SOURCE_PROBE", "MINE_SOURCE"),
     "Intake": ("IMPORT_FILE", "URL_CLASSIFY", "PROFILE_FOLLOW", "DOMAIN_FIND"),
     "Enrich": ("ENRICH_LIGHT", "ENRICH_DEEP"),

@@ -13,28 +13,70 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: none in progress (M10.9.2 done and committed; see the
+- Task: none in progress (M10.9.3 done and committed; see the
   Completed list).
-- Files touched in M10.9.2: `src/buyerintel/ui/queries.py`
-  (source_label, engine_health +status/+verified, the access_* reads,
-  needs_attention +the six access lines), `src/buyerintel/ui/actions.py`
-  (enqueue_access_selftest / retest_proxies / refresh_public_proxies /
-  enqueue_maps_plan), `src/buyerintel/ui/pages/system.py` (the Access
-  tab), `src/buyerintel/ui/pages/search.py` (the engine labels +
-  verified, the Maps purpose), `src/buyerintel/ui/pages/mission_control.py`
-  (the six new lines), `src/buyerintel/access/client.py` (the breaker's
-  persisted open state), `src/buyerintel/enrich/fetch.py` (the
-  production _fetch_v2 passes the breaker path), `tests/test_ui_access.py`
-  (NEW, 14 tests), `tests/test_ui_system.py` (the two page-shape pins
-  updated for the 9th tab), `docs/M10_CAPTURE_LOG.md` (+1 row),
-  `docs/DECISIONS.md` (+1 row, 9 choices), this file.
-- Next exact step: start M10.9.3 (the scheduler tasks and job types,
-  13.2); read the exact task wording before starting.
+- Files touched in M10.9.3: `src/buyerintel/pipeline/jobs/access.py`
+  (access_selftest_job + access_prune_job), `src/buyerintel/access/sessions.py`
+  (prune_sessions), `src/buyerintel/sched/tasks.py` (access_prune +
+  engine_selftest, enqueue-only), `config/schedules.yaml` (the two
+  jobs), `src/buyerintel/ui/queries.py` (GATES: MAPS_* -> Discover),
+  `tests/test_access_jobs.py` (NEW, 9 tests), `docs/M10_CAPTURE_LOG.md`
+  (+1 row), `docs/DECISIONS.md` (+1 row, 5 choices), this file.
+- Next exact step: start M10.9.4 (the end-to-end test of 04_M9 12.1
+  extended with a fake access layer, M9.7.5); read the exact task
+  wording before starting.
   starting.
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.9.3** (2026-12-03) (section 13.2 + 04_M9 6.2/6.4, task
+  line 702) the scheduler tasks and job types. PROXY_HEALTH /
+  PROXY_REFRESH already existed (M10.2.5) with their tasks and crons.
+  NEW: `access_selftest_job` - payload {engines: bool} REQUIRED (a
+  missing key raises ValueError -> dead, 04_M9 6.2's catalog rule),
+  the component | state | detail rows stored in the job's result, the
+  probes LIVE at runtime in the worker (monkeypatched in tests, A7);
+  `access_prune_job` - prune_attempts(30) + the NEW
+  `access.sessions.prune_sessions` (expired session_state only; rows
+  without an expiry kept); the scheduler tasks `access_prune` (daily,
+  03:00 UTC) and `engine_selftest` (weekly, Mon 03:30 UTC), both
+  ENQUEUE-ONLY with dedupe keys, declared in `config/schedules.yaml`;
+  the GATES map: MAPS_PLAN/MAPS_SEARCH -> Discover, the system jobs
+  in NO gate. MAPS_PLAN/MAPS_SEARCH handlers are M10.8.5's - NOT
+  invented (the Maps machinery does not exist; the worker's honest
+  'no handler registered' is the outcome until then).
+  Acceptance:
+
+  ```text
+  $ uv run pytest tests/test_access_jobs.py -q
+  9 passed   (junitxml: tests=9 failures=0 errors=0 skipped=0)
+  # ACCESS_SELFTEST: the rows in the result (rungs + proxies +
+  #   engines); the missing payload key -> ValueError
+  # ACCESS_PRUNE: 1 old attempt + 1 expired session deleted, the
+  #   fresh/kept rows survive, idempotent (the second run deletes 0)
+  # the gates: MAPS_* under Discover; ACCESS_*/PROXY_* in no gate;
+  #   gate_counts shows a queued MAPS_PLAN on the Discover card
+  # the tasks: access_prune/engine_selftest enqueue once and skip on
+  #   the dedupe key; schedules.yaml declares both with the TASKS
+  #   registry agreeing (daily/weekly crons pinned)
+
+  $ uv run pytest    # full suite after the last ruff pass
+  1634 passed / 0 failed / 3 skipped   (junitxml: tests=1634 failures=0 errors=0 skipped=3)
+  # +9 over M10.9.2; the 3 skips are tests/test_coverage_gate.py without a .coverage
+
+  $ uv run ruff check src/buyerintel/pipeline/jobs/access.py src/buyerintel/access/sessions.py src/buyerintel/sched/tasks.py src/buyerintel/ui/queries.py config/schedules.yaml tests/test_access_jobs.py
+  All checks passed!
+  ```
+
+  Rule A4: no new external format - the registry/worker/runner/task
+  contracts, prune_attempts, the session store's expiry semantics and
+  the schedules.yaml shape verified by INSPECTING the installed code
+  and logged in `docs/M10_CAPTURE_LOG.md`. Deviations (one DECISIONS
+  row, 5 choices): the payload key required (the catalog rule); the
+  cron times chosen (the spec gave none); MAPS_* handlers deferred to
+  M10.8.5; the non-expiring session rows kept.
 
 - [x] **M10.9.2** (2026-12-03) (section 13.3, task line 702) the UI
   Access tab and the Mission Control lines. `ui/queries.py`:

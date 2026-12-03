@@ -52,6 +52,22 @@ jobs:
     task: source_refresh
     enabled: true
 
+  # M10.9.3 (05_M10 13.2): the daily access prune (deletes the
+  # access_attempt rows older than 30 days and the expired
+  # session_state rows - the job does the deleting) and the weekly
+  # engine self-test (enqueues ACCESS_SELFTEST with engines=true; a
+  # few queries of free capacity, which is acceptable). 03:00 UTC =
+  # 05:00 Cairo; Monday 03:30 UTC = 05:30 Cairo - both outside the
+  # 05:00-08:00 job cluster.
+  - id: access_prune
+    cron: "0 3 * * *"     # daily (05_M10 13.2)
+    task: access_prune
+    enabled: true
+  - id: engine_selftest
+    cron: "30 3 * * 1"    # weekly (05_M10 13.2)
+    task: engine_selftest
+    enabled: true
+
   # M9.7.2: the nightly database backup (s10.4 page 9: the scheduler
   # also runs the backup nightly). 01:00 UTC = 03:00 Cairo - outside
   # the 05:00-08:00 job cluster. The task runs backup_database on the

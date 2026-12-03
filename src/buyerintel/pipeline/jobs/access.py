@@ -110,3 +110,44 @@ def proxy_sync_webshare_job(session: Session, item: WorkItem) -> JobOutcome:
     return JobOutcome(result={"fetched": out["fetched"],
                               "written": out["written"],
                               "added": out["sync"]["added"]})
+
+
+@register("ACCESS_SELFTEST")
+def access_selftest_job(session: Session, item: WorkItem) -> JobOutcome:
+    """The self-test as a JOB (05_M10 section 13.2, task M10.9.3): the
+    payload is {engines: bool} EXACTLY (a missing key is a ValueError -
+    04_M9 6.2's catalog rule; the worker marks the job dead with it).
+    The result holds the component | state | detail rows. The probes
+    hit the live web at runtime (the worker's network work; the weekly
+    engine_selftest spends 'a few queries of free capacity, which is
+    acceptable') - tests monkeypatch access.selftest._default_probes
+    (A7)."""
+    from buyerintel.access.selftest import selftest_rows
+    from buyerintel.pipeline.worker import JobOutcome
+
+    payload = item.payload or {}
+    if "engines" not in payload:
+        raise ValueError(
+            "ACCESS_SELFTEST requires payload {engines: bool} "
+            f"(got {payload!r})")
+    engines = bool(payload["engines"])
+    rows = selftest_rows(session, engines=engines)
+    return JobOutcome(result={"engines": engines,
+                              "rows": [{"component": r["component"],
+                                        "state": r["state"],
+                                        "detail": r["detail"]}
+                                       for r in rows]})
+
+
+@register("ACCESS_PRUNE")
+def access_prune_job(session: Session, item: WorkItem) -> JobOutcome:
+    """The daily prune (13.2): delete the access_attempt rows older
+    than 30 days and the expired session_state rows. Idempotent."""
+    from buyerintel.access.attempts import prune_attempts
+    from buyerintel.access.sessions import prune_sessions
+    from buyerintel.pipeline.worker import JobOutcome
+
+    attempts = prune_attempts(session, days=30)
+    sessions_n = prune_sessions(session)
+    return JobOutcome(result={"attempts_deleted": int(attempts),
+                              "sessions_deleted": int(sessions_n)})
