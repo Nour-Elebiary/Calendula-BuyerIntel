@@ -13,28 +13,80 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: none in progress (M10.5.5 done and committed; see the Completed
+- Task: none in progress (M10.5.6 done and committed; see the Completed
   list).
-- Files touched in M10.5.5: `src/buyerintel/enrich/fetch.py`
-  (FetchLadder.fetch + the 10.1 arguments; _fetch_v2 through
-  AccessClient), `src/buyerintel/access/selection.py`
-  (make_pick_context + make_report - the real assembly), `src/
-  buyerintel/sources/probe.py`, `src/buyerintel/sources/
-  expo_refresh.py`, `src/buyerintel/intake/profile_follow.py`, `src/
-  buyerintel/intake/domain_find.py`, `src/buyerintel/enrich/engine.py`
-  (except Deferred: raise in the fetch helpers), `src/buyerintel/
-  pipeline/jobs/_defer.py` (catches_deferred), `src/buyerintel/
-  pipeline/jobs/door_a.py`/`door_b.py`/`enrich.py` (the decorator on
-  the 10 fetching/searching handlers), `tests/test_ladder_v2.py` (NEW,
-  26 tests), `docs/M10_CAPTURE_LOG.md` (+1 row), `docs/DECISIONS.md`
-  (+1 row), this file.
-- Next exact step: start M10.5.6 (config wiring for pacing and the
-  breaker; access-stats; the acceptance: tests for the buckets and the
-  breaker threshold, and a stats query over seeded rows).
+- Files touched in M10.5.6: `src/buyerintel/access/stats.py` (NEW -
+  access_stats per (host, rung) + deferred_jobs), `src/buyerintel/
+  cli.py` (access-stats [--days N]), `tests/test_access_stats.py`
+  (NEW, 10 tests), `docs/M10_CAPTURE_LOG.md` (+1 row), `docs/
+  DECISIONS.md` (+1 row), this file.
+- Next exact step: M10.5 is COMPLETE - the milestone list moves to
+  M10.A (the automation, done right after M10.5 per line 704: tasks
+  M10.A.1 to M10.A.4) and M10.6 (the live capture campaign); read the
+  exact task wording before starting.
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.5.6** (2026-12-03) (section 5 + 10.2 step 2 + 10.8 + S9 +
+  13.1, task line 681) config wiring for pacing and the breaker;
+  access-stats. The config and the client internals were ALREADY
+  shipped (M10.0.3's access.yaml block + M10.5.1's _pace/_breaker_*)
+  - this task added the WIRING PINS the acceptance names and the
+  stats. Pins: the shipped pacing table == the spec's section-5 table
+  VERBATIM (as pydantic's tuples) and well formed; the breaker ==
+  {challenges: 3, window_minutes: 10, breaker_minutes: 60}; the
+  bucket hands rand() the configured [min, max] of ITS OWN
+  host_class bucket; the breaker's WINDOW forgets hits older than
+  window_minutes (two hits 11 min apart never open at challenges=2,
+  two within 10 do), opens for exactly breaker_minutes (the
+  Deferred.until asserted), and is per (exit, host). `access/
+  stats.py` (NEW): access_stats(session, days) - per (host, rung):
+  attempts, successes (outcome='ok'), challenges (challenge IS NOT
+  NULL), solves used (solver IS NOT NULL), bytes - over the
+  access_attempt rows of the last N days; deferred_jobs(session) -
+  the deferrals as a SEPARATE aggregate from work_item (a deferral
+  leaves NO access_attempt row and a WorkItem has no host - the
+  DECISIONS row): deferred_now (queued rows with deferrals>0),
+  total_deferrals, earliest_resume, the reasons. `buyerintel
+  access-stats [--days N]` (13.1): the aligned host/rung table + the
+  deferrals line; an empty DB prints 'no attempts recorded in the
+  last N days'. Acceptance: tests for the buckets and the breaker
+  threshold, and a stats query over seeded rows. Proof:
+
+  ```text
+  $ uv run buyerintel access-stats --days 7
+  no attempts recorded in the last 7 days
+  deferrals: 0 deferred now, 0 total; earliest resume -
+
+  $ uv run pytest tests/test_access_stats.py -q
+  10 passed   (junitxml: tests=10 failures=0 errors=0 skipped=0)
+  # the shipped pacing table == the spec's (google_serp [25,45] ...
+  # default [2,5]), well-formed bounds; the breaker == {3, 10, 60}
+  # the bucket hands rand the configured bounds ([(25, 45), (2, 5)])
+  # the breaker window: 11-min-apart hits never open, 5-min do, the
+  # open duration == breaker_minutes, per (exit, host)
+  # access_stats over seeded rows: per (host, rung) counts, the 8-day
+  # row out at days=7, in at days=30; deferred_jobs: deferred_now=2,
+  # total=4, the earliest resume, the reasons
+  # the CLI: the table + the deferrals line (exit 0); an empty DB is
+  # honest; --help covered by the smoke suite
+
+  $ uv run pytest    # full suite after the last ruff pass
+  1539 passed / 0 failed / 3 skipped   (junitxml: tests=1539 failures=0 errors=0 skipped=3)
+  # +10 over M10.5.5; the 3 skips are tests/test_coverage_gate.py without a .coverage
+
+  $ uv run ruff check src/buyerintel/access/stats.py src/buyerintel/cli.py tests/test_access_stats.py
+  All checks passed!
+  ```
+
+  Rule A4: no new external format - the shipped config, the client's
+  bucket/breaker internals and the access_attempt columns verified by
+  INSPECTING the installed code and reading sections 5/10.2/10.8/S9
+  today - logged in `docs/M10_CAPTURE_LOG.md`. Deviations (one
+  DECISIONS row): the deferrals aggregate is a separate line from
+  work_item, not a per-host column (no per-host deferral data exists).
 
 - [x] **M10.5.5** (2026-12-03) (section 10.1 + task line 680)
   FetchLadder v2 + the jobs' Deferred catch. `FetchLadder.fetch`

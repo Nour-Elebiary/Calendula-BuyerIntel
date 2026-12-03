@@ -1820,6 +1820,42 @@ def flaresolverr_check() -> None:
                f"userAgent={data.get('userAgent')}")
 
 
+@app.command("access-stats")
+def access_stats_cmd(
+    days: int = typer.Option(7, "--days", help="How many days back to aggregate."),
+) -> None:
+    """Per host and rung: attempts, successes, challenges, solves used,
+    bytes; plus the deferred jobs (05_M10 S9 + s10.8)."""
+    from buyerintel.access.stats import access_stats, deferred_jobs
+    from buyerintel.config import load_settings
+    from buyerintel.db.engine import get_engine, get_session, init_db
+
+    settings = load_settings()
+    init_db(get_engine(settings.db_url))
+    session = get_session(settings.db_url)
+    try:
+        rows = access_stats(session, days=days)
+        if not rows:
+            typer.echo(f"no attempts recorded in the last {days} days")
+        else:
+            typer.echo(f"{'host':<28} {'rung':>4} {'att':>5} {'ok':>5} "
+                       f"{'chall':>5} {'solve':>5} {'bytes':>9}")
+            for r in rows:
+                typer.echo(f"{(r['host'] or '?'):<28} {r['rung'] or 0:>4} "
+                           f"{r['attempts']:>5} {r['successes']:>5} "
+                           f"{r['challenges']:>5} {r['solves']:>5} "
+                           f"{r['bytes']:>9}")
+        d = deferred_jobs(session)
+        resume = (d["earliest_resume"].strftime("%Y-%m-%d %H:%M")
+                  if d["earliest_resume"] is not None else "-")
+        typer.echo(f"deferrals: {d['deferred_now']} deferred now, "
+                   f"{d['total_deferrals']} total; earliest resume {resume}")
+        for reason in d["reasons"]:
+            typer.echo(f"  - {reason}")
+    finally:
+        session.close()
+
+
 
 
 # ------------------------------------------- capture tools (M10.4.1, 13.1)
