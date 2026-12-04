@@ -13,17 +13,16 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: the M10.9.4 follow-ups in progress (the liveness fix + the
-  decisions summary + the setup-keys guide); the full suite running
-  before the commits.
-- Files touched: `src/buyerintel/enrich/engine.py`
-  (sync_checkpoint promotes the crawl pages), `tests/test_checkpoint_shim.py`
-  (+2 tests), `docs/DECISIONS_SUMMARY.md` (NEW),
-  `docs/SETUP_KEYS_GUIDE.md` (NEW), `docs/M10_CAPTURE_LOG.md` (+2
-  rows), `docs/DECISIONS.md` (+1 row), this file.
-- Next exact step: read the counts from
-  `$env:TEMP\opencode\livefix_full.xml`, substitute, commit in three
-  parts (the fix; the summary; the guide), verify a clean tree, stop.
+- Task: none in progress (M10.9.4a/b/c done and committed:
+  `fc74d05` the liveness fix, `c0a63c3` the decisions summary,
+  `d952043` the setup-keys guide; full suite 1641 passed / 0 failed /
+  3 skipped).
+- Next exact step: M9.8 (the M9 cleanup: dead-code check, mark
+  `buyerintel enrich` as a developer command, tick the finished M9
+  boxes) - small, can run next; then M10.6 (the owner's live
+  captures: `access-selftest` first, then the capture-serp campaign;
+  reCAPTCHA/Turnstile targets for NopeCHA per the guide) and the
+  M10.7/M10.8 parsers after those fixtures exist.
 
 ## Completed (task, date, proof)
 
