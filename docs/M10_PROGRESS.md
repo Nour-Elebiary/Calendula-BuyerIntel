@@ -13,22 +13,50 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: M10.9.9 (translation ON) committed pending the full suite;
-  then: M10.9.10 the data connectors, M10.9.11 (sitemaps/CDX/PDF/bulk/
-  class templates), M10.9.11b the BOL build order (the plan committed:
-  4cb5d54).
-- Files touched (M10.9.9): `config/translation.yaml` (engine argos),
-  `pyproject.toml` (+the translation extra), uv.lock,
-  `tests/test_search_translate.py` (the engine pin + the honest-miss
-  test), `docs/M10_CAPTURE_LOG.md` (+1 row),
-  `docs/SETUP_KEYS_GUIDE.md` (the translation section), this file.
+- Task: M10.9.10 (the GDELT connector) committed pending the full
+  suite; then: M10.9.11 (sitemaps/CDX/PDF/bulk/class templates - the
+  fixtures banked), M10.9.11b the BOL build order (the plan committed:
+  4cb5d54; .1 is the ImportYeti product/HS search flow).
+- Files touched (M10.9.10): `src/buyerintel/market/signals.py`
+  (fetch_gdelt_news + the stats fields + the aggregate),
+  `src/buyerintel/cli.py` (market-gdelt), `config/market.yaml` (the
+  gdelt block), `tests/test_market_gdelt.py` (NEW, 5),
+  `docs/M10_CAPTURE_LOG.md` (+1 row), this file.
 - Next exact step: read the counts from
-  `$env:TEMP\opencode\translation_full.xml`, substitute, commit
-  `M10.9.9: ...`, verify a clean tree; then M10.9.10.
+  `$env:TEMP\opencode\gdelt_full.xml`, substitute, commit
+  `M10.9.10: ...`, verify a clean tree; then M10.9.11.1 (the sitemap
+  recipe kind - the fixtures banked).
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.9.10** (2026-12-04) the GDELT connector (the owner's
+  adoption, the first of the point-5 data connectors):
+  `market/signals.py` `fetch_gdelt_news` — the DOC 2.0 artlist API
+  (free, NO key; the response shape captured LIVE 2026-12-04): one
+  `market_signal` per product (the article count as the value, the
+  articles in raw_json), one bad product never stops the run (the
+  pubmed pattern); it runs inside `fetch_signals` (the scheduler picks
+  it up with no new wiring) + the `market-gdelt` CLI command
+  (mirroring market-comtrade); the market.yaml `gdelt` block. The
+  model's own comment already reserved the source ("trends|pubmed|fx|
+  gdelt"). FAOSTAT/USDA GATS: FAOSTAT refused the probe transport
+  (build-time capture), GATS ships bulk CSV (the trademap importer
+  path) — both noted in the capture log for their own tasks.
+  Acceptance:
+
+  ```text
+  $ uv run pytest tests/test_market_gdelt.py tests/test_market_report.py -q
+  10 passed
+
+  $ uv run pytest    # full suite
+  1691 passed / 0 failed / 3 skipped
+  (junitxml: tests=1691 failures=0 errors=0 skipped=3)
+
+  $ uv run --with ruff ruff check src/buyerintel/market/signals.py src/buyerintel/cli.py tests/test_market_gdelt.py
+  All checks passed!
+  ```
 
 - [x] **M10.9.9** (2026-12-04) translation ON (the owner's adoption):
   the M9.5.2 machinery was fully wired (search/translate.py +

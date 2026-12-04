@@ -57,6 +57,15 @@ pubmed:
   base_url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi
   rate_limit_seconds: 0.5     # NCBI allows 3 req/s without an API key
 
+gdelt:
+  # The DOC 2.0 artlist API (the owner's adoption, M10.9.10): free, NO key.
+  # The media-attention signal per product - the recent article count stored
+  # as one market_signal (the response shape captured 2026-12-04).
+  base_url: https://api.gdeltproject.org/api/v2/doc/doc
+  enabled: true
+  max_records: 25
+  inter_call_seconds: 1.5     # polite pacing on the free API
+
 trends:
   enabled: true               # pytrends occasionally breaks; failures are logged, not fatal
   timeframe: "today 5-y"

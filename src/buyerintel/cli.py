@@ -169,6 +169,23 @@ def _open_market_session():
     return session
 
 
+@app.command("market-gdelt")
+def market_gdelt() -> None:
+    """Fetch GDELT news-volume signals per product (M10.9.10): the free
+    DOC 2.0 artlist API, one market_signal per product."""
+    from buyerintel.market.signals import fetch_gdelt_news
+
+    session = _open_market_session()
+    try:
+        stats = fetch_gdelt_news(session)
+        session.commit()
+        typer.echo(stats.summary())
+        for err in stats.errors:
+            typer.echo(f"  error: {err}")
+    finally:
+        session.close()
+
+
 @app.command("market-comtrade")
 def market_comtrade(
     years: str = typer.Option("", help="Comma-separated years (blank = config window)"),

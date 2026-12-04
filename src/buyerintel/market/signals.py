@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import datetime as _dt
 import time
 from dataclasses import dataclass, field
 from urllib.parse import quote
@@ -26,12 +27,15 @@ class SignalStats:
     pubmed_signals: int = 0
     fx_signals: int = 0
     trends_signals: int = 0
+    gdelt_calls: int = 0
+    gdelt_signals: int = 0
     errors: list[str] = field(default_factory=list)
 
     def summary(self) -> str:
         return (
             f"signals pubmed_calls={self.pubmed_calls} pubmed={self.pubmed_signals} "
-            f"fx={self.fx_signals} trends={self.trends_signals}"
+            f"fx={self.fx_signals} trends={self.trends_signals} "
+            f"gdelt_calls={self.gdelt_calls} gdelt={self.gdelt_signals}"
         )
 
 
@@ -185,8 +189,63 @@ def fetch_trends(session: Session, *, months_back: int | None = None) -> SignalS
     return stats
 
 
-def fetch_signals(session: Session, *, include_trends: bool = True) -> SignalStats:
-    """Convenience: FX first (Comext conversion depends on it), then PubMed, then trends."""
+def fetch_gdelt_news(session: Session, *, months_back: int | None = None) -> SignalStats:
+    """GDELT DOC 2.0 news-volume signal per product (the owner's
+    adoption, M10.9.10): the DOC 2.0 artlist API - free, NO key. One
+    market_signal per product: the recent article count as the value,
+    the articles in raw_json (url/title/seendate/domain/language/
+    sourcecountry - the captured shape, 2026-12-04). One bad product
+    does not stop the run (the pubmed pattern)."""
+    from urllib.parse import quote
+
+    from buyerintel.db.models import Product
+
+    cfg = load_yaml("market.yaml").get("gdelt") or {}
+    if not cfg.get("enabled", True):
+        return SignalStats()
+    base_url = cfg.get("base_url",
+                       "https://api.gdeltproject.org/api/v2/doc/doc")
+    max_records = int(cfg.get("max_records", 25))
+    pause = float(cfg.get("inter_call_seconds", 1.5))
+    stats = SignalStats()
+    products = session.scalars(select(Product)).all()
+    for i, product in enumerate(products):
+        terms = [t for t in (product.name, product.latin_name) if t]
+        query = " OR ".join(terms)
+        if not query:
+            continue
+        if i:
+            time.sleep(pause)  # polite: the free API's pacing
+        url = (f"{base_url}?query={quote(query)}&mode=artlist"
+               f"&format=json&maxrecords={max_records}&sort=datedesc")
+        try:
+            payload = polite_get(url).json()
+        except Exception as exc:  # noqa: BLE001 - one bad product must
+            # not stop the run
+            stats.errors.append(f"gdelt {product.name}: {exc}")
+            stats.gdelt_calls += 1
+            continue
+        stats.gdelt_calls += 1
+        articles = payload.get("articles") or []
+        created = upsert_market_signal(
+            session,
+            source="gdelt",
+            subject=f"{product.name}:{query}",
+            period=str(_dt.date.today().year),
+            value=float(len(articles)),
+            raw_json={"product": product.name, "query": query,
+                      "articles": articles},
+        )
+        if created:
+            stats.gdelt_signals += 1
+    session.flush()
+    return stats
+
+
+def fetch_signals(session: Session, *,
+                  include_trends: bool = True) -> SignalStats:
+    """Convenience: FX first (Comext conversion depends on it), then
+    PubMed, then trends, then GDELT."""
     stats = fetch_fx_rates(session)
     stats_pubmed = fetch_pubmed_counts(session)
     stats.fx_signals += stats_pubmed.fx_signals
@@ -197,4 +256,8 @@ def fetch_signals(session: Session, *, include_trends: bool = True) -> SignalSta
         stats_trends = fetch_trends(session)
         stats.trends_signals += stats_trends.trends_signals
         stats.errors.extend(stats_trends.errors)
+    stats_gdelt = fetch_gdelt_news(session)
+    stats.gdelt_calls += stats_gdelt.gdelt_calls
+    stats.gdelt_signals += stats_gdelt.gdelt_signals
+    stats.errors.extend(stats_gdelt.errors)
     return stats
