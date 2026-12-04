@@ -1,0 +1,21 @@
+# Class template: exhibitor list (M10.9.11.5, the owner's adoption).
+# The common DOM shapes trade-fair exhibitor pages use, as a selector
+# ladder + the field mappings. A hand recipe inherits by reference:
+#   template: exhibitor_list
+# Every template value only FILLS AN EMPTY SLOT - the recipe's own
+# values always win. The BOL portal recipes (M10.9.11b.5) reuse these.
+page_class: exhibitor_list
+selector_ladder:
+  - "table.exhibitor-list tbody tr"     # the classic table layout
+  - "table tbody tr"                    # any table
+  - "ul.exhibitor-list li"              # the list layout
+  - ".exhibitor, .exhibitor-item, .exhibitor-card"   # the card layouts
+  - "main li"                           # the desperate fallback
+fields:
+  name: "td:first-child, .name, h3, strong"
+  url: "a::attr(href)"
+  country: ".country, td:nth-child(2)"
+notes: >
+  Try the ladder top-down at mine time; the first selector returning
+  >= 5 named rows wins (the s7.5 rule). Refine per site with the
+  recipe's own item_selector/fields once the fixture confirms.

@@ -1,0 +1,21 @@
+# Class template: member directory (M10.9.11.5, the owner's adoption).
+# The common DOM shapes association/chamber member pages use. A hand
+# recipe inherits by reference:
+#   template: member_directory
+# Every template value only FILLS AN EMPTY SLOT - the recipe's own
+# values always win.
+page_class: member_directory
+selector_ladder:
+  - "table.members tbody tr"            # the classic table layout
+  - "table tbody tr"                    # any table
+  - "ul.member-list li"                 # the list layout
+  - ".member, .member-item, .member-card"   # the card layouts
+  - "main li"                           # the desperate fallback
+fields:
+  name: "td:first-child, .member-name, .name, h3, strong"
+  url: "a::attr(href)"
+  country: ".country, td:nth-child(2)"
+notes: >
+  Try the ladder top-down at mine time; the first selector returning
+  >= 5 named rows wins (the s7.5 rule). Associations paginate heavily -
+  set the recipe's own pagination once the fixture confirms.

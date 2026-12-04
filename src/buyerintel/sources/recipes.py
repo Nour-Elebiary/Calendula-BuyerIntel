@@ -26,6 +26,7 @@ log = logging.getLogger(__name__)
 
 DEFAULT_SITES_DIR = CONFIG_DIR / "sites"
 LEARNED_DIR_NAME = "_learned"
+DEFAULT_TEMPLATES_DIR = CONFIG_DIR / "templates"
 
 
 class SiteRecipe(BaseModel):
@@ -48,6 +49,7 @@ class SiteRecipe(BaseModel):
     detail: dict | None = None
     notes: str | None = None
     scroll_rounds: int | None = None
+    template: str | None = None        # a class template (M10.9.11.5)
 
 
 def learned_path(host: str, sites_dir: Path | None = None) -> Path:
@@ -68,11 +70,55 @@ def _load_file(path: Path) -> SiteRecipe | None:
         return None
 
 
+def load_template(name: str, *, templates_dir: Path | None = None) -> dict | None:
+    """One class template (M10.9.11.5): config/templates/<name>.yaml -
+    the selector ladder, the field mappings, the pagination shape for a
+    common page class. A missing/malformed template is None, honest."""
+    path = (templates_dir or DEFAULT_TEMPLATES_DIR) / f"{name}.yaml"
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    except FileNotFoundError:
+        return None
+    except (yaml.YAMLError, OSError) as exc:
+        log.warning("template %s ignored: %s", path, exc)
+        return None
+    if not isinstance(data, dict):
+        return None
+    return data
+
+
+_TEMPLATE_KEYS = ("item_selector", "fields", "pagination")
+
+
+def apply_template(recipe: dict, template: dict) -> dict:
+    """Merge a class template into a recipe dict: every template value
+    only FILLS AN EMPTY SLOT - the recipe's own values always win. The
+    input dict is not mutated."""
+    merged = dict(recipe)
+    for key in _TEMPLATE_KEYS:
+        own = merged.get(key)
+        empty = own is None or own == {} or own == ""
+        if not empty:
+            continue
+        tpl_value = template.get(key)
+        if tpl_value is not None:
+            merged[key] = tpl_value
+    if not merged.get("item_selector"):
+        ladder = template.get("selector_ladder") or []
+        if ladder:
+            merged["item_selector"] = ladder[0]
+    return merged
+
+
 def load_recipe(
-    source, sites_dir: Path | None = None
+    source, sites_dir: Path | None = None,
+    templates_dir: Path | None = None,
 ) -> tuple[dict | None, Path | None]:
     """The recipe for one source (s7.5): the explicit `source.recipe` stem
     in config/sites/ first, else the learned file for the source's host.
+    Hand recipes may inherit a class template (`template: <class>`,
+    M10.9.11.5) - every template value fills an empty slot only; learned
+    files are never templated.
 
     Returns (recipe dict, path) or (None, None). Hand recipes must carry
     `verified_on` AND `fixture`; learned files must carry `learned_on`;
@@ -88,7 +134,17 @@ def load_recipe(
                 log.warning("recipe %s ignored: needs verified_on + fixture",
                             path)
             else:
-                return recipe.model_dump(), path
+                merged = recipe.model_dump()
+                tpl_name = merged.pop("template", None)
+                if tpl_name:
+                    template = load_template(
+                        tpl_name, templates_dir=templates_dir)
+                    if template is not None:
+                        merged = apply_template(merged, template)
+                    else:
+                        log.warning("template %s not found - %s runs "
+                                    "untemplated", tpl_name, explicit)
+                return merged, path
     host = urlsplit(source.url or "").hostname or ""
     path = learned_path(host, sites_dir)
     recipe = _load_file(path)

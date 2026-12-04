@@ -13,22 +13,51 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: M10.9.11.4 (the bulk-dataset connector) committed pending the
-  full suite; then: M10.9.11.5 (class templates); then M10.9.11b the
-  BOL build order (the plan committed: 4cb5d54; .1 is the ImportYeti
-  product/HS search flow).
-- Files touched (M10.9.11.4): `src/buyerintel/market/bulk.py` (NEW),
-  `src/buyerintel/cli.py` (market-bulk), `config/market.yaml` (the
-  bulk block), `tests/test_market_bulk.py` (NEW, 5),
+- Task: M10.9.11.5 (the class templates) committed pending the full
+  suite; M10.9.11 COMPLETE (all five kinds). Then M10.9.11b the BOL
+  build order (the plan committed: 4cb5d54): .1 the ImportYeti
+  product/HS search flow (the live capture on the owner's machine is
+  the prerequisite), .2 the country-matrix module, .3 the aggregate
+  connectors, .4 the SHIPMENTS_SCAN job, .5 the portal recipes.
+- Files touched (M10.9.11.5): `config/templates/exhibitor_list.yaml`
+  + `config/templates/member_directory.yaml` (NEW),
+  `src/buyerintel/sources/recipes.py` (the template key + the loader +
+  the merge), `tests/test_recipe_templates.py` (NEW, 6),
   `docs/M10_CAPTURE_LOG.md` (+1 row), this file.
 - Next exact step: read the counts from
-  `$env:TEMP\opencode\bulk_full.xml`, substitute, commit
-  `M10.9.11.4: ...`, verify a clean tree; then M10.9.11.5 (class
-  templates).
+  `$env:TEMP\opencode\tpl_full.xml`, substitute, commit
+  `M10.9.11.5: ...`, verify a clean tree; then M10.9.11b.1
+  (ImportYeti - the live capture first).
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.9.11.5** (2026-12-04) the class templates (the owner's
+  adoption; the last source-side kind): `config/templates/` NEW
+  (exhibitor_list + member_directory SHIPPED as data - the selector
+  ladders: classic table -> any table -> list -> cards -> fallback;
+  the field mappings name/url/country) + recipes.py `SiteRecipe.template`
+  + `load_template` + `apply_template` - a hand recipe inherits by
+  reference (`template: exhibitor_list`) and every template value only
+  FILLS AN EMPTY SLOT (the recipe's own values always win, the input
+  never mutated); learned files never templated; an unknown template =
+  honest warning, the recipe runs untemplated. The BOL portal recipes
+  (M10.9.11b.5) reuse these ladders. No new capture needed - templates
+  are DATA reusing the tested s7.5 loader (the capture-log row).
+  Acceptance:
+
+  ```text
+  $ uv run pytest tests/test_recipe_templates.py tests/test_recipes.py -q
+  14 passed
+
+  $ uv run pytest    # full suite
+  1721 passed / 0 failed / 3 skipped
+  (junitxml: tests=1721 failures=0 errors=0 skipped=3)
+
+  $ uv run --with ruff ruff check src/buyerintel/sources/recipes.py tests/test_recipe_templates.py
+  All checks passed!
+  ```
 
 - [x] **M10.9.11.4** (2026-12-04) the bulk-dataset connector (the
   owner's adoption): `market/bulk.py` NEW (import_bulk_csv - one
