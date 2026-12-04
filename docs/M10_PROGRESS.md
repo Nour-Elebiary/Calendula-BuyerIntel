@@ -13,23 +13,94 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: none in progress (M10.9.3 done and committed; see the
+- Task: none in progress (M10.9.4 done and committed; see the
   Completed list).
-- Files touched in M10.9.3: `src/buyerintel/pipeline/jobs/access.py`
-  (access_selftest_job + access_prune_job), `src/buyerintel/access/sessions.py`
-  (prune_sessions), `src/buyerintel/sched/tasks.py` (access_prune +
-  engine_selftest, enqueue-only), `config/schedules.yaml` (the two
-  jobs), `src/buyerintel/ui/queries.py` (GATES: MAPS_* -> Discover),
-  `tests/test_access_jobs.py` (NEW, 9 tests), `docs/M10_CAPTURE_LOG.md`
-  (+1 row), `docs/DECISIONS.md` (+1 row, 5 choices), this file.
-- Next exact step: start M10.9.4 (the end-to-end test of 04_M9 12.1
-  extended with a fake access layer, M9.7.5); read the exact task
-  wording before starting.
-  starting.
+- Files touched in M10.9.4: `tests/test_e2e_pipeline.py` (NEW,
+  6 tests), `docs/M10_CAPTURE_LOG.md` (+1 row),
+  `docs/DECISIONS.md` (+1 row), this file.
+- Next exact step: M10 is fully done through M10.9.4 - the remaining
+  M10 work is the live-capture tasks (M10.6/M10.7/M10.8) that run on
+  the owner's machine; read `docs/05_M10_FULL_ACCESS.md` section 17
+  (the missions) before starting any of them.
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.9.4** (2026-12-04) (04_M9 12.1 + M9.7.5, task line 702)
+  `tests/test_e2e_pipeline.py` (NEW, 6 tests): the 12.1 sequence as
+  ONE test (the three doors, the gates, the idempotency, the
+  promotion) plus the five fake-access-layer scenarios (M10.9.4's
+  task wording), each its own test:
+  - Door A: a 12-row expo table on a local `http.server` (4 rows
+    name+website+email, 3 name+website only, 4 name+profile-link
+    only, +1 duplicate row of the first in different casing - the
+    composition reading logged in DECISIONS); MINE with the expo
+    payload enqueued BEFORE the probe (the probe's own chained MINE
+    carries no expo_id - DECISIONS); asserts 11 companies (the
+    duplicate merged), the expo + edition + 12 appearances, an ok
+    scrape_run, and the 4 profile-link companies with website AND
+    email through PROFILE_FOLLOW (D2 JSON-LD profile pages served on
+    a SECOND loopback host, 127.0.0.2 - DECISIONS).
+  - Door B: `SEARCH_RUN` with scripted results (one company site,
+    one directory page, one expo page, two junk); asserts the
+    classified counts (1/1/1/2), two new sources with probe jobs,
+    the junk dropped, the one new company.
+  - Door C: the messy CSV + the names-only sheet; asserts domain +
+    country + email + person rows (Anna Mueller on Kraeuter World),
+    the DOMAIN_FIND acceptance (2 accepted through the fake search),
+    and the unverified `needs` for the rest.
+  - Gates: after the queue is empty - every domain company has
+    light=done, score=done, a tier; tier-1/2 have people done or a
+    person; nothing dead/running/queued.
+  - Idempotency: the whole sequence again - company/contact/
+    appearance/source_record/source counts unchanged, nothing queued.
+  - Promotion: the context flips TIER3 -> TIER1 for the re-score; a
+    PEOPLE job appears and runs (the deadlock regression).
+  - The access scenarios: (1) the REAL SearchRouter with fake module
+    adapters - duckduckgo raises EngineError -> bing answers,
+    stats.used shows both; (2) every route blocked ->
+    FetchLadder.fetch raises Deferred -> the job re-queues with
+    run_after + deferrals=1 -> resumes and completes; (3) a Maps plan
+    producing rows through intake - fake MAPS_PLAN/MAPS_SEARCH
+    handlers registered and REMOVED (the real ones are M10.8.5), the
+    SourceRecord under source 'maps:google' proves the door-B
+    intake; (4) a challenge solved by a fake solver - the cookies
+    stored (8.4) and carried in the NEXT request's RungContext; (5)
+    the breaker: three unsolved challenges -> Deferred, the open
+    state PERSISTED to a tmp breaker file (M10.9.2's breaker_path) -
+    a NEW client on the same file defers WITHOUT running a rung.
+  The access layer's fake is a class-wide FetchLadder.fetch
+  dispatcher: the two local servers' URLs go through the real rung-1
+  HTTP, the company pages are scripted, everything else a 404; the
+  search is a scripted fake router; the LLM a fake; learned recipes
+  are pointed OUT of the repo (tmp_path). A7 holds: no test touches
+  the network beyond 127.0.0.1/127.0.0.2. The file finishes in ~37 s
+  (limit 90 s, offline).
+  Acceptance:
+
+  ```text
+  $ uv run pytest tests/test_e2e_pipeline.py -q
+  6 passed   (junitxml: tests=6 failures=0 errors=0 skipped=0; 36.8 s)
+
+  $ uv run pytest    # full suite after the last ruff pass
+  1640 passed / 0 failed / 3 skipped
+  (junitxml: tests=1640 failures=0 errors=0 skipped=3)
+  # the 3 skips are tests/test_coverage_gate.py without a .coverage
+
+  $ uv run ruff check tests/test_e2e_pipeline.py
+  All checks passed!
+  ```
+
+  Rule A4: no new external format - the mine/expo payload semantics,
+  the intake merge, the liveness checkpoint reading, the breaker
+  persistence and the RungContext fields verified by INSPECTING the
+  installed code (the capture-log row). Deviations (one DECISIONS
+  row, 7 choices): the 12-row composition reading; MINE before the
+  probe; the second loopback host for the profiles; the door C
+  domains served by the fake; the liveness/checkpoint gap OBSERVED
+  not fixed; the fake MAPS handlers registered+removed; the breaker
+  file in tmp_path.
 
 - [x] **M10.9.3** (2026-12-03) (section 13.2 + 04_M9 6.2/6.4, task
   line 702) the scheduler tasks and job types. PROXY_HEALTH /
