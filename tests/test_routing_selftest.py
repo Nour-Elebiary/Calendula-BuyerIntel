@@ -298,20 +298,22 @@ def test_selftest_skips_disabled_engines_without_network(selftest_db, monkeypatc
     from buyerintel.cli import app
 
     class Disabled:
-        name = "searxng"
+        name = "google_maps"
 
         def selftest(self):  # pragma: no cover - must NOT be called
             raise AssertionError("a disabled engine must not be probed")
 
-    fake = {"searxng": Disabled(), "bing": _fake_adapters()["bing"]}
+    fake = {"google_maps": Disabled(), "bing": _fake_adapters()["bing"]}
     monkeypatch.setattr(adapters_pkg, "get_adapter", lambda name: fake.get(name))
     monkeypatch.setattr(
         adapters_pkg, "ADAPTER_CLASSES", {name: type(a) for name, a in fake.items()}
     )
-    # the yaml has searxng disabled -> 'disabled', no probe, no run row
+    # the yaml has google_maps disabled -> 'disabled', no probe, no run
+    # row (searxng was the old stand-in - the owner's 2026-12-04
+    # adoption ENABLED it, so the disabled rung is google_maps now)
     result = RUNNER.invoke(app, ["search-selftest"])
     assert result.exit_code == 0, result.output
-    assert "searxng: disabled" in result.output
+    assert "google_maps: disabled" in result.output
     s = db_engine.get_session()
     engines = {r.engine for r in s.scalars(select(SearchRun)).all()}
     s.close()

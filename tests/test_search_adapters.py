@@ -195,7 +195,19 @@ def test_google_adapter_without_keys_raises_engine_error():
     assert "key" in result.detail.lower()
 
 
-def test_searxng_adapter_without_url_raises_engine_error():
+def test_searxng_adapter_without_url_raises_engine_error(monkeypatch):
+    """No configured url = an honest error (search raises, selftest
+    reports ok=False). The url is faked empty - the real yaml now
+    carries the owner's local instance (the 2026-12-04 adoption)."""
+    from buyerintel.config import load_yaml as real_load
+
+    def fake_load(name):
+        base = real_load(name)
+        if name == "engines.yaml":
+            base["engines"]["searxng"] = {"enabled": True, "url": ""}
+        return base
+
+    monkeypatch.setattr("buyerintel.config.load_yaml", fake_load)
     with pytest.raises(EngineError):
         SearxngAdapter().search(EngineQuery(text="q"))
     assert SearxngAdapter().selftest().ok is False

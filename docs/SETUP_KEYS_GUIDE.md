@@ -121,3 +121,28 @@ rules/parsers without any of the four.
 
 Everything else in the system (DuckDuckGo, OSM/Nominatim maps, the LLM providers with
 existing keys, rules/parsers) needs no new account.
+
+## SearXNG (the owner's adoption, 2026-12-04 - the search rung)
+
+One self-hosted instance aggregates ~261 search engines behind one JSON API. Free, no key; the rung is
+enabled in engines.yaml (`http://127.0.0.1:8888`). Setup (Docker Desktop):
+
+1. `settings.yml` next to where you run the container:
+
+```yaml
+use_default_settings: true
+server:
+  secret_key: "<paste the output of: openssl rand -hex 32>"
+  limiter: false          # private instance; nothing external talks to it
+  image_proxy: false
+search:
+  formats: [html, json]   # json is what turns the API on (default html only -> 403)
+```
+
+2. `docker run --name searxng -d -p 127.0.0.1:8888:8080 -v "${PWD}\settings.yml:/etc/searxng/settings.yml:ro" searxng/searxng`
+   (the `-p 127.0.0.1:...` bind matters: an open instance is an open proxy to search engines).
+3. Verify: `curl "http://127.0.0.1:8888/search?q=test&format=json"` -> a JSON body with `results`.
+
+Caveats (recorded): upstream engines can CAPTCHA the instance's IP - the instance's own suspension
+management handles it (`unresponsive_engines` in the response tells which engine failed and why);
+never run it as a public instance; never enable the limiter without a Valkey DB + reverse proxy.

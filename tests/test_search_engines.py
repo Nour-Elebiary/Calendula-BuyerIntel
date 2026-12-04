@@ -207,8 +207,14 @@ def test_enabled_flags_match_fixture_state():
     assert engines["naver"]["enabled"] is True
     assert engines["yahoo_japan"]["enabled"] is True
     assert engines["osm"]["enabled"] is True  # verified (M9.5.5)
-    for unverified in ("google", "brave", "yandex", "baidu", "sogou", "searxng", "google_maps"):
+    for unverified in ("google", "brave", "yandex", "baidu", "sogou",
+                       "google_maps"):
         assert engines[unverified]["enabled"] is False, unverified
+    # searxng: the owner's adoption (2026-12-04) - enabled against the
+    # owner's LOCAL instance (the documented JSON schema; the first live
+    # run of `search-selftest` is the fixture verification)
+    assert engines["searxng"]["enabled"] is True
+    assert (engines["searxng"]["url"] or "").startswith("http://127.0.0.1")
 
 
 # ------------------------------------------------------------ the CLI

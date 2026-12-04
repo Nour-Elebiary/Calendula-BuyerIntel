@@ -37,8 +37,12 @@ engines:
     best_for: [maps, local]   # s8.6: browser rung + scroll feed
     enabled: false        # unverified (M9.5.5): no response fixture (R3)
   searxng:
-    enabled: false        # open slot; enable when installed
-    url: ""
+    enabled: true         # OWNER ADOPTION 2026-12-04: the rung is ON - the
+                          # owner's local instance (docker run searxng/searxng,
+                          # json format enabled in settings.yml, bound to
+                          # 127.0.0.1). Down instance = an honest EngineError
+                          # the router records and moves past.
+    url: "http://127.0.0.1:8888"
 
 escalation:
   # 05_M10 section 1 (the owner's decision): both services are ON (task M10.0.3).

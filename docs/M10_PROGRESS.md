@@ -13,31 +13,53 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: M10.9.5 (ddddocr local solver rung) committed pending the full
-  suite; then the adoption queue: M10.9.6 SearXNG rung, M10.9.7
-  camoufox + patchright, M10.9.8 hcaptcha-challenger, M10.9.9
-  LibreTranslate, M10.9.10 the data connectors (GDELT fixture
-  captured).
-- Files touched (M10.9.5): `src/buyerintel/access/solvers/local_ocr.py`
-  (NEW), `src/buyerintel/access/solvers/chain.py` (the registry + the
-  build guard), `src/buyerintel/access/config.py` (the local_ocr kind),
-  `config/access.yaml` (order + provider + bounds),
-  `src/buyerintel/search/router.py` (the _escalate guard),
-  `src/buyerintel/enrich/challenges.py` (the 0=unlimited cap
-  semantics), `config/engines.yaml` (daily_cap -> 0),
-  `pyproject.toml` (+the captcha-local extra), uv.lock,
-  `tests/test_local_ocr_solver.py` (NEW, 8),
-  `tests/test_escalation_hardening.py` (NEW, 4),
-  `tests/test_access_config.py`
-  (the order pin), `docs/M10_CAPTURE_LOG.md` (+1 ddddocr row), this file.
+- Task: M10.9.6 (SearXNG engine rung) committed pending the full
+  suite; then the adoption queue: M10.9.7 camoufox + patchright,
+  M10.9.8 hcaptcha-challenger, M10.9.9 LibreTranslate, M10.9.10 the
+  data connectors (GDELT fixture captured).
+- Files touched (M10.9.6): `src/buyerintel/search/adapters/searxng.py`
+  (the upgrade), `config/engines.yaml` (searxng enabled),
+  `tests/test_searxng_adapter.py` (NEW, 9),
+  `tests/test_routing_selftest.py` (the stand-in),
+  `docs/M10_CAPTURE_LOG.md` (+1 searxng row),
+  `docs/SETUP_KEYS_GUIDE.md` (the SearXNG setup section), this file.
 - Next exact step: read the counts from
-  `$env:TEMP\opencode\localocr_full2.xml`, substitute, commit
-  `M10.9.5: ...` (solver + escalation hardening in one batch),
-  verify a clean tree; then M10.9.6 (SearXNG).
+  `$env:TEMP\opencode\searxng_full.xml`, substitute, commit
+  `M10.9.6: ...`, verify a clean tree; then M10.9.7.
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.9.6** (2026-12-04) the SearXNG engine rung (the owner's
+  adoption): the M9 open slot (`enabled: false`, url "") is OPEN -
+  `search/adapters/searxng.py` upgraded (the `language` param flows
+  from the regional queries; the documented response fields are parsed
+  with the provenance engines in the SearchResult's extra; the
+  instance's refusals are honest EngineErrors - 403 = json format
+  disabled, 429 = the limiter, unreachable - which the router records
+  and moves past); engines.yaml `searxng.enabled: true` +
+  `url: http://127.0.0.1:8888` (the owner's local instance - the
+  settings.yml + docker run are in SETUP_KEYS_GUIDE.md's SearXNG
+  section); the routing-selftest test's disabled stand-in moved from
+  searxng to google_maps (the adoption enabled searxng). A7: the JSON
+  is faked from the documented shape (the capture-log row cites the
+  docs fetch). Acceptance:
+
+  ```text
+  $ uv run pytest tests/test_searxng_adapter.py tests/test_routing_selftest.py -q
+  21 passed
+
+  $ uv run pytest    # full suite
+  1674 passed / 0 failed / 3 skipped
+  (junitxml: tests=1674 failures=0 errors=0 skipped=3)
+
+  $ uv run --with ruff ruff check src/buyerintel/search/adapters/searxng.py tests/test_searxng_adapter.py tests/test_routing_selftest.py
+  All checks passed!
+  ```
+
+  LIVE step (the owner): start the instance per the guide, then
+  `uv run buyerintel search-selftest` shows `searxng: ok`.
 
 - [x] **M10.9.5** (2026-12-04) ddddocr as the FIRST solver rung (the
   owner's adoption, 2026-12-04): `access/solvers/local_ocr.py` NEW
