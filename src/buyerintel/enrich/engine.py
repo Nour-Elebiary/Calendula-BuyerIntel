@@ -212,14 +212,29 @@ def sync_checkpoint(session: Session, company_id: int) -> EnrichCheckpoint | Non
     elif STAGES.index(checkpoint.stage or "s0") > STAGES.index(deepest):
         # never move backward - annotate only
         checkpoint.detail = {**(checkpoint.detail or {}), "company_stage": detail_map}
+        _promote_crawl_pages(checkpoint, rows)
         session.flush()
         return checkpoint
     else:
         checkpoint.stage = deepest
         checkpoint.status = "done"
     checkpoint.detail = {**(checkpoint.detail or {}), "company_stage": detail_map}
+    _promote_crawl_pages(checkpoint, rows)
     session.flush()
     return checkpoint
+
+
+def _promote_crawl_pages(checkpoint: EnrichCheckpoint, stage_rows) -> None:
+    """The liveness rule (04_M9 14, rule 2) reads the crawl's page count
+    from this detail's `pages` key - a CLI-era key (`run_company` wrote
+    it directly). The pipeline path's crawl detail lives in the light
+    stage's s2 detail; promote it so a reachable, social-less site is
+    never `defunct`-excluded (the gap flagged in M10.9.4). The latest
+    crawl wins - the count is the crawl's size, not a depth."""
+    light = next((r for r in stage_rows if r.stage == "light" and r.status == "done"), None)
+    pages = ((light.detail or {}).get("s2") or {}).get("pages") if light else None
+    if pages is not None:
+        checkpoint.detail = {**(checkpoint.detail or {}), "pages": pages}
 
 
 def mark_stage(

@@ -75,6 +75,27 @@ def test_shim_never_moves_the_stage_backward(session):
     assert cp.detail["company_stage"]["light"] == "done"  # annotated
 
 
+def test_shim_promotes_the_crawl_pages_for_liveness(session):
+    """The pipeline path's crawl detail lives in the light stage's s2
+    detail; the shim promotes the pages count to the checkpoint's
+    top-level 'pages' key - the one rules.liveness reads. Without it a
+    reachable, social-less company site was 'defunct'-excluded (the
+    gap flagged in M10.9.4's DECISIONS row)."""
+    from buyerintel.score import rules as score_rules
+
+    company = Company(canonical_name="Bare Site Co", domain="bare.example")
+    session.add(company)
+    session.commit()
+    mark_stage(session, company.id, "light", "done",
+               detail={"s2": {"tags": [], "pages": 2}})
+    cp = _checkpoint(session, company.id)
+    assert cp.detail["pages"] == 2
+
+    ctx = score_rules.load_context()
+    result = score_rules.liveness(session, company, ctx)
+    assert result.verdict == "pass"     # crawled - no socials needed
+
+
 def test_shim_does_not_create_a_checkpoint_without_done_stages(session):
     company = Company(canonical_name="Pending Co")
     session.add(company)
@@ -140,3 +161,6 @@ def test_jobs_keep_the_checkpoint_updated(session, monkeypatch):
 
     cp = _checkpoint(session, company.id)
     assert cp is not None and cp.stage == "s2" and cp.status == "done"
+    # the crawl's page count reached the checkpoint detail (the
+    # liveness rule's key) - M10.9.4's flagged gap, fixed
+    assert cp.detail["pages"] >= 1

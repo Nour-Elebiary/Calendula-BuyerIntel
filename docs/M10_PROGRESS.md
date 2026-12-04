@@ -13,19 +13,77 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: none in progress (M10.9.4 done and committed; see the
-  Completed list).
-- Files touched in M10.9.4: `tests/test_e2e_pipeline.py` (NEW,
-  6 tests), `docs/M10_CAPTURE_LOG.md` (+1 row),
-  `docs/DECISIONS.md` (+1 row), this file.
-- Next exact step: M10 is fully done through M10.9.4 - the remaining
-  M10 work is the live-capture tasks (M10.6/M10.7/M10.8) that run on
-  the owner's machine; read `docs/05_M10_FULL_ACCESS.md` section 17
-  (the missions) before starting any of them.
+- Task: the M10.9.4 follow-ups in progress (the liveness fix + the
+  decisions summary + the setup-keys guide); the full suite running
+  before the commits.
+- Files touched: `src/buyerintel/enrich/engine.py`
+  (sync_checkpoint promotes the crawl pages), `tests/test_checkpoint_shim.py`
+  (+2 tests), `docs/DECISIONS_SUMMARY.md` (NEW),
+  `docs/SETUP_KEYS_GUIDE.md` (NEW), `docs/M10_CAPTURE_LOG.md` (+2
+  rows), `docs/DECISIONS.md` (+1 row), this file.
+- Next exact step: read the counts from
+  `$env:TEMP\opencode\livefix_full.xml`, substitute, commit in three
+  parts (the fix; the summary; the guide), verify a clean tree, stop.
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.9.4a** (2026-12-04) the liveness/checkpoint gap FIXED
+  (flagged in the M10.9.4 DECISIONS row): the pipeline's
+  `ENRICH_LIGHT` carried the crawl detail only in the company_stage
+  row - `sync_checkpoint` copied just the STATUS map into
+  `enrich_checkpoint.detail`, and `rules.liveness` (which reads
+  `detail["pages"]`, a CLI-era key) passed on the pipeline path only
+  via socials/registry - a reachable, social-less company site was
+  `defunct`-excluded. FIX: `sync_checkpoint` now promotes the light
+  stage's s2 `pages` count to the checkpoint detail's top level (both
+  the advance and the never-move-backward branches; the latest crawl
+  wins - the count is the crawl's size, not a depth; the rule and the
+  job shapes unchanged). Tests first (+2 in `test_checkpoint_shim.py`:
+  the promotion + the `liveness` pass on a bare social-less site; the
+  jobs-level test extended).
+  Acceptance:
+
+  ```text
+  $ uv run pytest tests/test_checkpoint_shim.py tests/test_enrich_jobs.py tests/test_pipeline_tier_flow.py -q
+  20 passed   (was 18; the 2 new tests failed BEFORE the fix)
+
+  $ uv run pytest    # full suite after the fix
+  1641 passed / 0 failed / 3 skipped
+  (junitxml: tests=1641 failures=0 errors=0 skipped=3)
+  # the 3 skips are tests/test_coverage_gate.py without a .coverage
+
+  $ uv run ruff check src/buyerintel/enrich/engine.py tests/test_checkpoint_shim.py
+  All checks passed!
+  ```
+
+- [x] **M10.9.4b** (2026-12-04) `docs/DECISIONS_SUMMARY.md` (NEW):
+  the readable synthesis of the ~150 DECISIONS rows - the adopted
+  stack (every technology/library/service with the why and the
+  rejected alternative), the conservative overrules (spec said ->
+  implemented -> the risk refused), and THE OWNER'S TABLE: every
+  exclusion for moral/ethical/legal/conservative reasons WITH its
+  performance impact. The honest answer recorded there: the
+  exclusions that genuinely cost performance are (a) the LinkedIn
+  login ban (people yield), (b) the CAPTCHA caps (hard sites), (c)
+  the free-tier ceilings (global throughput), and (d) Tor
+  client-only (geo-blocked targets fail rather than route); holehe,
+  twint, cold-email-off, no-Make/Zapier, Trade-Map-never-scraped and
+  the LLM-provider exclusions cost little or nothing day to day.
+
+- [x] **M10.9.4c** (2026-12-04) `docs/SETUP_KEYS_GUIDE.md` (NEW): the
+  four dashboards (Webshare, Brave API, Programmable Search, NopeCHA)
+  - what each fuels, the exact click path (incl. the 'signed in but a
+  blank home page' cases), the free tier, the skip consequence. The
+  two vendor facts verified live today (capture log): BRAVE dropped
+  its free plan (Feb 2026: $5/month credit on a PREPAID plan, CARD
+  REQUIRED, ~1,000 queries/mo - the 2,000/mo seed number is legacy;
+  action for M10.7.2); NOPECHA is alive but degraded (the dashboard
+  is dash.nopecha.com, the key at nopecha.com/manage, free 100/24h)
+  and DISCONTINUED ITS hCaptcha endpoint Oct 2, 2026 (HTTP 410) - the
+  M10.6 captures and captcha-test must use reCAPTCHA/Turnstile for
+  NopeCHA; captured hCaptcha routes to the other solvers/llm_vision.
 
 - [x] **M10.9.4** (2026-12-04) (04_M9 12.1 + M9.7.5, task line 702)
   `tests/test_e2e_pipeline.py` (NEW, 6 tests): the 12.1 sequence as
