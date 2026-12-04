@@ -26,10 +26,10 @@ sources:
 disclosure_countries:
   - country: PE
     portal: SUNAT
-    base_url: https://www.aduanet.gob.pe
+    base_url: http://www.aduanet.gob.pe
     state: verify_live
     recipe: pe_sunat
-    notes: "The first build target - the dashboards publish importers + FOB values per BOL."
+    notes: "VERIFIED LIVE 2026-12-04: reachable over plain http ONLY (https fails at TCP); the consulta form's contract captured (shipments/sunat.py + 3 fixtures) - the results leg needs the browser capture, then the row parser is written from THAT fixture."
   - country: MX
     portal: "Servicio de Administración Tributaria"
     base_url: https://www.sat.gob.mx

@@ -170,6 +170,31 @@ def _open_market_session():
     return session
 
 
+@app.command("shipments-sunat")
+def shipments_sunat(
+    partida: str = typer.Argument(
+        ..., help="The partida arancelaria (6-10 digits, e.g. 0909210000)."),
+    fec_inicio: str = typer.Option(..., "--from",
+                                   help="The numbering start (dd/mm/yyyy)."),
+    fec_fin: str = typer.Option(..., "--to",
+                                help="The numbering end (dd/mm/yyyy; ONE year)."),
+) -> None:
+    """The SUNAT detailed-import consulta (M10.9.11b.5, the BOL build
+    order): the captured two-leg session flow. The states are honest:
+    form_shell = the results leg needs the browser capture (the next
+    step); error_page = the portal's own error. Never invented rows."""
+    from buyerintel.shipments.sunat import sunat_import_query
+
+    out = sunat_import_query(tipo="5", documento=partida,
+                             fec_inicio=fec_inicio, fec_fin=fec_fin)
+    typer.echo(f"state: {out['state']}")
+    if out.get("note"):
+        typer.echo(f"  note: {out['note']}")
+    if out["state"] == "form_shell":
+        typer.echo("  the rendered results capture (the browser leg) "
+                   "is the next step - see the capture log")
+
+
 @app.command("shipments-scan")
 def shipments_scan(
     hs: str = typer.Argument("all", help="An HS code or 'all' (every code with shipment history)."),

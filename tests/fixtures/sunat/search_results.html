@@ -1,0 +1,301 @@
+
+
+
+ 
+<html>
+
+
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=windows-1252"/>
+    <title>.:: SUNAT - Consulta de Informaci&oacute;n Detallada ::.</title>
+  
+  <style type="text/css">
+	#contenedor {
+	    width: 100%;
+	    height:120%;
+	    border: 1;
+	    overflow-x: auto;
+	 }
+	
+  </style>
+</head>
+<link rel="stylesheet" type="text/css" href="/a/css/estilos2_0.css"></link>
+<script language="JavaScript" src="/a/js/js.js"></script>
+<script language="JavaScript1.2" src="/a/js/operadorUtil.js"></script>
+<script language="JavaScript1.2" src="/a/js/paginacion.js"></script>
+<script language="JavaScript1.2" src="/a/js/ts_picker.js" type="text/javascript"></script>
+
+
+<script language='JavaScript1.2'>  
+
+	function jsEnviar() { 
+		var formx = document.FrmListDUAdeImpDef;
+
+		if(formx.fec_inicio.value == ''){
+			alert('Ingrese la fecha de inicio de numeración');
+			formx.fec_inicio.focus();
+			return;
+		}else if(!checkdateOperador(formx.fec_inicio.value)){
+			alert('Formato de fecha incorrecto');
+			formx.fec_inicio.focus();
+			return false;			
+		}
+		
+		if(formx.fec_fin.value == ''){
+			alert('Ingrese la fecha de fin de numeración');
+			formx.fec_fin.focus();
+			return;
+		}else if(!checkdateOperador(formx.fec_fin.value)){
+			alert('Formato de fecha incorrecto');
+			formx.fec_fin.focus();
+			return false;			
+		}
+		
+		if(comparafecha(formx.fec_inicio.value, formx.fec_fin.value) == 1){
+			formx.fec_inicio.focus();
+			alert('La fecha de inicio de numeración no puede ser mayor a la de fecha fin de numeración');
+			return;
+		}		
+		if(formx.fec_inicio.value.substring(6,10) != formx.fec_fin.value.substring(6,10) ){
+			formx.fec_fin.focus();
+			alert('Solo se puede consultar para un mismo año');
+			return;
+		}
+		if(formx.tipo.value == ''){
+			alert('Seleccione la clasificación');
+			formx.tipo.focus();
+			return;
+		}
+		
+		if(formx.documento.value == ''){
+			alert('Ingrese el Codigo');
+			formx.documento.focus();
+			return;
+		}
+		formx.accion.value = 'consultaporInformacionDetallada'; 				
+		formx.submit();
+	}
+	
+	function inicio(){
+	var formx = document.FrmListDUAdeImpDef;
+		
+	formx.documento.value = '09092100';
+	formx.tipo.value = '5';
+	
+	  
+	}	
+	
+	function limpiar() { 
+		var l = document.FrmListDUAdeImpDef;
+			l.accion.value = 'cargarConsulta'; 
+			l.submit(); 
+	}
+	
+	function jsExport(){
+		var formx = document.FrmListDUAdeImpDef;
+		formx.target = '_parent';
+		formx.accion.value = 'exportarInformacionDetallada';
+		formx.submit();
+		formx.target = 'det';
+	}
+</script>
+
+<body onload="javascript:inicio();">
+<form action="/cl-ad-consdepa/ConsImpoIAServlet" method="post" name="FrmListDUAdeImpDef">
+<input type="hidden" name="accion" value="">
+<input type="hidden" name="tipoConsulta" value="14">
+<table cellpadding="3" cellspacing="2" border="0" width="100%" class="form-table">
+ 	<tr>
+  		<td>
+            <table cellpadding="3" cellspacing="3" width="100%" class="form-table">
+                <tr>
+                    <td>
+                        <table cellpadding="2" cellspacing="2" width="100%">
+                        	<tr>
+		     					<td class="beta" colspan="4"><b>IMPORTACI&Oacute;N DEFINITIVA POR: INFORMACION DETALLADA</b></td>
+		    				</tr>
+                             <tr>
+                                <td width="20%"><b>Fecha Numeraci&oacute;n :</b></td>
+						     	<td colspan="3">
+									<input name="fec_inicio" type="text" class="form-text" value="01/06/2025" size="10" maxlength="10" onkeypress="return jsSoloFechas();">&nbsp;
+									<a id="linkFormFecha" href="javascript:if(!document.FrmListDUAdeImpDef.fec_inicio.disabled)show_calendar('document.FrmListDUAdeImpDef.fec_inicio', document.FrmListDUAdeImpDef.fec_inicio.value);" /> 
+										<img src="/a/imagenes/cal.gif" width="16" height="16" border="0" alt="Fecha (dd/mm/aaaa)">
+									</a>(dd/mm/yyyy)
+								 	&nbsp;
+						        	<input name="fec_fin" type="text" class="form-text" value="30/06/2025" size="10" maxlength="10" onkeypress="return jsSoloFechas();">&nbsp;
+									<a id="linkFormFecha1" href="javascript:if(!document.FrmListDUAdeImpDef.fec_fin.disabled)show_calendar('document.FrmListDUAdeImpDef.fec_fin', document.FrmListDUAdeImpDef.fec_fin.value);" /> 
+										<img src="/a/imagenes/cal.gif" width="16" height="16" border="0" alt="Fecha (dd/mm/aaaa)">
+									</a>(dd/mm/yyyy)
+		     					</td>
+                            </tr>
+                            <tr>
+		     					<td>
+		     						<b>C&oacute;digo:</b>
+		     					</td>
+		     					<td width="10%">
+		     						<select name="tipo" size="1" class="bg">
+			     						<option value="">-- Seleccionar --</option>
+		     							
+				     						
+					     						<option value="1">IMPORTADOR</option>	
+				     						
+					     						<option value="5">PARTIDA ARANCELARIA</option>	
+				     						
+				     					
+						     		</select>
+						     	</td>
+						     <td colspan="2">
+						     		<input type="text" name="documento" class="form-text" value="09092100" size="12" maxlength="11" onkeypress="return esTeclaNumero();"/>
+						     	</td>
+		    				</tr>
+
+					
+		    				<tr>
+							    <td colspan="4">
+							    	<div class="buttonbar">
+							     		<input type="button" name="btnConsultar" value="Consultar" class="form-button" onclick="JavaScript:jsEnviar();" >
+							     	 	<input type="button" name="btnLimpiar" value="Limpiar" class="form-button" onclick="limpiar();" >
+							     	</div>
+								</td>
+							</tr>
+							
+                        </table>
+                    </td>
+                </tr>
+            </table>
+            </td>
+       </tr>
+</table>
+
+</form>
+
+<!-- Formulario para Mostrar la Consulta -->
+  <form name="frmLista" method="post" action="">
+   
+   <table cellpadding="3" cellspacing="2" width="100%" class="form-table">
+		 <tr> 
+		  <td class="beta"> <center><b>Resultados de Consulta</b></center></td>
+		 </tr>
+		</table>
+		 <!-- Falta Agregar Paginación  -->
+				    			
+					
+
+
+
+
+
+
+				    <table border="0" cellspacing="0" width="100%">
+	<tr><td class="lnk7" align="right"  width="50%">1 a 0 de 0</td></tr>
+</table>
+<table width="100%" cellspacing="0">
+<tr>
+	<td align="left" width="10%" class="lnk7">
+		
+	</td>
+	<td align="center" class="lnk7">
+		
+	</td>
+	<td align="right" width="10%" class="lnk7">
+		
+	</td>
+</tr>
+</table> 
+		<div id="contenedor">		    
+        <table cellspacing="2" cellpadding="3" border="0" width="240%" class="form-table">
+            <tr>
+                <td>
+                   <table cellpadding="0" cellspacing="0" width="100%">
+                        <tr>
+                            <td class="beta">
+                                    <table cellspacing="1" cellpadding="1" width="100%" align="center">		
+										<tr align="center" class="bg">                                        
+                                            <th class="beta">Declaraci&oacute;n</th>
+						  	   	 		    <th class="beta">Importador</th>
+						  	   	 		    <th class="beta">Fec. Numeraci&oacute;n</th>
+						  	   	 		    <th class="beta">Agencia</th>
+						  	   	 		    <th class="beta">Series</th>
+						  	   	 		    <th class="beta">FOB US$</th>
+								   	 		<th class="beta">Flete US$</th>
+								   	 		<th class="beta">Seguro</th>
+								   	 		<th class="beta">Almac&eacute;n</th>
+								   	 		<th class="beta">Canal</th>
+								   	 		<th class="beta">Peso Neto</th>
+								   	 		<th class="beta">Nro. Bultos</th>
+								   	 		<th class="beta">Serie</th>
+								   	 		<th class="beta">Partida</th>								   	 		
+								   	 		<th class="beta">Desc. Comer</th>								   	 		
+								   	 		<th class="beta">Desc. Present</th>								   	 		
+								   	 		<th class="beta">Desc. Mat. Const</th>								   	 		
+								   	 		<th class="beta">Desc. Uso</th>								   	 		
+								   	 		<th class="beta">Desc. Otros</th>								   	 		
+								   	 		<th class="beta">cantidad</th>								   	 		
+								   	 		<th class="beta">Unid</th>								   	 		
+								   	 		<th class="beta">Pais Adq.</th>								   	 		
+								   	 		<th class="beta">Pais Orig.</th>								   	 		
+								   	 		<th class="beta">Peso Neto</th>								   	 		
+								   	 		<th class="beta">FOB</th>								   	 		
+								   	 		<th class="beta">Flete</th>								   	 		
+								   	 		<th class="beta">Seguro</th>								   	 		
+								   	 		<th class="beta">ADV</th>								   	 		
+								   	 		<th class="beta">IGV</th>								   	 		
+								   	 		<th class="beta">ISC</th>								   	 		
+								   	 		<th class="beta">IPM</th>								   	 		
+								   	 		<th class="beta">DER. ESP</th>								   	 		
+								   	 		<th class="beta">DER. ANT</th>	
+								   	 		<th class="beta">IPM. ADIC</th>
+								   	 		<th class="beta">COMMOD</th>
+	   	 		
+                                        </tr>
+                                         
+                                        
+									<tr align="left" class="bg">
+											<td colspan="35" class="alpha-neg-alert"><b>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; No hay informaci&oacute;n para mostrar</b></td>
+									</tr>
+									
+                                    </table>
+                            </td>
+                        </tr>
+                    </table>
+                   
+                </td>
+            </tr>
+           	<tr>
+				<td>
+				
+		        </td>
+			</tr>
+			<tr>
+			<td>
+			&nbsp;&nbsp;&nbsp;
+			</td>
+			</tr>
+        </table>
+    </div>
+  
+  </form>
+  <FORM method="POST" name="formPaginacion" action="/cl-ad-consdepa/FrmListDUAdeImpDef.jsp">
+	<INPUT type="hidden" name="tamanioPagina"><INPUT type="hidden" name="pagina">
+</FORM>
+<FORM action="/cl-ad-consdepa/FrmListDUAdeImpDef.jsp" method="POST" id="NavigFormNext" name="NavigFormNext">
+	<INPUT type="hidden" name="currPage" Value = "1"><INPUT type="hidden" name="Action" Value = "next">
+</FORM>
+<FORM action="/cl-ad-consdepa/FrmListDUAdeImpDef.jsp" method="POST" id="NavigFormBack" name="NavigFormBack">
+<INPUT type="hidden" name="currPage" Value = "0"><INPUT type="hidden" name="Action" Value = "back" >
+</FORM>
+
+<hr style="color:black;" noshade="noshade" size="1">
+<br>
+<table width="100%" cellspacing="0" cellpadding="0">				
+	<tr>
+		<td class="bgn" align="center"></td>
+	</tr>
+	<tr>
+		<td align="right">
+			<img alt="Inicio" src="/a/imagenes/sunatpc.jpg" align="bottom" border="0">
+		</td>
+	</tr>	
+</table>
+</body>
+</html>

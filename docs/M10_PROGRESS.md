@@ -13,22 +13,57 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: M10.9.11b.4 (the SHIPMENTS_SCAN job) committed pending the
-  full suite; then the BOL build order's last task: .5 the portal
-  recipes (SUNAT first - the live verification IS the fixture capture,
-  on the owner's machine; the class-template ladders reused).
-- Files touched (M10.9.11b.4): `src/buyerintel/shipments/scan.py`
-  (NEW), `src/buyerintel/cli.py` (shipments-scan),
-  `tests/test_shipments_scan.py` (NEW, 6),
-  `docs/M10_CAPTURE_LOG.md` (+1 row), this file.
-- Next exact step: read the counts from
-  `$env:TEMP\opencode\scan_full.xml`, substitute, commit
-  `M10.9.11b.4: ...`, verify a clean tree; then M10.9.11b.5 (the
-  SUNAT portal recipe - the live capture first).
+- Task: M10.9.11b.5 (the SUNAT portal verification) committed pending
+  the full suite — the BOL build order (11b.1-.5) is COMPLETE. Then:
+  M9.8 cleanup (tick the finished M9 boxes, mark `buyerintel enrich`
+  as a developer command, the dead-code pass incl. the legacy
+  challenges.solve_captcha) when convenient; the push when the owner
+  wants it.
+- Files touched (M10.9.11b.5): `src/buyerintel/shipments/sunat.py`
+  (NEW), `src/buyerintel/cli.py` (shipments-sunat),
+  `tests/test_sunat.py` (NEW, 7), tests/fixtures/sunat/ (3 captured
+  fixtures), `config/shipments.yaml` (the pe_sunat row's notes + the
+  http base), `docs/M10_CAPTURE_LOG.md` (+1 row), this file.
+- Next exact step: read the counts from the full-suite junit,
+  substitute, commit `M10.9.11b.5: ...`, verify a clean tree.
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.9.11b.5** (2026-12-04) the SUNAT portal verification +
+  connector (the BOL build order's LAST task): verified LIVE — the
+  portal answers over plain http ONLY (https fails at TCP; the
+  captured quirk), the detailed-import consulta form's REAL contract
+  captured (search_form.html: POST /cl-ad-consdepa/
+  ConsImpoIAServlet, accion=consultaporInformacionDetallada |
+  exportarInformacionDetallada, tipoConsulta=14, tipo 1=IMPORTADOR /
+  5=PARTIDA, documento <=11 digits, the dates dd/mm/yyyy ONE year,
+  the pagination JSP) + the portal's own error page + the no-rows
+  response banked as fixtures. `shipments/sunat.py` NEW
+  (parse_sunat_form - the contract parser proven against the live
+  fixture; build_consulta_payload - the field names ARE the form's;
+  classify_sunat_response + sunat_import_query - the honest states:
+  form_shell/error_page/results/empty, never invented rows) + the
+  `shipments-sunat` CLI. THE RESULTS LEG (the rendered rows) needs
+  the browser capture — then the row parser is written from THAT
+  fixture (A4); the recipe FILE waits for it too (the recipes gate
+  demands >=5 named rows per fixture — the form fixture can't; the
+  contract lives in the module + the matrix's pe_sunat stub, its
+  notes updated with the verification verdict). A7: fixtures local,
+  the fetch faked. Acceptance:
+
+  ```text
+  $ uv run pytest tests/test_sunat.py tests/test_recipes.py tests/test_country_matrix.py -q
+  18 passed
+
+  $ uv run pytest    # full suite
+  1752 passed / 0 failed / 3 skipped
+  (junitxml: tests=1752 failures=0 errors=0 skipped=3)
+
+  $ uv run --with ruff ruff check src/buyerintel/shipments/sunat.py src/buyerintel/cli.py tests/test_sunat.py
+  All checks passed!
+  ```
 
 - [x] **M10.9.11b.4** (2026-12-04) the SHIPMENTS_SCAN job (the BOL
   build order's fourth task): `shipments/scan.py` NEW - per HS code,
