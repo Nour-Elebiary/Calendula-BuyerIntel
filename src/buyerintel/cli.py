@@ -769,6 +769,46 @@ def _echo_preview(prep) -> None:
         typer.echo(f"  confidence {proposal.confidence:.2f}")
 
 
+@app.command("sources-discover-cdx")
+def sources_discover_cdx(
+    domain: str = typer.Argument(..., help="A domain, e.g. messe-frankfurt.de"),
+    path_glob: str = typer.Option("*", "--path",
+                                  help="The path glob, e.g. 'exhibitors*'"),
+    include: str = typer.Option("", "--include",
+                                help="Extra fnmatch include patterns."),
+    exclude: str = typer.Option("", "--exclude",
+                                help="fnmatch patterns to drop."),
+    max_urls: int = typer.Option(200, "--max",
+                                 help="The CDX row limit."),
+) -> None:
+    """Wayback CDX discovery (M10.9.11.2, the owner's adoption): EVERY
+    URL ever captured for the domain - dead sites included. Only the
+    200 text/html captures become Source rows (discovered_via='cdx')."""
+    from buyerintel.config import load_settings
+    from buyerintel.db.audit import install_audit
+    from buyerintel.db.engine import get_engine, get_session, init_db
+    from buyerintel.sources.discover import discover_cdx
+
+    settings = load_settings()
+    get_engine(settings.db_url)
+    init_db(settings.db_url)
+    install_audit(settings.db_url)
+    session = get_session(settings.db_url)
+    try:
+        out = discover_cdx(
+            session, domain, path_glob=path_glob,
+            include=tuple(p for p in include.split(",") if p.strip()),
+            exclude=tuple(p for p in exclude.split(",") if p.strip()),
+            limit=max_urls)
+        session.commit()
+        typer.echo(
+            f"pages seen: {out['pages_seen']}, added: {out['added']}")
+        for err in out["errors"]:
+            typer.echo(f"  error: {err}")
+    finally:
+        session.close()
+
+
 @app.command("sources-discover")
 def sources_discover(
     sitemap_url: str = typer.Argument(..., help="A sitemap.xml (or index) URL."),

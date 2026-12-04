@@ -21,6 +21,8 @@ import fnmatch
 import logging
 from urllib.parse import urlsplit
 
+from buyerintel.db.models import Source
+
 log = logging.getLogger(__name__)
 
 MAX_SITEMAP_DEPTH = 2
@@ -129,3 +131,91 @@ def _default_fetch(url: str) -> str:
     from buyerintel.market.common import polite_get
 
     return polite_get(url).text
+
+
+# ------------------------------------------------------------- the CDX kind
+
+CDX_BASE = "https://web.archive.org/cdx/search/cdx"
+
+
+def parse_cdx(payload) -> list[dict]:
+    """The CDX JSON (the captured shape: a header row, then the rows:
+    urlkey, timestamp, original, mimetype, statuscode, digest, length)
+    -> row dicts. An error body ({\"error\": ...}) or empty = [], honest."""
+    if not isinstance(payload, list) or not payload:
+        return []
+    header = [str(h) for h in payload[0]]
+    if "urlkey" not in header:
+        return []
+    rows = []
+    for raw in payload[1:]:
+        if not isinstance(raw, list):
+            continue
+        row = dict(zip(header, raw, strict=False))
+        rows.append(row)
+    return rows
+
+
+def discover_cdx(
+    session, domain: str, *, path_glob: str = "*", include: tuple[str,
+    ...] = (), exclude: tuple[str, ...] = (), limit: int = 200,
+    fetch=None,
+) -> dict:
+    """Wayback CDX discovery: EVERY URL ever captured for
+    `<domain>/<path_glob>` (dead sites included - the historic
+    exhibitor lists). Only status-200 text/html captures become
+    candidates; the registry's dedupe applies (discovered_via='cdx').
+    Returns {pages_seen, added, errors} - honest on failures."""
+    from urllib.parse import quote
+
+    from sqlalchemy import func, select
+
+    from buyerintel.sources.registry import normalize_source_url, upsert_source
+
+    fetch = fetch or _default_fetch
+    out: dict = {"pages_seen": 0, "added": 0, "errors": []}
+    url = (f"{CDX_BASE}?url={quote(f'{domain}/{path_glob}')}"
+           f"&output=json&collapse=urlkey&limit={int(limit)}")
+    try:
+        payload = fetch(url)
+    except Exception as exc:  # noqa: BLE001 - honest, recorded
+        out["errors"].append(f"fetch {url}: {str(exc)[:120]}")
+        return out
+    if isinstance(payload, str):
+        import json as _json
+
+        try:
+            payload = _json.loads(payload)
+        except ValueError:
+            out["errors"].append(f"parse {url}: not JSON")
+            return out
+    rows = parse_cdx(payload)
+    if not rows:
+        out["errors"].append(f"parse {url}: no rows (an error body or "
+                             "empty)")
+        return out
+    for row in rows:
+        out["pages_seen"] += 1
+        if str(row.get("statuscode")) != "200":
+            continue
+        if str(row.get("mimetype")) != "text/html":
+            continue
+        original = str(row.get("original") or "")
+        if not original:
+            continue
+        # the path glob applies client-side too (the server filters,
+        # but the contract is ours): *domain/glob
+        effective_include = tuple(include) or (
+            f"*{domain.rstrip('/')}/{path_glob}",)
+        if not _matches(original, include=effective_include,
+                        exclude=tuple(exclude)):
+            continue
+        normalized = normalize_source_url(original)
+        exists = session.scalar(
+            select(Source).where(
+                func.lower(Source.url) == normalized.lower()))
+        upsert_source(session, original, discovered_via="cdx")
+        if exists is None:
+            out["added"] += 1
+    session.flush()
+    return out

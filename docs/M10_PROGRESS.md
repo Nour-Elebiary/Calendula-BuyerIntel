@@ -13,22 +13,44 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: M10.9.11.1 (the sitemap discovery kind) committed pending the
-  full suite; then: M10.9.11.2 (the Wayback CDX kind - the fixture
-  banked), .3 (PDF lists), .4 (bulk datasets), .5 (class templates);
-  then M10.9.11b the BOL build order (the plan committed: 4cb5d54;
-  .1 is the ImportYeti product/HS search flow).
-- Files touched (M10.9.11.1): `src/buyerintel/sources/discover.py`
-  (NEW), `src/buyerintel/cli.py` (sources-discover),
-  `tests/test_sitemap_discover.py` (NEW, 7),
+- Task: M10.9.11.2 (the Wayback CDX kind) committed pending the full
+  suite; then: M10.9.11.3 (PDF lists), .4 (bulk datasets), .5 (class
+  templates); then M10.9.11b the BOL build order (the plan committed:
+  4cb5d54; .1 is the ImportYeti product/HS search flow).
+- Files touched (M10.9.11.2): `src/buyerintel/sources/discover.py`
+  (parse_cdx + discover_cdx), `src/buyerintel/cli.py`
+  (sources-discover-cdx), `tests/test_cdx_discover.py` (NEW, 6),
   `docs/M10_CAPTURE_LOG.md` (+1 row), this file.
 - Next exact step: read the counts from
-  `$env:TEMP\opencode\sitemap_full.xml`, substitute, commit
-  `M10.9.11.1: ...`, verify a clean tree; then M10.9.11.2 (CDX).
+  `$env:TEMP\opencode\cdx_full.xml`, substitute, commit
+  `M10.9.11.2: ...`, verify a clean tree; then M10.9.11.3 (PDF - the
+  fixture capture first).
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.9.11.2** (2026-12-04) the Wayback CDX discovery kind
+  (the owner's adoption): `discover_cdx` in sources/discover.py —
+  EVERY URL ever captured for `<domain>/<path-glob>`, DEAD SITES
+  INCLUDED (the historic exhibitor lists); only status-200 text/html
+  captures become Source rows (discovered_via='cdx'); the path glob
+  applies client-side too (deterministic); the registry's dedupe; the
+  error-body/fetch-failure honest handling; the `sources-discover-cdx`
+  CLI. The shape captured LIVE from the CDX server (the capture-log
+  row). A7: the fetch is faked. Acceptance:
+
+  ```text
+  $ uv run pytest tests/test_cdx_discover.py tests/test_sitemap_discover.py tests/test_cli.py -q
+  16 passed
+
+  $ uv run pytest    # full suite
+  1704 passed / 0 failed / 3 skipped
+  (junitxml: tests=1704 failures=0 errors=0 skipped=3)
+
+  $ uv run --with ruff ruff check src/buyerintel/sources/discover.py src/buyerintel/cli.py tests/test_cdx_discover.py
+  All checks passed!
+  ```
 
 - [x] **M10.9.11.1** (2026-12-04) the sitemap URL-discovery kind
   (the owner's adoption; the first source-side discovery kind):
