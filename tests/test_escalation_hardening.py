@@ -20,35 +20,6 @@ from buyerintel.enrich import challenges
 
 
 # ------------------------------------------------------- the cap semantics
-def test_daily_cap_zero_means_unlimited(monkeypatch):
-    """The owner's override: no self-imposed caps - a cap of 0 is the
-    ledger's unlimited, never 'always reached'."""
-    monkeypatch.setattr(challenges, "load_yaml", lambda name: {
-        "escalation": {"captcha_solver": {"enabled": True, "daily_cap": 0}}})
-
-    def fake_post(url, *, json=None, timeout=None):
-        class _R:
-            status_code = 200
-
-            def raise_for_status(self):
-                return None
-
-            def json(self):
-                return {"data": "tok"}
-
-        return _R()
-
-    monkeypatch.setattr(challenges.httpx, "post", fake_post)
-    monkeypatch.setattr(challenges, "get_secret", lambda name: "k-test")
-    challenges._DAILY_CALLS["count"] = 0
-    try:
-        assert challenges.solve_captcha("sk", "https://example.com") == "tok"
-        assert challenges.solve_captcha("sk", "https://example.com") == "tok"
-        assert challenges._DAILY_CALLS["count"] == 2
-    finally:
-        challenges._DAILY_CALLS["count"] = 0
-
-
 def test_engines_yaml_daily_cap_is_zero():
     """The config's own cap is OFF (the owner's override 2026-12-04)."""
     from buyerintel.config import load_yaml

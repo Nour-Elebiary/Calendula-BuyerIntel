@@ -376,6 +376,23 @@ def _wire(session_factory, monkeypatch, base, pbase, tmp_path):
                         lambda domain, **kw: [])
     monkeypatch.setattr(recipes_mod, "DEFAULT_SITES_DIR",
                         tmp_path / "sites")
+    # the MX lookups are a REAL DNS query per email (verify.has_mx) -
+    # the e2e must be offline (A7) and the spec's 90-second budget
+    # forbids spending real DNS timeout seconds inside the call; the
+    # fake answers YES so the verdicts stay on the 'verified' branch
+    # (both import sites: verify_email's own module and patterns')
+    monkeypatch.setattr("buyerintel.enrich.verify.has_mx", lambda domain: True)
+    monkeypatch.setattr("buyerintel.enrich.contacts.patterns.has_mx",
+                        lambda domain: True)
+    # the holehe OSINT sweep (ENRICH_DEEP, the owner's override) makes
+    # ~120 outbound TLS requests per email - the seam is DESIGNED to be
+    # monkeypatched in the suite ('never in the suite', its docstring);
+    # unpatched it made 4,317 REAL SSL handshakes inside this test (the
+    # A7 breach + the 100s+ call). A miss summary changes nothing, the
+    # same shape a no-registration sweep returns.
+    monkeypatch.setattr(
+        "buyerintel.pipeline.jobs.enrich._holehe_check",
+        lambda email, **kw: {"missing_package": False, "exists_on": []})
     monkeypatch.setattr(door_a, "_make_search", lambda s: fake)
     monkeypatch.setattr(door_b, "_make_search", lambda s: fake)
     monkeypatch.setattr(door_a, "_make_llm", lambda s: FakeLLM())

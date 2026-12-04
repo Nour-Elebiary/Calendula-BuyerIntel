@@ -6,9 +6,15 @@ Spec: `docs/04_M9_PIPELINE.md`. Read order at session start: `01_SPEC.md`, `02_W
 
 ## Current
 
-- Task: none in progress (M9.7.4 done and committed; see the Completed list).
-- Files touched in M9.7.4: `pyproject.toml` (coverage config + fail_under), `tests/test_coverage_gate.py` (new - the per-package gate test), `tests/test_cli_coverage.py` (new - 23 CliRunner tests over the offline commands), gap-closing tests in `tests/test_probe_mine.py` (+3), `tests/test_canary.py` (+4), `tests/test_recipes.py` (+1), `tests/test_expo_refresh.py` (+5), `.gitignore` (+`.coverage_gate.json`), plus this file and `docs/DECISIONS.md`.
-- Next exact step: M10 is in progress first (05_M10 section 0: 'Do M10.0 to M10.9 now. Then do M9.7.5 ... and M9.8'). See `docs/M10_PROGRESS.md` for the current M10 task; M9.7.5 follows M10.9.
+- Task: none in progress - **M9 COMPLETE** (M9.0-M9.7.5 + M9.8 all
+  done; see the Completed list and the M9.7.5/M9.8 proofs below).
+- Files touched (M9.8): `src/buyerintel/enrich/challenges.py` (the
+  dead nopecha adapter removed), `src/buyerintel/cli.py` (the enrich
+  DEVELOPER help), tests (3 deleted with the dead code, +1 the help
+  pin), `docs/DECISIONS.md` (the M9.8 row), this file.
+- Next exact step: none - the push and the owner-side runtime steps
+  (the browser captures for the pending legs) are what remain. See
+  `docs/M10_PROGRESS.md` Current for the M10 state.
 
 ## Completed (task, date, proof)
 
@@ -1091,11 +1097,45 @@ M9.7 Hardening:
   - `src/buyerintel/sources/` 90.8% - gate 90 OK (was 86.5% at baseline)
   - `src/buyerintel/cli.py` 64.4% - gate 60 OK (was 39.5% at baseline, 1019 stmts)
   - `uv run pytest tests/test_coverage_gate.py` with `.coverage` present: 3 passed; full suite after: 1151 passed / 0 failed / 3 skipped (the 3 are the gate tests skipping - no `.coverage` in that run).
-- [ ] **M9.7.5** `tests/test_e2e_pipeline.py` (12.1). Proof: the test passes in under 90 seconds offline.
+- [x] **M9.7.5** `tests/test_e2e_pipeline.py` (12.1). **DONE**
+  (2026-12-04): the test exists and passes offline - 6 scenarios
+  (the three doors + the gates + idempotency + the promotion
+  regression), the fake access layer (two loopback servers + scripted
+  pages), A7-clean. Proof: the FIRST timed run was
+  123.73 s - the 90 s budget blown - and the cProfile showed
+  4,317 REAL SSL handshakes: the e2e's ENRICH_DEEP path reached
+  the REAL holehe sweep (the `_holehe_check` seam never
+  monkeypatched in the e2e) plus real DNS per email
+  (verify.has_mx). FIXED in the e2e's fake layer (the seam's
+  designed purpose; no assertion weakened) - the main test now
+  finishes in 19.7 s offline (the budget is 90), ZERO
+  real network in the e2e. Full suite (m98_full2):
+  1750 passed / 0 failed / 3 skipped
+  (junitxml: tests=1750 failures=0 errors=0 skipped=3).
 
 M9.8 Cleanup:
 
-- [ ] **M9.8** Remove dead code (old `expo_refresh`, unused `_escalate` if deleted, unused UI helpers), mark `buyerintel enrich` as a developer command, update DECISIONS with every M9 deviation, tick the final boxes here.
+- [x] **M9.8** **DONE** (2026-12-04): dead code removed - the legacy
+  `enrich/challenges.py` NopeCHA adapter (`CaptchaError`,
+  `_DAILY_CALLS`, `_daily_cap_reached`, `solve_captcha`; uncalled by
+  any src code, superseded by the M10 access solver chain; its 3
+  tests deleted with it, the DECISIONS row is the record) - the old
+  `expo_refresh` was already deleted in M9.4.5 and the UI-helper scan
+  found zero unused - `buyerintel enrich` help text now says
+  DEVELOPER command and names the production path (pinned by a
+  test) - DECISIONS updated (the M9.8 row + the deviations were
+  logged in their own task rows throughout M9). Acceptance:
+
+  ```text
+  $ uv run pytest tests/test_cli.py tests/test_challenges_and_catalog.py tests/test_escalation_hardening.py tests/test_search_adapters.py tests/test_search_router.py tests/test_access_config.py -q
+  42 passed
+
+  $ uv run --with ruff ruff check src/buyerintel/enrich/challenges.py src/buyerintel/cli.py tests/test_cli.py tests/test_challenges_and_catalog.py tests/test_escalation_hardening.py
+  All checks passed!
+
+  $ uv run pytest    # full suite
+  1750 passed / 0 failed / 3 skipped
+  ```
 
 ## Open deviations (also in DECISIONS.md)
 

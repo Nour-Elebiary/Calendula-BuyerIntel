@@ -533,7 +533,10 @@ def enrich(
     tier: int | None = typer.Option(None, help="Only this tier"),
     company_id: int | None = typer.Option(None, help="Run a single company"),
 ) -> None:
-    """Run the progressive enrichment pipeline S0-S4, resumable (M4)."""
+    """DEVELOPER command (M9.8) - the M4-era manual run of the
+    progressive enrichment S0-S4, resumable. PRODUCTION enrichment runs
+    through the pipeline jobs (ENRICH_LIGHT / ENRICH_DEEP / SCORE / PEOPLE
+    via `buyerintel work` and the scheduler), not through this."""
     from buyerintel.config import load_settings
     from buyerintel.db.audit import install_audit
     from buyerintel.db.engine import get_engine, get_session, init_db

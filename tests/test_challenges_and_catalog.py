@@ -46,22 +46,6 @@ def test_flaresolverr_failure_raises(monkeypatch):
         challenges.flaresolverr_fetch("https://example.com")
 
 
-# ------------------------------------------------------------- nopecha ----
-def test_captcha_disabled_by_default(monkeypatch):
-    monkeypatch.setattr(challenges, "load_yaml", lambda name: {
-        "escalation": {"captcha_solver": {"enabled": False}}})
-    assert challenges.solve_captcha("sitekey", "https://example.com") is None
-
-
-def test_captcha_daily_cap_enforced(monkeypatch):
-    monkeypatch.setattr(challenges, "load_yaml", lambda name: {
-        "escalation": {"captcha_solver": {"enabled": True, "daily_cap": 1}}})
-    challenges._DAILY_CALLS["count"] = 5
-    with pytest.raises(challenges.CaptchaError):
-        challenges.solve_captcha("sk", "https://example.com")
-    challenges._DAILY_CALLS["count"] = 0
-
-
 # --------------------------------------------------------- catalog sync ---
 def _fixture_catalog():
     return [

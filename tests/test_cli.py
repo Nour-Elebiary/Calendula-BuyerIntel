@@ -44,3 +44,12 @@ def test_serve_launches_streamlit(monkeypatch):
     assert result.exit_code == 0
     assert any("app.py" in str(part) for part in called["cmd"])
     assert any("streamlit" in str(part) for part in called["cmd"])
+
+
+def test_enrich_help_marks_it_a_developer_command():
+    """M9.8: `buyerintel enrich` is a DEVELOPER command - the help text
+    says so and names the production path (the pipeline jobs)."""
+    result = CliRunner().invoke(app, ["enrich", "--help"])
+    assert result.exit_code == 0
+    assert "developer" in result.output.lower()
+    assert "ENRICH_LIGHT" in result.output

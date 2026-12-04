@@ -13,19 +13,21 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: M10.9.12 (the setup-keys tab-doubling fix) committed — the
-  BOL build order (11b.1-.5) and the adoption queue are COMPLETE.
-  Then: M9.8 cleanup (tick the finished M9 boxes, mark
-  `buyerintel enrich` as a developer command, the dead-code pass
-  incl. the legacy challenges.solve_captcha) when convenient; the
-  push when the owner wants it. The owner-side runtime steps:
-  the GEMINI_API_KEY secret, the SearXNG container, the camoufox
-  binary, the playwright chromium, and the browser captures for the
-  pending legs (the ImportYeti rendered search, the SUNAT results).
-- Note: b.5 and M10.9.12 share ONE green full-suite run (the tree
-  carried both when it ran; no code changed between the commits) —
-  both entries cite the same junit honestly.
-- Next exact step: M9.8 cleanup or the push, on the owner's word.
+- Task: M9.8 (the cleanup) committed — **M9 AND M10 are COMPLETE**
+  (M0-M10.9.12 + the BOL build order + the adoption queue). The
+  remaining: the push (the owner asked for it) and the owner-side
+  runtime steps: the GEMINI_API_KEY secret, the SearXNG container,
+  the camoufox binary, the playwright chromium, and the browser
+  captures for the pending legs (the ImportYeti rendered search, the
+  SUNAT results rows).
+- Files touched (M9.8): `src/buyerintel/enrich/challenges.py` (the
+  dead nopecha adapter removed), `src/buyerintel/cli.py` (the enrich
+  DEVELOPER help), tests (3 deleted with the dead code, +1 the help
+  pin), `docs/DECISIONS.md` (the M9.8 row),
+  `docs/M9_PROGRESS.md` (the M9.7.5 + M9.8 ticks), this file.
+- Next exact step: the timed-e2e + full-suite chain
+  (`m98_e2e.xml`/`m98_full.xml`), substitute, commit `M9.8: ...`,
+  then `git push origin main`.
 
 ## Completed (task, date, proof)
 
