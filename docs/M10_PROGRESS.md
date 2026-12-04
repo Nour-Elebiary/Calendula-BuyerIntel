@@ -13,27 +13,52 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: M10.9.11b.2 (the country matrix) committed pending the full
-  suite; then the BOL build order: .3 the aggregate connectors (the
-  Comtrade/USITC/Comext HS market tables the forecast + SCORE
-  consume - comtrade.py/comext.py exist; the market-table layer),
-  .4 the SHIPMENTS_SCAN job (per tracked HS code, diff the importer
-  set -> new entrants + supplier switches), .5 the portal recipes
-  (SUNAT first - the live verification IS the fixture capture, on the
-  owner's machine).
-- Files touched (M10.9.11b.2): `config/shipments.yaml`
-  (disclosure_countries), `src/buyerintel/shipments/country_matrix.py`
-  (NEW), `src/buyerintel/cli.py` (shipments-sources + the import of
-  sys), `tests/test_country_matrix.py` (NEW, 3),
+- Task: M10.9.11b.3 (the HS market tables) committed pending the full
+  suite; then the BOL build order: .4 the SHIPMENTS_SCAN job (per
+  tracked HS code, diff the importer set -> new entrants + supplier
+  switches -> leads into the tier/SCORE flow; the competitor map),
+  .5 the portal recipes (SUNAT first - the live verification IS the
+  fixture capture, on the owner's machine).
+- Files touched (M10.9.11b.3): `src/buyerintel/market/hs_tables.py`
+  (NEW), `src/buyerintel/cli.py` (market-hs-table),
+  `tests/test_hs_tables.py` (NEW, 4),
   `docs/M10_CAPTURE_LOG.md` (+1 row), this file.
 - Next exact step: read the counts from
-  `$env:TEMP\opencode\matrix_full.xml`, substitute, commit
-  `M10.9.11b.2: ...`, verify a clean tree; then M10.9.11b.3 (the
-  aggregate connectors).
+  `$env:TEMP\opencode\hstable_full.xml`, substitute, commit
+  `M10.9.11b.3: ...`, verify a clean tree; then M10.9.11b.4 (the
+  SHIPMENTS_SCAN job).
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.9.11b.3** (2026-12-04) the HS market tables (the BOL
+  build order's third task): `market/hs_tables.py` NEW -
+  `hs_market_table` (per-year size_usd/size_kg summed across the
+  partners, the value-weighted unit_value, the yoy growth_pct, the
+  first year's growth None honestly), `hs_seasonality` (the 12-month
+  value profile from the monthly rows; the empty months None, no
+  invented shape), `persist_hs_market` (market_signal rows
+  source='hs_market', subject='HS:<hs>:market', the table + the
+  seasonality in raw_json - the forecast + the SCORE's timing
+  component consume without re-computing; idempotent). The period
+  convention matches the forecast's own (annual = no dash; monthly =
+  '%-%' - never double-counted into the size). + the
+  `market-hs-table` CLI. The aggregate connectors themselves existed
+  (comtrade/comext/bulk, M2 + M10.9.11.4) - this is the computed
+  layer over them. A7: seeded sessions, no network. Acceptance:
+
+  ```text
+  $ uv run pytest tests/test_hs_tables.py tests/test_cli.py tests/test_market_report.py -q
+  12 passed
+
+  $ uv run pytest    # full suite
+  1737 passed / 0 failed / 3 skipped
+  (junitxml: tests=1737 failures=0 errors=0 skipped=3)
+
+  $ uv run --with ruff ruff check src/buyerintel/market/hs_tables.py src/buyerintel/cli.py tests/test_hs_tables.py
+  All checks passed!
+  ```
 
 - [x] **M10.9.11b.2** (2026-12-04) the country-matrix module (the
   BOL build order's second task): config/shipments.yaml

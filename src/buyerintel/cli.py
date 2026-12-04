@@ -170,6 +170,40 @@ def _open_market_session():
     return session
 
 
+@app.command("market-hs-table")
+def market_hs_table(
+    hs: str = typer.Argument(..., help="The HS code, e.g. 0909."),
+    reporter: str = typer.Option("EGY", "--reporter", help="The reporting country code."),
+    persist: bool = typer.Option(True, "--persist/--no-persist",
+                                 help="Persist the table as hs_market signals (default on)."),
+) -> None:
+    """The HS market table (M10.9.11b.3, the BOL build order): size,
+    unit values, growth, seasonality - computed from trade_flow and
+    persisted as hs_market signals for the forecast + SCORE."""
+    from buyerintel.market.hs_tables import hs_market_table, hs_seasonality, persist_hs_market
+
+    session = _open_market_session()
+    try:
+        table = hs_market_table(session, hs, reporter=reporter)
+        typer.echo(f"HS {hs} ({reporter}) - the market table:")
+        for entry in table:
+            typer.echo(
+                f"  {entry['year']}: size ${entry['size_usd']} "
+                f"| {entry['size_kg']} kg | unit ${entry['unit_value']}/kg "
+                f"| growth {entry['growth_pct']}%")
+        season = hs_seasonality(session, hs, reporter=reporter)
+        peak = max((m for m in season if season[m] is not None),
+                   key=lambda m: season[m], default=None)
+        typer.echo(f"  seasonality: peak month {peak} "
+                   f"({season[peak] if peak else None})")
+        if persist:
+            created = persist_hs_market(session, hs, reporter=reporter)
+            session.commit()
+            typer.echo(f"  persisted: {created} hs_market signal rows")
+    finally:
+        session.close()
+
+
 @app.command("shipments-sources")
 def shipments_sources() -> None:
     """The honest state of every shipment source (M10.9.11b.2, the BOL
