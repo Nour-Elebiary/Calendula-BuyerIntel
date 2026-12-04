@@ -769,6 +769,49 @@ def _echo_preview(prep) -> None:
         typer.echo(f"  confidence {proposal.confidence:.2f}")
 
 
+@app.command("sources-discover")
+def sources_discover(
+    sitemap_url: str = typer.Argument(..., help="A sitemap.xml (or index) URL."),
+    include: str = typer.Option("", "--include",
+                                help="fnmatch patterns, comma-separated "
+                                     "(e.g. '*exhibitor*,*member*'); blank = all pages"),
+    exclude: str = typer.Option("", "--exclude",
+                                help="fnmatch patterns to drop"),
+    max_urls: int = typer.Option(500, "--max",
+                                 help="The per-run URL budget."),
+    kind: str | None = typer.Option(None, "--kind",
+                                    help="expo, directory, association, chamber, "
+                                         "marketplace or other."),
+) -> None:
+    """Sitemap URL discovery (M10.9.11.1, the owner's adoption): ONE
+    fetch per domain yields every list page into the Source registry
+    (discovered_via='sitemap') - no search engine, no key, no quota."""
+    from buyerintel.config import load_settings
+    from buyerintel.db.audit import install_audit
+    from buyerintel.db.engine import get_engine, get_session, init_db
+    from buyerintel.sources.discover import discover_sitemap
+
+    settings = load_settings()
+    get_engine(settings.db_url)
+    init_db(settings.db_url)
+    install_audit(settings.db_url)
+    session = get_session(settings.db_url)
+    try:
+        out = discover_sitemap(
+            session, sitemap_url,
+            include=tuple(p for p in include.split(",") if p.strip()),
+            exclude=tuple(p for p in exclude.split(",") if p.strip()),
+            max_urls=max_urls, kind=kind)
+        session.commit()
+        typer.echo(
+            f"pages seen: {out['pages_seen']}, added: {out['added']}, "
+            f"child sitemaps: {out['children']}")
+        for err in out["errors"]:
+            typer.echo(f"  error: {err}")
+    finally:
+        session.close()
+
+
 @app.command("sources-add")
 def sources_add(
     urls: list[str] = typer.Argument(..., help="One URL or a list of URLs."),

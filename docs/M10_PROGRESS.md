@@ -13,23 +13,46 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: M10.9.10 (the GDELT connector) committed pending the full
-  suite; then: M10.9.11 (sitemaps/CDX/PDF/bulk/class templates - the
-  fixtures banked), M10.9.11b the BOL build order (the plan committed:
-  4cb5d54; .1 is the ImportYeti product/HS search flow).
-- Files touched (M10.9.10): `src/buyerintel/market/signals.py`
-  (fetch_gdelt_news + the stats fields + the aggregate),
-  `src/buyerintel/cli.py` (market-gdelt), `config/market.yaml` (the
-  gdelt block), `tests/test_market_gdelt.py` (NEW, 5),
+- Task: M10.9.11.1 (the sitemap discovery kind) committed pending the
+  full suite; then: M10.9.11.2 (the Wayback CDX kind - the fixture
+  banked), .3 (PDF lists), .4 (bulk datasets), .5 (class templates);
+  then M10.9.11b the BOL build order (the plan committed: 4cb5d54;
+  .1 is the ImportYeti product/HS search flow).
+- Files touched (M10.9.11.1): `src/buyerintel/sources/discover.py`
+  (NEW), `src/buyerintel/cli.py` (sources-discover),
+  `tests/test_sitemap_discover.py` (NEW, 7),
   `docs/M10_CAPTURE_LOG.md` (+1 row), this file.
 - Next exact step: read the counts from
-  `$env:TEMP\opencode\gdelt_full.xml`, substitute, commit
-  `M10.9.10: ...`, verify a clean tree; then M10.9.11.1 (the sitemap
-  recipe kind - the fixtures banked).
+  `$env:TEMP\opencode\sitemap_full.xml`, substitute, commit
+  `M10.9.11.1: ...`, verify a clean tree; then M10.9.11.2 (CDX).
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.9.11.1** (2026-12-04) the sitemap URL-discovery kind
+  (the owner's adoption; the first source-side discovery kind):
+  `sources/discover.py` NEW (parse_sitemap - both protocol shapes,
+  urlset + sitemapindex, namespace-agnostic; discover_sitemap - the
+  bounded-depth index recursion, fnmatch include/exclude filters, the
+  same-host check, the per-run max_urls budget) -> the Source registry
+  (discovered_via='sitemap'; the registry dedupes by normalized URL,
+  'added' counts only genuinely-new rows) + the `sources-discover` CLI
+  (`--include '*exhibitor*,*member*'`). The protocol shapes captured
+  LIVE from sitemaps.org (the capture-log row). A7: the fetch is
+  faked. Acceptance:
+
+  ```text
+  $ uv run pytest tests/test_sitemap_discover.py tests/test_cli.py -q
+  10 passed
+
+  $ uv run pytest    # full suite
+  1698 passed / 0 failed / 3 skipped
+  (junitxml: tests=1698 failures=0 errors=0 skipped=3)
+
+  $ uv run --with ruff ruff check src/buyerintel/sources/discover.py src/buyerintel/cli.py tests/test_sitemap_discover.py
+  All checks passed!
+  ```
 
 - [x] **M10.9.10** (2026-12-04) the GDELT connector (the owner's
   adoption, the first of the point-5 data connectors):
