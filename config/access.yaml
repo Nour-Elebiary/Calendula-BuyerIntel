@@ -49,7 +49,7 @@ proxies:
 sessions: {persist: true, dir: data/sessions}
 captcha:
   enabled: true
-  order: [local_ocr, nopecha, llm_vision, capsolver, twocaptcha, capmonster, anticaptcha]   # free AND LOCAL first (OWNER ADOPTION 2026-12-04: ddddocr, no vendor, no quota); then free first; the paid providers run only if the owner adds a key
+  order: [local_ocr, nopecha, llm_vision, hcaptcha_challenger, capsolver, twocaptcha, capmonster, anticaptcha]   # free AND LOCAL first (OWNER ADOPTION 2026-12-04: ddddocr, no vendor, no quota); hcaptcha_challenger is the free hCaptcha path (NopeCHA's hCaptcha endpoint discontinued Oct 2026); then free first; the paid providers run only if the owner adds a key
   providers:
     twocaptcha:  {kind: task_api, base_url: 'https://api.2captcha.com',    key_secret: twocaptcha_api_key}    # task_types EMPTY: confirm its names from 2captcha's docs before adding a key (A4)
     capsolver:   {kind: task_api, base_url: 'https://api.capsolver.com',   key_secret: capsolver_api_key}     # task_types EMPTY: confirm from capsolver's docs
@@ -61,6 +61,7 @@ captcha:
     nopecha:     {kind: nopecha_token, base_url: 'https://api.nopecha.com', key_secret: nopecha_api_key, quota_per_day: 0, rolling_window_hours: 23}   # 0 = unlimited (OWNER OVERRIDE 2026-12-04; the VENDOR's own 100/24h free quota still applies at their side - the chain falls through to the next provider when they refuse)
     local_ocr:   {kind: local_ocr, types: [image_text]}   # ddddocr - manages itself (no key, no vendor quota)
     llm_vision:  {kind: llm_vision, task: bulk_extraction, types: [image_text]}
+    hcaptcha_challenger: {kind: hcaptcha_challenger, types: [hcaptcha]}   # the agent opens the page itself; the Gemini key is secrets.gemini_api_key (its own)
   limits: {daily_solves: 0, monthly_solves: 0, max_wait_s: 180, poll_s: 2}   # 0 = unlimited (OWNER OVERRIDE 2026-12-04: no self-imposed caps); counts successful solves across all providers
   proxyless: true          # use the *Proxyless task types unless a provider requires a proxy
   llm_vision: {min_len: 1, max_len: 12, charset: alnum}

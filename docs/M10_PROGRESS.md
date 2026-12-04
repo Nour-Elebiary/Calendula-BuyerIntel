@@ -13,25 +13,55 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: M10.9.7 (camoufox rung-3 backend) committed pending the full
-  suite; then the adoption queue: M10.9.8 hcaptcha-challenger,
-  M10.9.9 LibreTranslate, M10.9.10 the data connectors, M10.9.11
-  (sitemaps/CDX/PDF/bulk/class templates), M10.9.11b the BOL plan's
-  build order (the plan committed: 4cb5d54).
-- Files touched (M10.9.7): `src/buyerintel/access/camoufox_backend.py`
-  (NEW), `src/buyerintel/access/rungs.py` (the rung3_camoufox backend
-  + the ladder switch), `config/enrich.yaml` (rung3_backend),
-  `pyproject.toml` (+the stealth-camoufox extra), uv.lock,
-  `tests/test_camoufox_backend.py` (NEW, 6),
-  `docs/M10_CAPTURE_LOG.md` (+1 camoufox row),
-  `docs/SETUP_KEYS_GUIDE.md` (the camoufox section), this file.
+- Task: M10.9.8 (hcaptcha-challenger rung) committed pending the full
+  suite; then the adoption queue: M10.9.9 LibreTranslate,
+  M10.9.10 the data connectors, M10.9.11 (sitemaps/CDX/PDF/bulk/class
+  templates), M10.9.11b the BOL build order (the plan committed:
+  4cb5d54).
+- Files touched (M10.9.8):
+  `src/buyerintel/access/solvers/hcaptcha_challenger.py` (NEW),
+  `src/buyerintel/access/solvers/chain.py` (the registry + the build),
+  `src/buyerintel/access/config.py` (the provider kind),
+  `config/access.yaml` (order + provider),
+  `pyproject.toml` (+the stealth-hcaptcha extra), uv.lock,
+  `tests/test_hcaptcha_challenger.py` (NEW, 6),
+  `docs/M10_CAPTURE_LOG.md` (+1 row),
+  `docs/SETUP_KEYS_GUIDE.md` (the hcaptcha-challenger section), this file.
 - Next exact step: read the counts from
-  `$env:TEMP\opencode\camoufox_full.xml`, substitute, commit
-  `M10.9.7: ...`, verify a clean tree; then M10.9.8.
+  `$env:TEMP\opencode\hcc_full.xml`, substitute, commit
+  `M10.9.8: ...`, verify a clean tree; then M10.9.9.
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.9.8** (2026-12-04) hcaptcha-challenger (the owner's
+  adoption): the hCaptcha specialist rung that fills the hole
+  NopeCHA's discontinued hCaptcha endpoint left (HTTP 410, the
+  capture-log fact). `access/solvers/hcaptcha_challenger.py` NEW
+  (HcaptchaChallengerSolver, hCaptcha ONLY): opens the challenge's
+  page_url itself (playwright async chromium), drives QIN2DIM's AgentV
+  on the owner's Gemini key (secrets gemini_api_key, exported to
+  GEMINI_API_KEY for the lib), reads the injected token from
+  `textarea[name='h-captcha-response']`; missing package/key/token =
+  honest SolverError, the chain falls through (never a fake
+  verification); the chain order sits it after llm_vision, before the
+  paid vendors; the provider kind + the registry + the config order
+  updated; the `stealth-hcaptcha` extra in pyproject. GPL-3.0 noted:
+  internal use, never distribute. The surface introspected (the
+  capture-log row). Acceptance:
+
+  ```text
+  $ uv run pytest tests/test_hcaptcha_challenger.py tests/test_solver_chain.py tests/test_access_config.py -q
+  28 passed
+
+  $ uv run pytest    # full suite
+  1685 passed / 0 failed / 3 skipped
+  (junitxml: tests=1685 failures=0 errors=0 skipped=3)
+
+  $ uv run --with ruff ruff check src/buyerintel/access/solvers/hcaptcha_challenger.py src/buyerintel/access/solvers/chain.py src/buyerintel/access/config.py tests/test_hcaptcha_challenger.py
+  All checks passed!
+  ```
 
 - [x] **M10.9.7** (2026-12-04) camoufox + patchright (the owner's
   adoption): **patchright is already IN the stack** - scrapling's

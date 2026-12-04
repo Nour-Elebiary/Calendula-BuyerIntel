@@ -160,3 +160,16 @@ uv run python -m camoufox fetch
 
 Then flip `rung3_backend: camoufox`. A run without the binary is a technical skip the ladder records
 ("unavailable: camoufox not installed") - the client escalates to rung 4/5 as always.
+
+## hcaptcha-challenger (the owner's adoption, 2026-12-04 - the hCaptcha rung)
+
+Fills the hole NopeCHA left (its hCaptcha endpoint was discontinued Oct 2026, HTTP 410). The rung needs:
+
+```text
+uv sync --extra stealth --extra stealth-hcaptcha
+uv run playwright install chromium     # the browser binary, one time
+```
+
+And the owner's Gemini key in `config/secrets.yaml`: `gemini_api_key: <key>`. The agent runs on YOUR key
+(the vendor's free tier's per-model RPM/TPM/RPD applies - that is the rung's vendor-side quota). Without the
+key or the package the rung is an honest SolverError - the chain moves to the next provider.

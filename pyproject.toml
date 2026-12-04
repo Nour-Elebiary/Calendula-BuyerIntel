@@ -41,6 +41,9 @@ captcha-local = [
 stealth-camoufox = [
     "camoufox[geoip]>=0.4.11",
 ]
+stealth-hcaptcha = [
+    "hcaptcha-challenger>=0.19",
+]
 
 [dependency-groups]
 dev = [

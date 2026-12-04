@@ -58,6 +58,9 @@ _REGISTRY = {
     "anticaptcha": "buyerintel.access.solvers.task_api:TaskApiSolver",
     "local_ocr": "buyerintel.access.solvers.local_ocr:LocalOcrSolver",
     "llm_vision": "buyerintel.access.solvers.llm_vision:LlmVisionSolver",
+    "hcaptcha_challenger":
+        "buyerintel.access.solvers.hcaptcha_challenger:"
+        "HcaptchaChallengerSolver",
 }
 
 
@@ -116,6 +119,8 @@ def build_solvers(cfg: dict | None = None, session=None) -> dict:
                     min_len=int(local_cfg.get("min_len", 1)),
                     max_len=int(local_cfg.get("max_len", 12)),
                     charset=str(local_cfg.get("charset", "alnum")))
+            elif kind == "hcaptcha_challenger":
+                solvers[name] = cls()
         except ModuleNotFoundError as exc:
             # an optional dependency missing (e.g. ddddocr, the
             # captcha-local extra) = the rung stays unbuilt - the chain

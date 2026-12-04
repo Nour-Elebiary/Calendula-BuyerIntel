@@ -97,7 +97,8 @@ class SessionsConfig(_Strict):
 
 
 class ProviderConfig(_Strict):
-    kind: Literal["task_api", "nopecha_token", "llm_vision", "local_ocr"]
+    kind: Literal["task_api", "nopecha_token", "llm_vision", "local_ocr",
+                  "hcaptcha_challenger"]
     base_url: str | None = None
     key_secret: str | None = None
     quota_per_day: int | None = None       # nopecha's free 100/day
