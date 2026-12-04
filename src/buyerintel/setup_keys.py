@@ -180,24 +180,40 @@ def run_setup_keys(*, providers: list[dict] | None = None,
     rows: list[dict] = []
     for provider in providers:
         names = provider["keys"]
-        if all(existing(n) for n in names):
+        current = {n: existing(n) for n in names}
+        if all(current.values()):
             rows.append({"provider": provider["name"],
                          "state": "already",
                          "detail": "key(s) already set - left alone"})
             continue
         open_browser(provider["signup"])
-        values: dict[str, str] = {}
+        # the keys already set are not re-prompted (the repeated-run
+        # experience: the signup page re-opening for completed keys)
+        values: dict[str, str] = {n: v for n, v in current.items() if v}
         skipped = False
         for n in names:
+            if values.get(n):
+                continue
             value = input_fn(
                 f"{provider['name']} - paste {n} (Enter skips): ").strip()
             if not value:
                 skipped = True
+                missing = [k for k in names if not values.get(k)]
+                # persist the partial progress: the keys entered this
+                # session are WRITTEN even when the run is skipped -
+                # discarding them made every re-run re-open the same
+                # signup pages (the owner's tab-doubling report,
+                # 2026-12-04)
+                for k, v in values.items():
+                    if not current.get(k):
+                        write_secrets_key(secrets_path, k, v)
+                rows.append({"provider": provider["name"],
+                             "state": "skipped",
+                             "detail": "Enter - skipped; still missing: "
+                                       + ", ".join(missing)})
                 break
             values[n] = value
         if skipped:
-            rows.append({"provider": provider["name"], "state": "skipped",
-                         "detail": "Enter - skipped"})
             continue
         ok, detail = validate_key(provider, values)
         if not ok:

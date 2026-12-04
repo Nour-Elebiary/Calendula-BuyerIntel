@@ -169,6 +169,60 @@ def test_enter_skips_and_makes_no_call(fake_api, secrets_path):
     assert "nk-TEST-VALUE" not in secrets_path.read_text(encoding="utf-8")
 
 
+def test_partial_skip_persists_the_entered_key(fake_api, secrets_path):
+    """The owner's report (2026-12-04): the tab-doubling loop - the
+    first key pasted, the second skipped (Enter), the RUN DISCARDED
+    the pasted key, so every re-run re-opened the same signup pages.
+    The fix: the partial progress persists - the entered key is
+    written even when the run is skipped, and the row names what is
+    still missing."""
+    rows = run_setup_keys(
+        providers=_providers(fake_api), secrets_path=secrets_path,
+        existing=lambda name: None, open_browser=lambda url: None,
+        # nopecha: skipped; webshare: skipped; brave: skipped;
+        # google: the API key entered, the ID skipped (Enter)
+        input_fn=_inputs(["", "", "", "gkey-TEST", ""]),
+        restrict=False)
+    by = {r["provider"]: r for r in rows}
+    assert by["google"]["state"] == "skipped"
+    assert "google_cse_id" in by["google"]["detail"]   # what's missing
+    text = secrets_path.read_text(encoding="utf-8")
+    assert "gkey-TEST" in text         # the pasted key SURVIVES the skip
+
+
+def test_the_next_run_does_not_reprompt_the_set_key(fake_api,
+                                                    secrets_path):
+    """Run 2 after a partial skip: the keys already set are not
+    re-prompted (the wizard prompts ONLY for what is missing) - the
+    repeated-run experience the owner reported (the signup page
+    re-opening for completed keys) is gone."""
+    secrets_path.write_text(
+        "google_cse_api_key: gkey-TEST\n", encoding="utf-8")
+    import yaml as yaml_mod
+
+    store = yaml_mod.safe_load(secrets_path.read_text(encoding="utf-8"))
+
+    def existing(name):
+        return (store or {}).get(name)
+
+    prompts: list[str] = []
+
+    def prompting_input(prompt):
+        prompts.append(prompt)
+        return ""
+
+    rows = run_setup_keys(
+        providers=_providers(fake_api), secrets_path=secrets_path,
+        existing=existing, open_browser=lambda url: None,
+        input_fn=prompting_input, restrict=False)
+    by = {r["provider"]: r for r in rows}
+    assert by["google"]["state"] == "skipped"
+    # ONLY the missing key was prompted (the API key was not re-asked)
+    google_prompts = [p for p in prompts if "google" in p]
+    assert len(google_prompts) == 1
+    assert "google_cse_id" in google_prompts[0]
+
+
 def test_network_error_is_reported_not_crash(fake_api, secrets_path,
                                              monkeypatch):
     import buyerintel.setup_keys as sk

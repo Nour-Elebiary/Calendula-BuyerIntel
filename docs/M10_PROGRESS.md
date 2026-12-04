@@ -13,23 +13,50 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: M10.9.11b.5 (the SUNAT portal verification) committed pending
-  the full suite — the BOL build order (11b.1-.5) is COMPLETE. Then:
-  M9.8 cleanup (tick the finished M9 boxes, mark `buyerintel enrich`
-  as a developer command, the dead-code pass incl. the legacy
-  challenges.solve_captcha) when convenient; the push when the owner
-  wants it.
-- Files touched (M10.9.11b.5): `src/buyerintel/shipments/sunat.py`
-  (NEW), `src/buyerintel/cli.py` (shipments-sunat),
-  `tests/test_sunat.py` (NEW, 7), tests/fixtures/sunat/ (3 captured
-  fixtures), `config/shipments.yaml` (the pe_sunat row's notes + the
-  http base), `docs/M10_CAPTURE_LOG.md` (+1 row), this file.
-- Next exact step: read the counts from the full-suite junit,
-  substitute, commit `M10.9.11b.5: ...`, verify a clean tree.
+- Task: M10.9.12 (the setup-keys tab-doubling fix) committed — the
+  BOL build order (11b.1-.5) and the adoption queue are COMPLETE.
+  Then: M9.8 cleanup (tick the finished M9 boxes, mark
+  `buyerintel enrich` as a developer command, the dead-code pass
+  incl. the legacy challenges.solve_captcha) when convenient; the
+  push when the owner wants it. The owner-side runtime steps:
+  the GEMINI_API_KEY secret, the SearXNG container, the camoufox
+  binary, the playwright chromium, and the browser captures for the
+  pending legs (the ImportYeti rendered search, the SUNAT results).
+- Note: b.5 and M10.9.12 share ONE green full-suite run (the tree
+  carried both when it ran; no code changed between the commits) —
+  both entries cite the same junit honestly.
+- Next exact step: M9.8 cleanup or the push, on the owner's word.
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.9.12** (2026-12-04) the setup-keys tab-doubling fix (the
+  owner's report: the 4 signup pages opening twice, ~8 tabs in
+  Brave). Root-caused LIVE: one `webbrowser.open` call opens exactly
+  ONE tab on this machine (the reproduction) - the doubling was the
+  FLOW: the wizard discarded keys pasted before an Enter-skip (the
+  Google provider needs two entries; paste the key, skip the ID, and
+  the key was thrown away) so every re-run re-opened the same signup
+  pages, and Brave's session restore stacked the previous run's 4
+  tabs on top. The fix in setup_keys.py: the partial progress
+  PERSISTS (the keys entered in a session are written even when the
+  run is skipped), already-set keys are never re-prompted (and never
+  re-opened), and the skip row names exactly what is still missing -
+  re-runs now converge. The explanation documented in
+  SETUP_KEYS_GUIDE.md. Acceptance:
+
+  ```text
+  $ uv run pytest tests/test_setup_keys.py -q
+  13 passed (2 new: the partial-skip persistence + the no-reprompt convergence)
+
+  $ uv run pytest    # full suite
+  1752 passed / 0 failed / 3 skipped
+  (junitxml: tests=1752 failures=0 errors=0 skipped=3)
+
+  $ uv run --with ruff ruff check src/buyerintel/setup_keys.py tests/test_setup_keys.py
+  All checks passed!
+  ```
 
 - [x] **M10.9.11b.5** (2026-12-04) the SUNAT portal verification +
   connector (the BOL build order's LAST task): verified LIVE — the

@@ -198,3 +198,28 @@ uv sync --extra pdf-lists   # pdfplumber, MIT, local (no key, no network beyond 
 Then: `uv run buyerintel sources-harvest-pdf <pdf-url> --column 0` - the company names go into the
 Company table (match-or-create, re-runs dedupe). No key, nothing to configure. Per-PDF column recipes
 arrive with the per-source recipe work.
+
+## Why the setup pages opened twice (the owner's report, 2026-12-04)
+
+**The symptom:** running `buyerintel setup-keys` ended up with ~8
+browser tabs instead of 4 - the four signup pages (NopeCHA, Webshare,
+Brave, Programmable Search Engine) appearing twice.
+
+**The cause (two stacked effects):**
+
+1. The wizard DISCARDED keys pasted before an Enter-skip: Google needs
+   two entries (the API key + the search-engine ID); paste the first,
+   press Enter on the second, and the first was thrown away - the
+   provider never completed, so EVERY re-run re-opened the same signup
+   pages.
+2. Brave's "continue where you left off" session restore then
+   resurrected the previous run's 4 tabs on top of the new 4 - the
+   visible ~8.
+
+**The fix:** partial progress now persists - the keys entered in a
+session are written even when the run is skipped, and already-set keys
+are never re-prompted (and never re-opened). A re-run converges: each
+run completes a bit more, and the signup pages stop coming back. The
+skip row names exactly what is still missing. One verified fact from
+the reproduction: a single `webbrowser.open` call on this machine
+opens exactly one tab - the doubling was the flow, not the primitive.
