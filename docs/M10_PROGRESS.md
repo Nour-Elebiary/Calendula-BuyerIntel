@@ -25,9 +25,12 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
   DEVELOPER help), tests (3 deleted with the dead code, +1 the help
   pin), `docs/DECISIONS.md` (the M9.8 row),
   `docs/M9_PROGRESS.md` (the M9.7.5 + M9.8 ticks), this file.
-- Next exact step: the timed-e2e + full-suite chain
-  (`m98_e2e.xml`/`m98_full.xml`), substitute, commit `M9.8: ...`,
-  then `git push origin main`.
+- Next exact step: none - **everything is committed and pushed**
+  (origin/main at 1b4dd34, M9.8 included). What remains is entirely
+  owner-side runtime: the GEMINI_API_KEY secret, the SearXNG
+  container, the camoufox binary, the playwright chromium, and the
+  browser captures for the pending legs (the ImportYeti rendered
+  search, the SUNAT results rows).
 
 ## Completed (task, date, proof)
 
