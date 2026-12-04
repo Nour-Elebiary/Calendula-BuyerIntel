@@ -66,6 +66,13 @@ gdelt:
   max_records: 25
   inter_call_seconds: 1.5     # polite pacing on the free API
 
+bulk:
+  # Published bulk CSV/TSV files (the owner's adoption, M10.9.11.4):
+  # USDA GATS bulk, FAOSTAT bulk, any agency's dataset - one polite
+  # download per dataset, imported by the trademap importer's machinery.
+  enabled: true
+  max_bytes: 52428800         # 50 MB - a bulk file, not a mirror
+
 trends:
   enabled: true               # pytrends occasionally breaks; failures are logged, not fatal
   timeframe: "today 5-y"

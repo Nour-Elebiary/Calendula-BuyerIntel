@@ -13,25 +13,45 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: M10.9.11.3 (the PDF-list harvester) committed pending the
-  full suite; then: M10.9.11.4 (bulk datasets - the trademap CSV
-  importer path), .5 (class templates); then M10.9.11b the BOL build
-  order (the plan committed: 4cb5d54; .1 is the ImportYeti product/HS
-  search flow).
-- Files touched (M10.9.11.3): `src/buyerintel/sources/pdf_lists.py`
-  (NEW), `src/buyerintel/cli.py` (sources-harvest-pdf),
-  `pyproject.toml` (+the pdf-lists extra), uv.lock,
-  `tests/test_pdf_lists.py` (NEW, 6) +
-  `tests/fixtures/pdf/pdf-test.pdf` (the captured fixture),
-  `docs/M10_CAPTURE_LOG.md` (+1 row),
-  `docs/SETUP_KEYS_GUIDE.md` (the pdfplumber section), this file.
+- Task: M10.9.11.4 (the bulk-dataset connector) committed pending the
+  full suite; then: M10.9.11.5 (class templates); then M10.9.11b the
+  BOL build order (the plan committed: 4cb5d54; .1 is the ImportYeti
+  product/HS search flow).
+- Files touched (M10.9.11.4): `src/buyerintel/market/bulk.py` (NEW),
+  `src/buyerintel/cli.py` (market-bulk), `config/market.yaml` (the
+  bulk block), `tests/test_market_bulk.py` (NEW, 5),
+  `docs/M10_CAPTURE_LOG.md` (+1 row), this file.
 - Next exact step: read the counts from
-  `$env:TEMP\opencode\pdflist_full.xml`, substitute, commit
-  `M10.9.11.3: ...`, verify a clean tree; then M10.9.11.4 (bulk).
+  `$env:TEMP\opencode\bulk_full.xml`, substitute, commit
+  `M10.9.11.4: ...`, verify a clean tree; then M10.9.11.5 (class
+  templates).
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.9.11.4** (2026-12-04) the bulk-dataset connector (the
+  owner's adoption): `market/bulk.py` NEW (import_bulk_csv - one
+  polite download through the 50 MB budget -> DELEGATES to the tested
+  trademap importer via a temp file: the delimiter sniff, the preamble
+  skip, the broad column aliases, the idempotent upserts - NO new
+  parsing; a fetch failure/oversized body/non-CSV body/0-row result =
+  an honest error entry) + the `market-bulk` CLI + the market.yaml
+  `bulk` block. USDA GATS bulk/FAOSTAT bulk are plain published files
+  (no live capture needed; the capture-log row records the pattern).
+  A7: the fetch is faked. Acceptance:
+
+  ```text
+  $ uv run pytest tests/test_market_bulk.py tests/test_cli.py -q
+  8 passed
+
+  $ uv run pytest    # full suite
+  1715 passed / 0 failed / 3 skipped
+  (junitxml: tests=1715 failures=0 errors=0 skipped=3)
+
+  $ uv run --with ruff ruff check src/buyerintel/market/bulk.py src/buyerintel/cli.py tests/test_market_bulk.py
+  All checks passed!
+  ```
 
 - [x] **M10.9.11.3** (2026-12-04) the PDF-list harvester (the
   owner's adoption): `sources/pdf_lists.py` NEW (extract_pdf - the

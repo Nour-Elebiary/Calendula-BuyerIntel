@@ -169,6 +169,30 @@ def _open_market_session():
     return session
 
 
+@app.command("market-bulk")
+def market_bulk(
+    url: str = typer.Argument(...,
+                              help="A bulk CSV/TSV URL (GATS, FAOSTAT "
+                                   "bulk, any agency dataset)."),
+    source: str = typer.Option("bulk", "--source",
+                               help="The source tag for the audit trail."),
+) -> None:
+    """Bulk-dataset import (M10.9.11.4, the owner's adoption): one
+    polite download -> trade_flow via the trademap importer's
+    machinery (delimiter sniff, preamble skip, aliases, idempotent)."""
+    from buyerintel.market.bulk import import_bulk_csv
+
+    session = _open_market_session()
+    try:
+        stats = import_bulk_csv(session, url, source=source)
+        session.commit()
+        typer.echo(stats.summary())
+        for err in stats.errors:
+            typer.echo(f"  error: {err}")
+    finally:
+        session.close()
+
+
 @app.command("market-gdelt")
 def market_gdelt() -> None:
     """Fetch GDELT news-volume signals per product (M10.9.10): the free
