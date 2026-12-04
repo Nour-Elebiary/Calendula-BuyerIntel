@@ -13,25 +13,62 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: M10.9.11.5 (the class templates) committed pending the full
-  suite; M10.9.11 COMPLETE (all five kinds). Then M10.9.11b the BOL
-  build order (the plan committed: 4cb5d54): .1 the ImportYeti
-  product/HS search flow (the live capture on the owner's machine is
-  the prerequisite), .2 the country-matrix module, .3 the aggregate
-  connectors, .4 the SHIPMENTS_SCAN job, .5 the portal recipes.
-- Files touched (M10.9.11.5): `config/templates/exhibitor_list.yaml`
-  + `config/templates/member_directory.yaml` (NEW),
-  `src/buyerintel/sources/recipes.py` (the template key + the loader +
-  the merge), `tests/test_recipe_templates.py` (NEW, 6),
-  `docs/M10_CAPTURE_LOG.md` (+1 row), this file.
+- Task: M10.9.11b.1 (the ImportYeti product/HS search flow)
+  committed pending the full suite; then the BOL build order: .2 the
+  country-matrix module (the disclosure-countries list + the
+  per-portal recipe stubs + the shipments-sources CLI), .3 the
+  aggregate connectors (Comtrade tables the forecast consumes -
+  comtrade.py exists; the HS market tables), .4 the SHIPMENTS_SCAN
+  job, .5 the portal recipes (SUNAT first - the live verification IS
+  the fixture capture, on the owner's machine).
+- Files touched (M10.9.11b.1): `src/buyerintel/shipments/
+  product_search.py` (NEW), `tests/test_importyeti_product_search.py`
+  (NEW, 9), tests/fixtures/importyeti/ (4 captured fixtures:
+  company_profile.html, supplier_profile.html, search_shell.html,
+  cf_challenge.html), `docs/M10_CAPTURE_LOG.md` (+2 rows), this file.
 - Next exact step: read the counts from
-  `$env:TEMP\opencode\tpl_full.xml`, substitute, commit
-  `M10.9.11.5: ...`, verify a clean tree; then M10.9.11b.1
-  (ImportYeti - the live capture first).
+  `$env:TEMP\opencode\iyproduct_full.xml`, substitute, commit
+  `M10.9.11b.1: ...`, verify a clean tree; then M10.9.11b.2 (the
+  country matrix).
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.9.11b.1** (2026-12-04) the ImportYeti product/HS search
+  flow (the BOL build order's first task; the owner's adoption):
+  `shipments/product_search.py` NEW - `parse_search_results` (the
+  honest state machine: challenge (the captured CF managed challenge,
+  marker `_cf_chl_opt`; the beacon path is on every page, NOT a
+  state) / skeleton (the captured Next.js shell - the rows are
+  client-rendered over plain HTTP, the JSON endpoints 403) / ok (the
+  rendered `/company/<slug>` anchors, deduped) / empty); never
+  invents rows. `parse_counterpart_table` (the REAL profile DOM from
+  the captured company + supplier fixtures: the row cells [name+
+  location+link, activity bar, shipments count + descriptions,
+  filler]; the linked rows only - the 'Missing in source document'
+  marker rows skipped honestly) -> the buyer's suppliers AND the
+  supplier's customers (both directions of the lead map).
+  `search_companies` (match-or-create candidates via the csv
+  importer's helper) + `run_for_product` (search -> the existing
+  per-company run). The fetch is a SEAM (`_default_search_fetch` =
+  plain HTTP, the captured verdict: challenge/skeleton; the owner's
+  rung-3 browser fetch plugs in without a redesign - the ladder
+  handles the challenge). 4 fixtures banked (the company + supplier
+  profiles, the search shell, the CF challenge). A7: no network.
+  Acceptance:
+
+  ```text
+  $ uv run pytest tests/test_importyeti_product_search.py tests/test_shipments_base.py tests/test_shipments_us_bol.py -q
+  21 passed
+
+  $ uv run pytest    # full suite
+  1730 passed / 0 failed / 3 skipped
+  (junitxml: tests=1730 failures=0 errors=0 skipped=3)
+
+  $ uv run --with ruff ruff check src/buyerintel/shipments/product_search.py tests/test_importyeti_product_search.py
+  All checks passed!
+  ```
 
 - [x] **M10.9.11.5** (2026-12-04) the class templates (the owner's
   adoption; the last source-side kind): `config/templates/` NEW
