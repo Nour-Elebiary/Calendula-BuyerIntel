@@ -15,16 +15,18 @@ def test_settings_loads_all_config_files():
     assert settings.products, "products.yaml must be present"
 
 
-def test_network_egress_defaults_to_auto_never_tor():
-    """Owner overrides: 03_ADDITIONS (2026-11-14) set mode: direct; 05_M10
-    section 1 (2026-11-30) reversed it to mode: auto (direct first for easy
-    hosts, the proxy pool for configured-hard hosts and after any block).
-    Tor is never a default - it stays a targeted per-site fallback."""
+def test_network_egress_defaults_to_auto_tor_fallback_enabled():
+    """Owner overrides: 03_ADDITIONS (2026-11-14) set mode: direct;
+    05_M10 section 1 (2026-11-30) reversed it to mode: auto; the owner's
+    2026-12-04 override enables the Tor CLIENT as the targeted fallback
+    exit (the pool's tor row, synced by access/tor.py). Tor is still
+    never a DEFAULT egress mode, and still never a relay/exit node
+    (the 2026-11-14 boundary)."""
     network = load_yaml("network.yaml")
     assert network["mode"] == "auto"
     assert network["proxy"]["enabled"] is False   # empty pool until the owner adds proxies
-    assert network["tor"]["enabled"] is False
-    assert network["tor"]["per_site"] == []  # nothing routes via tor by default
+    assert network["tor"]["enabled"] is True      # the client fallback (2026-12-04)
+    assert network["tor"]["per_site"] == []       # nothing routes via tor by default
 
 
 def test_weights_sum_to_100():

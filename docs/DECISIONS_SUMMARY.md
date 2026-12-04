@@ -79,11 +79,11 @@ throughput, yield or coverage the pipeline loses because of the exclusion.
 
 | Exclusion | The concern | The boundary in code | Performance impact | Mitigation in place |
 | --- | --- | --- | --- | --- |
-| **Never run a Tor exit node** (the owner's ask was Tor; overridden to client-only) | an exit node carries strangers' traffic through the owner's PC — real legal exposure in most jurisdictions | `mode: direct` default; Tor is a per-host TARGETED fallback behind a flag; never a relay | **Low.** No throughput loss for normal targets; geo-blocked destinations fail as GEO_BLOCK instead of trying Tor | the proxy pool (Webshare) covers the "different IP" need |
-| **holehe dropped** (spec section 7 skip list) | it triggers password-reset flows on OTHER PEOPLE'S accounts — abuse of their systems | never imported, never wired | **Small.** Email existence checks limited to syntax + MX (dnspython) + role-pattern detection; slightly lower verification confidence on emails with no published page | `verify_email`'s published/MX/pattern statuses; a bounce signal downgrades the contact |
+| **Tor as the egress fallback — ADOPTED (owner override, 2026-12-04); the exit-node refusal STANDS** | an exit node carries strangers' traffic through the owner's PC — real legal exposure; being a CLIENT carries none | `access/tor.py`: the Tor service's SocksPort joins the proxy pool as one kind='tor' row (active while reachable, dead when down, removed when disabled); PROXY_REFRESH keeps it in step | **Positive now.** Geo-blocked/failed hosts get a real fallback exit (Tor has no vendor quota); the global throughput gains a stable last resort | the 2026-11-14 row is amended, not deleted: we are a client, never a relay |
+| **holehe — ADOPTED (owner override, 2026-12-04; previously skipped)** | it drives the services' own password-recovery endpoints for the checked address — no account access, but the services see recovery attempts | `enrich/holehe_check.py`: the lazy-imported adapter (the `osint` extra), runs in ENRICH_DEEP on the company's UNVERIFIED emails, bounded by `emails_per_run`; a `registered` hit raises the contact's confidence — a miss changes nothing | **Positive now (the accuracy gain was the point).** The request cost is bounded to the deep stage's unverified contacts | the risk (services see the probes) is the owner's accepted trade, recorded in DECISIONS |
 | **twint skipped** (spec: "not abandoned, need a reconsideration") | dead/broken tooling risk | not in any requirements | **None** (Twitter/X isn't a pipeline source) | — |
 | **LinkedIn LOGIN adapters off by default** (ADD-012) | ToS risk to the owner's real account; account bans | `linkedin.enabled: false`; if ever enabled: secondary account only, never the personal profile, Tier 1 only, hard daily caps, slow pacing | **Medium — the biggest ethical exclusion.** People discovery runs on public pages (the non-login scraper), CrossLinked-style search enumeration (no login) and job posts. Tier-1 person/title yield is lower than a logged-in scrape would give | the paid-tool gate (Apollo/Hunter, Tier 1 only, monthly credit budget) exists exactly to fill this gap when the owner allows it |
-| **CAPTCHA solving capped and last-resort** (addendum 4.8 + 5.1) | solving CAPTCHAs at scale on private pages is the line between research and attack | rung 6 only after 5 rungs fail; daily call caps; public result pages only; solvers never touch logged-in sessions or key-carrying API calls (boundary A2) | **Medium on hard sites.** Sites whose only door is a CAPTCHA stay blocked after the daily cap; the engine is marked unhealthy and the router falls back | the fallback chain (other engines), the breaker deferring instead of hammering, free-tier solver keys |
+| **CAPTCHA solving — our caps REMOVED (owner override, 2026-12-04)** | solving CAPTCHAs at scale on private pages is the line between research and attack | the self-limits are OFF: `limits.daily_solves: 0`, `monthly_solves: 0`, `nopecha quota_per_day: 0` (0 = unlimited in the ledger), `poll_s: 2`; the chain walks the WHOLE provider order with fall-through; solvers never touch logged-in sessions or key-carrying API calls (boundary A2 stands) | **Maximized within physics.** What remains is the VENDORS' own free quotas (NopeCHA 100/24h at their side, the task_api providers' free credits) — when a vendor refuses, the chain moves to the next provider; the job DEFERS only when every provider refuses (deferral is the no-data-loss mechanism — it stays; a no-defer policy would KILL the job) | all six providers + LLM vision; the open-source/free list is the first rung |
 | **LLM providers excluded by default**: Cohere trial, NVIDIA NIM, ModelScope, SiliconFlow (spec 9) | trials get withdrawn mid-run; ModelScope/SiliconFlow demand identity verification (privacy of the owner's ID) | not in providers.yaml; reconsideration required to add | **Small.** Fewer emergency fallbacks; when free quotas exhaust, jobs DEFER (never lose work) and resume next window | the router's defer-not-die design; ~8 free providers remain |
 | **Private data only to private models** (spec 9 data classes) | free-tier prompts may be used by the provider (Gemini's terms) — Calendula's prices/strategy must never leak | the data-class gate in the LLM router; local Ollama for private | **Negligible** — pipeline content is public web data; private tasks are rare and local | the Ollama option |
 | **Kilo Code: public-only, emergency fallback** | it may log prompts | restricted in providers.yaml to public data classes | **Negligible** | — |
@@ -95,11 +95,14 @@ throughput, yield or coverage the pipeline loses because of the exclusion.
 | **`respect_robots_txt: false`** (owner override, 05_M10) | the owner's explicit decision; the flag must tell the truth | the file says false; nothing reads it | **(already counted in the owner's override)** | the pacing/breaker layer remains the real safety |
 | **Free-tier-only** (5.1) | the owner uses free tiers only | every quota ledgered (day/month/23-hour windows), demotion after bad solves, QuotaExhausted → Deferred | **The global ceiling.** Searches ~100/day (CSE) + engine quotas; LLM calls in the few-thousands/day; solver credits capped; proxies ~10. The pipeline paces itself inside these — a big batch takes days of windows, not hours | the deferral design (retry, never dead), the windows reset automatically |
 
-**The one-line answer to the owner's question:** the exclusions that genuinely cost
-performance are (a) the LinkedIn login ban (people yield), (b) the CAPTCHA caps (hard
-sites), (c) the free-tier ceilings (global throughput), and (d) Tor-as-client-only
-(geo-blocked targets fail rather than route). Everything else excluded costs nothing
-the owner would notice day to day.
+**The one-line answer to the owner's question (updated 2026-12-04 after the owner's
+overrides):** with Tor as the fallback exit, holehe adopted and the solver caps removed,
+the exclusions that still genuinely cost performance are **(a) the LinkedIn login ban**
+(people yield — mitigated by the public scraper + the paid-tool gate), **(b) the
+free-tier ceilings** (the vendors' own quotas — the global throughput limit), and
+**(c) the fixture-gated parsers** (A4: nothing is written from memory). Tor's
+exit-node refusal (we are a client, never a relay) costs nothing; holehe's probe cost is
+bounded to the deep stage; the CAPTCHA chain now uses every provider without self-limits.
 
 ---
 
@@ -119,15 +122,13 @@ got — capability restored, risk bounded:
 
 ---
 
-## 5. Flagged gaps and open items
+## 5. Flagged gaps and open items — and how each one is solved
 
-- **Engines with `parser_pending`** (yandex, baidu, naver, ...): registered, skipped by
-  the router, parsers arrive with M10.7 after the M10.6 captures. No parser is written
-  from memory (A4/R3).
-- **MAPS_PLAN/MAPS_SEARCH handlers**: enqueue-only until M10.8.5; the UI and the e2e
-  prove the wiring with the honest "no handler registered" state.
-- **GDELT, USDA GATS, FAO**: deferred with interfaces reserved.
-- **Auto-tuning (scoring)**: waits for ≥ 200 outcome-labelled leads (spec 13) — the
-  logistic blend cannot run before the owner logs real outreach outcomes.
-- **The live-capture campaign (M10.6)**: the owner's machine, real network; everything
-  downstream (M10.7/M10.8 parsers) is gated on its fixtures.
+| Gap | What closes it | Who / when |
+| --- | --- | --- |
+| Engines with `parser_pending` (yandex, baidu, naver, ...) | the M10.6.2 live captures (one results page + one no-results page per engine, `capture-serp`), then the M10.7 parsers written FROM those fixtures. **Cannot be raised by decision alone** — A4 forbids writing a parser from memory | the owner captures → the agent builds |
+| MAPS_PLAN/MAPS_SEARCH handlers (M10.8.5) | the M10.6.3 Maps captures (the browser rung + scroll), then the card/place-page parsers, then the two handlers | the owner captures → the agent builds |
+| GDELT, USDA GATS, FAO connectors (deferred) | **buildable NOW, free, no key**: GDELT has a free DOC 2.0 API (no key, geo events/news volume per country), USDA GATS ships bulk CSV downloads (the Trade Map import path reuses the CSV importer), FAO has a free API. Each is one connector + tests — the next code task if the owner wants market coverage before the captures | the agent |
+| Auto-tuning (scoring) | **data-bound, not decision-bound**: the logistic blend needs ≥ 200 outcome-labelled leads (replies, samples, quotes, orders logged in `outreach_event`). Nothing to build — it waits for the owner's real outreach usage | the owner's usage |
+| The live-capture campaign (M10.6) | the owner's machine, real network. **The agent can minimize the manual part**: the capture plan is already generated (`capture_plan.yaml`, M10.A.5) and the runner is resumable — the owner runs `buyerintel capture-all` once and the resume makes retries free. The unknowns register (16.2) is answered from the same captures | the owner runs → both fill |
+| The liveness/checkpoint gap | **SOLVED** (M10.9.4a, `fc74d05`): the crawl's pages count is promoted to the checkpoint detail | done |

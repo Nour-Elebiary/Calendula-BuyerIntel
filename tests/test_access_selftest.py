@@ -160,7 +160,9 @@ def test_quota_rows_used_and_left_per_provider(session_db):
     assert "nopecha" in by
     row = by["nopecha"]
     assert row["used_today"] == 2 and row["used_month"] == 3
-    assert row["left_today"] == 100 - 2    # quota_per_day from the config
+    # OWNER OVERRIDE 2026-12-04: daily_solves is 0 = unlimited - the
+    # ledger reports left_today None (no self-imposed cap)
+    assert row["left_today"] is None
 
 
 def test_cli_captcha_quota_prints_the_ledger(session_db):
@@ -173,7 +175,10 @@ def test_cli_captcha_quota_prints_the_ledger(session_db):
     result = runner.invoke(app, ["captcha-quota"])
     assert result.exit_code == 0, result.output
     assert "nopecha" in result.output
-    assert "2" in result.output and "98" in result.output
+    # OWNER OVERRIDE 2026-12-04: unlimited caps - the used count prints,
+    # the left column prints the unlimited marker
+    assert "2" in result.output
+    assert "-" in result.output
 
 
 # --------------------------------------------------------- engines-verify

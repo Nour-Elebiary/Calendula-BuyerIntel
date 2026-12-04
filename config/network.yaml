@@ -29,9 +29,12 @@ proxy:
   pool: []              # or a small paid/own proxy pool
 
 tor:
-  # Targeted fallback for a specific rate-limited site ONLY (SOCKS5 control port
-  # on localhost, standard Tor client - we are a client, never a relay/exit).
-  enabled: false
+  # OWNER OVERRIDE 2026-12-04: the Tor CLIENT joins the egress options as
+  # the targeted fallback - when the proxy pool (Webshare) fails for a
+  # host (blocks, geo-block), the tor proxy row synced into the pool by
+  # access/tor.py is the healthy exit the rotation falls to. We are a
+  # client, never a relay/exit node (the 2026-11-14 boundary stands).
+  enabled: true
   control_host: 127.0.0.1
   socks_port: 9050
   circuit_rotate_per_request: false

@@ -79,6 +79,11 @@ def proxy_refresh_job(session: Session, item: WorkItem) -> JobOutcome:
         stats = sync_file_proxies(session, read_proxy_file(path))
         files["added"] += stats.get("added", 0)
     gateways = sync_gateways(session, cfg.gateways)
+    # the owner override 2026-12-04: the Tor client joins the pool as
+    # the targeted fallback exit (upserted/removed by reachability)
+    from buyerintel.access import tor as tor_mod
+
+    tor_out = tor_mod.sync_tor_proxy(session)
     public: dict = {"fetched": 0, "added": 0}
     if cfg.public_sources.enabled:
         for url in cfg.public_sources.urls:
@@ -91,7 +96,8 @@ def proxy_refresh_job(session: Session, item: WorkItem) -> JobOutcome:
     return JobOutcome(result={"file_added": files["added"],
                               "gateway_added": gateways.get("added", 0),
                               "public_added": public["added"],
-                              "public_fetched": public["fetched"]})
+                              "public_fetched": public["fetched"],
+                              "tor": tor_out.get("status")})
 
 
 @register("PROXY_SYNC_WEBSHARE")

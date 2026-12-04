@@ -93,3 +93,16 @@ paid_gate:
   credit_cost:
     apollo: 1.0
     hunter: 1.0
+
+osint:
+  # The owner's override (2026-12-04): holehe (the email-registration
+  # OSINT check, ~120 password-recovery probes per email against the
+  # services) is ON - the accuracy trade is recorded in DECISIONS. The
+  # sweep runs in ENRICH_DEEP on the company's UNVERIFIED emails only;
+  # emails_per_run is the BUDGET GUARD for the request cost, not a cap
+  # on what one email's check does. The package lives in the optional
+  # `osint` extra (missing = an honest skipped row, never a crash).
+  holehe:
+    enabled: true
+    emails_per_run: 3
+    timeout_s: 10

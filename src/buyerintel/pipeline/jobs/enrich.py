@@ -69,6 +69,71 @@ def enrich_light_job(session: Session, item: WorkItem) -> JobOutcome:
     )
 
 
+def _holehe_check(email: str, **kw) -> dict:
+    """The holehe sweep's seam (monkeypatched in the tests; the real
+    call is ~120 outbound requests per email - never in the suite)."""
+    from buyerintel.enrich.holehe_check import check_email_services
+
+    return check_email_services(email, **kw)
+
+
+def _holehe_cfg() -> dict:
+    from buyerintel.config import load_yaml
+
+    return ((load_yaml("enrich.yaml") or {}).get("osint") or {}).get(
+        "holehe") or {}
+
+
+def _holehe_limit() -> int:
+    cfg = _holehe_cfg()
+    if not cfg.get("enabled", True):
+        return 0
+    return int(cfg.get("emails_per_run", 3))
+
+
+def _holehe_sweep(session: Session, company) -> dict | None:
+    """The holehe email-registration sweep (the owner's override
+    2026-12-04): the company's UNVERIFIED emails (unverified /
+    pattern-guessed only - published/verified need no evidence), capped
+    by emails_per_run (a budget guard for the ~120-requests-per-email
+    cost, NOT a cap on one email's check). A `registered` hit raises
+    the contact's confidence; a miss changes NOTHING. Returns None
+    when there was nothing to check (no rows spent)."""
+    from sqlalchemy import select
+
+    from buyerintel.db.models import ContactPoint
+    from buyerintel.enrich.holehe_check import apply_registration_evidence
+
+    limit = _holehe_limit()
+    if limit <= 0:
+        return None
+    candidates = session.scalars(
+        select(ContactPoint)
+        .where(
+            ContactPoint.owner_type == "company",
+            ContactPoint.owner_id == company.id,
+            ContactPoint.kind == "email",
+            ContactPoint.verified_status.in_(["unverified", "pattern-guessed"]),
+        )
+        .order_by(ContactPoint.confidence.asc(), ContactPoint.id.asc())
+    ).all()
+    if not candidates:
+        return None
+    checked, updated, exists_on, missing = 0, 0, set(), 0
+    for contact in candidates[:limit]:
+        summary = _holehe_check(contact.value)
+        checked += 1
+        if summary.get("missing_package"):
+            missing += 1
+            continue
+        updated += apply_registration_evidence(session, company, summary,
+                                               [contact])
+        exists_on.update(summary.get("exists_on") or [])
+    return {"emails_checked": checked, "contacts_registered": updated,
+            "services": sorted(exists_on)[:12],
+            "missing_package": missing}
+
+
 def _set_needs(session: Session, company) -> None:
     """Recompute `company.needs` from the current stored state (s5.4)."""
     from sqlalchemy import select
@@ -98,13 +163,16 @@ def _set_needs(session: Session, company) -> None:
 @catches_deferred
 def enrich_deep_job(session: Session, item: WorkItem) -> JobOutcome:
     """Stage functions s3, s4, s6 (s6.2): search passes, social/job/archive
-    signals, shipments.
+    signals, shipments. Then the holehe email-registration sweep (the
+    owner's override 2026-12-04) on the company's UNVERIFIED emails -
+    a `registered` hit raises the contact's confidence (a real
+    verification signal; a miss changes nothing).
 
     Next: `SCORE` again IF new evidence changed the profile text - the
     change signal is not defined yet, so no next job here (the M9.4.2
     tier flow re-scores on tier change).
 
-    Payload: `{}`; entity: company. An unknown company is a ValueError."""
+    Payload: `{}`; entity: company. An unknown company is a ValueError -> dead."""
     from buyerintel.db.models import Company
     from buyerintel.enrich.engine import STAGE_JOB_STAGES, mark_stage
     from buyerintel.pipeline.worker import JobOutcome
@@ -114,6 +182,9 @@ def enrich_deep_job(session: Session, item: WorkItem) -> JobOutcome:
         raise ValueError(f"ENRICH_DEEP: company {item.entity_id} does not exist")
     engine = _make_engine(session)
     details = engine.run_stages(company, STAGE_JOB_STAGES["deep"])
+    osint = _holehe_sweep(session, company)
+    if osint is not None:
+        details["osint"] = osint
     mark_stage(session, company.id, "deep", "done", detail=details)
     return JobOutcome(result={"ok": True, "stages": details})
 

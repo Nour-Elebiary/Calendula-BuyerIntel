@@ -239,7 +239,13 @@ def test_proxy_refresh_job_resyncs_everything(session_db, tmp_path,
     item_id = enqueue(s, "PROXY_REFRESH", payload={})
     s.commit()
     access_jobs["PROXY_REFRESH"](s, s.get(WorkItem, item_id))
-    assert len(s.query(Proxy).all()) == 7
+    # OWNER OVERRIDE 2026-12-04: the refresh now also syncs the Tor
+    # client fallback row (kind='tor'; unreachable in tests -> dead,
+    # honest) - 7 pool rows + the 1 tor row
+    rows = s.query(Proxy).all()
+    assert len(rows) == 8
+    tor_row = [r for r in rows if r.source == "tor"]
+    assert len(tor_row) == 1 and tor_row[0].kind == "tor"
 
 
 def test_proxy_refresh_job_public_disabled_and_max_pool(session_db, tmp_path,

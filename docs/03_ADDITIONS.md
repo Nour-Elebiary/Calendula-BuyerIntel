@@ -223,3 +223,7 @@ The batch of nine repositories listed here was added by the user on 2026-11-14 a
 
 NopeCHALLC/nopecha-extension, ToddNieb/linkedin-profile-details-scraper-email-no-cookies-required, Kuduxaaa/botonomus, aydinnyunus/ai-captcha-bypass, vsmutok/FuckCaptcha, FlareSolverr/FlareSolverr, omkarcloud/botasaurus, zidansec/CloudPeler, D4Vinci/Scrapling.
 
+======== 2026/12/04 =========== New Addition =============
+https://github.com/NopeCHALLC?tab=repositories
+contains all the versions of nopecha ( JS, python, extenstions, etc... )
+

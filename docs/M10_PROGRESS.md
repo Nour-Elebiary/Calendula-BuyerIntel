@@ -13,20 +13,87 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: none in progress (M10.9.4a/b/c done and committed:
-  `fc74d05` the liveness fix, `c0a63c3` the decisions summary,
-  `d952043` the setup-keys guide; full suite 1641 passed / 0 failed /
-  3 skipped).
-- Next exact step: M9.8 (the M9 cleanup: dead-code check, mark
-  `buyerintel enrich` as a developer command, tick the finished M9
-  boxes) - small, can run next; then M10.6 (the owner's live
-  captures: `access-selftest` first, then the capture-serp campaign;
-  reCAPTCHA/Turnstile targets for NopeCHA per the guide) and the
-  M10.7/M10.8 parsers after those fixtures exist.
+- Task: the owner's overrides batch (M10.9.4d) in progress - the
+  full suite running before the commit.
+- Files touched: `src/buyerintel/access/tor.py` (NEW),
+  `src/buyerintel/enrich/holehe_check.py` (NEW),
+  `src/buyerintel/pipeline/jobs/enrich.py` (the holehe sweep),
+  `src/buyerintel/pipeline/jobs/access.py` (the Tor sync),
+  `config/access.yaml` (the caps -> 0), `config/network.yaml`
+  (tor enabled), `config/enrich.yaml` (the osint block),
+  `pyproject.toml` (+httpx[socks], +the osint extra), uv.lock,
+  `tests/test_tor_fallback.py` (NEW, 7), `tests/test_holehe_check.py`
+  (NEW, 6), `tests/test_access_config.py` (the pins),
+  `docs/DECISIONS_SUMMARY.md` (the overrides reflected),
+  `docs/M10_CAPTURE_LOG.md` (+1 holehe introspection row),
+  `docs/DECISIONS.md` (+1 override row), this file.
+- Next exact step: read the counts from
+  `$env:TEMP\opencode\override_full.xml`, substitute, commit
+  `M10.9.4d: ...`, verify a clean tree; then either M9.8 or the
+  GDELT/USDA/FAO connectors (free, no key, buildable now).
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.9.4d** (2026-12-04) THE OWNER'S OVERRIDES (2026-12-04,
+  the DECISIONS row) implemented:
+  - **Tor as the egress fallback** (`access/tor.py` NEW +
+    `httpx[socks]` in the deps + network.yaml `tor.enabled: true` +
+    the PROXY_REFRESH wiring): the Tor CLIENT's SocksPort joins the
+    proxy pool as ONE kind='tor' row - active while the port answers
+    a TCP connect, dead when the service is down (honest), removed
+    when disabled; PROXY_REFRESH keeps it in step on every daily
+    sweep. The boundary STANDS: we are a client, never a relay/exit
+    node. "Tor when Webshare falls" needs no new priority rule: a
+    cooled/blocked Webshare row naturally loses the rotation to the
+    healthy tor row (the vendor has no quota to run out of).
+  - **holehe adopted** (`enrich/holehe_check.py` NEW + the `osint`
+    extra in pyproject + config/enrich.yaml's `osint.holehe` block +
+    the ENRICH_DEEP wiring via `_holehe_sweep`): the email-registration
+    OSINT check (~120 password-recovery probes per email against the
+    services - no account access) on the company's UNVERIFIED emails
+    only; a `registered` hit raises the contact's confidence to 0.7+
+    and marks the status `registered`; a miss changes NOTHING; the
+    package missing is an honest skipped row. The probe cost is
+    bounded by `emails_per_run` (3) - a budget guard, not a cap on
+    what one email's check does. The risk recorded (DECISIONS).
+  - **The CAPTCHA self-limits removed**: config/access.yaml
+    `limits.daily_solves: 0`, `monthly_solves: 0`, nopecha
+    `quota_per_day: 0` (the ledger's 0 = unlimited),
+    `poll_s: 4 -> 2`. The chain walks the WHOLE provider order with
+    fall-through on every failure. The PHYSICAL limits remain (the
+    vendors' own free quotas - not ours to remove): when a vendor
+    refuses the chain moves on; the job DEFERS only when every
+    provider refuses - the deferral STAYS (it is the no-data-loss
+    mechanism; a no-defer policy would kill the job). The config pin
+    test updated to the owner's recorded values.
+  - **Full capability**: the rungs/escalation/Maps/browser stack were
+    already on (05_M10 s1); what remains is gated on external reality
+    (the M10.6 fixtures, the Maps captures, the 200 labeled leads) -
+    answered in DECISIONS_SUMMARY.md section 5 (the per-gap solve
+    plan; GDELT/USDA/FAO are buildable NOW, free, no key - the next
+    code task if wanted).
+  Acceptance:
+
+  ```text
+  $ uv run pytest tests/test_tor_fallback.py tests/test_holehe_check.py -q
+  13 passed   (7 tor + 6 holehe)
+
+  $ uv run pytest tests/test_access_config.py tests/test_ledger.py tests/test_solver_chain.py -q
+  39 passed   (the caps pins updated to the owner's values)
+
+  $ uv run pytest    # full suite
+  1654 passed / 0 failed / 3 skipped
+  (junitxml: tests=1654 failures=0 errors=0 skipped=3)
+
+  $ uv run --with ruff ruff check src/buyerintel/access/tor.py src/buyerintel/enrich/holehe_check.py src/buyerintel/pipeline/jobs/enrich.py src/buyerintel/pipeline/jobs/access.py tests/test_tor_fallback.py tests/test_holehe_check.py tests/test_access_config.py
+  All checks passed!
+  ```
+
+  A4: the holehe library surface introspected on the installed source
+  (the capture-log row); the config changes carry their loader/pin
+  tests; A7: every test fakes the outbound calls.
 
 - [x] **M10.9.4a** (2026-12-04) the liveness/checkpoint gap FIXED
   (flagged in the M10.9.4 DECISIONS row): the pipeline's

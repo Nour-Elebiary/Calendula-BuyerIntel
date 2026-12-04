@@ -58,9 +58,9 @@ captcha:
                   # the names confirmed on anti-captcha.com/apidoc (opened 2026-12-02); NO hCaptcha type is listed there
                   task_types: {recaptcha_v2: RecaptchaV2TaskProxyless, recaptcha_v3: RecaptchaV3TaskProxyless,
                                cloudflare_turnstile: TurnstileTaskProxyless, generic_image_captcha: ImageToTextTask}}
-    nopecha:     {kind: nopecha_token, base_url: 'https://api.nopecha.com', key_secret: nopecha_api_key, quota_per_day: 100, rolling_window_hours: 23}
+    nopecha:     {kind: nopecha_token, base_url: 'https://api.nopecha.com', key_secret: nopecha_api_key, quota_per_day: 0, rolling_window_hours: 23}   # 0 = unlimited (OWNER OVERRIDE 2026-12-04; the VENDOR's own 100/24h free quota still applies at their side - the chain falls through to the next provider when they refuse)
     llm_vision:  {kind: llm_vision, task: bulk_extraction, types: [image_text]}
-  limits: {daily_solves: 100, monthly_solves: 2500, max_wait_s: 180, poll_s: 4}   # 0 = unlimited; counts successful solves across all providers
+  limits: {daily_solves: 0, monthly_solves: 0, max_wait_s: 180, poll_s: 2}   # 0 = unlimited (OWNER OVERRIDE 2026-12-04: no self-imposed caps); counts successful solves across all providers
   proxyless: true          # use the *Proxyless task types unless a provider requires a proxy
   llm_vision: {min_len: 1, max_len: 12, charset: alnum}
 flaresolverr: {url: 'http://localhost:8191', session_ttl_min: 10, max_timeout_s: 90, use_sessions: true}

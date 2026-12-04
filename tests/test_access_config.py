@@ -35,8 +35,11 @@ def test_loads_the_shipped_access_yaml():
     assert cfg.proxies.sticky.requests == 25
     assert cfg.captcha.enabled is True
     assert cfg.captcha.proxyless is True
-    assert cfg.captcha.limits.daily_solves == 100
-    assert cfg.captcha.limits.monthly_solves == 2500
+    # OWNER OVERRIDE 2026-12-04: the captcha self-limits are OFF
+    # (0 = unlimited in the ledger); the vendors' own free quotas remain
+    assert cfg.captcha.limits.daily_solves == 0
+    assert cfg.captcha.limits.monthly_solves == 0
+    assert cfg.captcha.limits.poll_s == 2
     assert cfg.flaresolverr.url == "http://localhost:8191"
     assert cfg.sessions.persist is True
 
