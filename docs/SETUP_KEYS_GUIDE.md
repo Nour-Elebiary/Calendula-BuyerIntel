@@ -187,6 +187,29 @@ per language downloads the pack (a few hundred MB across languages). Two knobs:
 The contract (unchanged, M9.5.2): translation never blocks a search - a missing pack/failure = the English
 query; English variants are always kept alongside.
 
+# ONE ICON (2026-12-05): everything starts from a single shortcut
+
+`scripts\start_all.ps1` is the idempotent launcher: it checks the
+prerequisites (uv, .venv, secrets incl. gemini_api_key, the chromium +
+camoufox binaries, the SearXNG container, Tor on 9050) and STARTS
+nothing until they are all present - every MISSING line names the one
+command that fixes it (all one-time). When the checks pass it starts
+the scheduler + the worker HIDDEN (logs under data\logs; the worker's
+watchdog starts FlareSolverr itself), skips anything already running,
+then starts the Streamlit UI in a window and opens the browser on it.
+
+Setup (once):
+  powershell -ExecutionPolicy Bypass -File scripts\make_shortcut.ps1
+  -> a "Calendula BuyerIntel" shortcut appears on the Desktop.
+
+Check without starting anything:
+  powershell -ExecutionPolicy Bypass -File scripts\start_all.ps1 -CheckOnly
+
+Verified live 2026-12-05 (the -CheckOnly run on the owner's machine):
+parse-clean, starts nothing, and honestly named the then-missing
+gemini_api_key, the SearXNG container, the camoufox binary and the
+Tor note.
+
 ## pdfplumber (the owner's adoption, 2026-12-04 - the PDF-list harvester)
 
 Exhibitor catalogs and member directories ship as PDFs. The harvester:
