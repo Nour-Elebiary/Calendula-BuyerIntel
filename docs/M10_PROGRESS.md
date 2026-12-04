@@ -13,27 +13,54 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: M10.9.11b.1 (the ImportYeti product/HS search flow)
-  committed pending the full suite; then the BOL build order: .2 the
-  country-matrix module (the disclosure-countries list + the
-  per-portal recipe stubs + the shipments-sources CLI), .3 the
-  aggregate connectors (Comtrade tables the forecast consumes -
-  comtrade.py exists; the HS market tables), .4 the SHIPMENTS_SCAN
-  job, .5 the portal recipes (SUNAT first - the live verification IS
-  the fixture capture, on the owner's machine).
-- Files touched (M10.9.11b.1): `src/buyerintel/shipments/
-  product_search.py` (NEW), `tests/test_importyeti_product_search.py`
-  (NEW, 9), tests/fixtures/importyeti/ (4 captured fixtures:
-  company_profile.html, supplier_profile.html, search_shell.html,
-  cf_challenge.html), `docs/M10_CAPTURE_LOG.md` (+2 rows), this file.
+- Task: M10.9.11b.2 (the country matrix) committed pending the full
+  suite; then the BOL build order: .3 the aggregate connectors (the
+  Comtrade/USITC/Comext HS market tables the forecast + SCORE
+  consume - comtrade.py/comext.py exist; the market-table layer),
+  .4 the SHIPMENTS_SCAN job (per tracked HS code, diff the importer
+  set -> new entrants + supplier switches), .5 the portal recipes
+  (SUNAT first - the live verification IS the fixture capture, on the
+  owner's machine).
+- Files touched (M10.9.11b.2): `config/shipments.yaml`
+  (disclosure_countries), `src/buyerintel/shipments/country_matrix.py`
+  (NEW), `src/buyerintel/cli.py` (shipments-sources + the import of
+  sys), `tests/test_country_matrix.py` (NEW, 3),
+  `docs/M10_CAPTURE_LOG.md` (+1 row), this file.
 - Next exact step: read the counts from
-  `$env:TEMP\opencode\iyproduct_full.xml`, substitute, commit
-  `M10.9.11b.1: ...`, verify a clean tree; then M10.9.11b.2 (the
-  country matrix).
+  `$env:TEMP\opencode\matrix_full.xml`, substitute, commit
+  `M10.9.11b.2: ...`, verify a clean tree; then M10.9.11b.3 (the
+  aggregate connectors).
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.9.11b.2** (2026-12-04) the country-matrix module (the
+  BOL build order's second task): config/shipments.yaml
+  `disclosure_countries` NEW - 15 portal stubs (PE SUNAT first,
+  MX/PA/CR/CO/PY/UY/EC/CL, LK/PH/KE/IL `verify_live`; IN
+  `restricted` ~2019; TW `vendor_only`) each with base_url + the
+  recipe stub name + the legal notes (never pre-clearance or
+  confidential-kept fields; per-portal pacing). `shipments/
+  country_matrix.py` NEW (matrix_rows - one honest row per source:
+  us_bol `built`, csv_import the named `fallback`, the portals
+  `verify_live` with 'the live verification IS the fixture capture'
+  as the what_is_needed) + the `shipments-sources` CLI (17 rows; the
+  render console-encoding-sanitized - cp1256 crashed on the accented
+  portal names, the data stays pure UTF-8). Config-only, no new
+  capture needed (the plan doc, 4cb5d54). A7: no network. Acceptance:
+
+  ```text
+  $ uv run pytest tests/test_country_matrix.py tests/test_cli.py -q
+  6 passed
+
+  $ uv run pytest    # full suite
+  1733 passed / 0 failed / 3 skipped
+  (junitxml: tests=1733 failures=0 errors=0 skipped=3)
+
+  $ uv run --with ruff ruff check src/buyerintel/shipments/country_matrix.py src/buyerintel/cli.py tests/test_country_matrix.py
+  All checks passed!
+  ```
 
 - [x] **M10.9.11b.1** (2026-12-04) the ImportYeti product/HS search
   flow (the BOL build order's first task; the owner's adoption):

@@ -5,6 +5,7 @@ Commands are small, testable wrappers around library functions.
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import typer
@@ -167,6 +168,31 @@ def _open_market_session():
     session = get_session(settings.db_url)
     install_audit(type(session))
     return session
+
+
+@app.command("shipments-sources")
+def shipments_sources() -> None:
+    """The honest state of every shipment source (M10.9.11b.2, the BOL
+    build order): the built ones, the disclosure-country portal stubs
+    (verify_live - the live verification IS the fixture capture), and
+    the CSV fallback."""
+    from buyerintel.shipments.country_matrix import matrix_rows
+
+    def _safe(text: str) -> str:
+        # the Windows console may not carry the accented portal names
+        # (cp1256 et al.) - sanitize the RENDER, never the data
+        enc = sys.stdout.encoding or "utf-8"
+        return text.encode(enc, errors="replace").decode(
+            enc, errors="replace")
+
+    rows = matrix_rows()
+    for r in rows:
+        typer.echo(
+            _safe(f"{r['name']:12} [{r['state']}] {r['country']:4} "
+                  f"{r['portal']}"))
+        if r["what_is_needed"]:
+            typer.echo(f"             needed: {r['what_is_needed']}")
+    typer.echo(f"total: {len(rows)} sources")
 
 
 @app.command("market-bulk")

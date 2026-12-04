@@ -14,6 +14,107 @@ sources:
     pacing_s: 3
     max_companies_per_run: 25
 
+# The disclosure-country matrix (M10.9.11b.2, the BOL build order):
+# the national customs portals that publish company-level import
+# records BY LAW. Every portal is a recipe stub until its live
+# verification IS the fixture capture (the A4 rule; one portal per
+# build task, SUNAT first). state: verify_live (openly published -
+# verify the URL/DOM at build time) | restricted (partially closed -
+# verify what remains) | vendor_only (no public portal).
+# NEVER scrape pre-clearance or confidential-kept fields; per-portal
+# pacing applies (the plan's legal notes).
+disclosure_countries:
+  - country: PE
+    portal: SUNAT
+    base_url: https://www.aduanet.gob.pe
+    state: verify_live
+    recipe: pe_sunat
+    notes: "The first build target - the dashboards publish importers + FOB values per BOL."
+  - country: MX
+    portal: "Servicio de Administración Tributaria"
+    base_url: https://www.sat.gob.mx
+    state: verify_live
+    recipe: mx_sat
+    notes: "Padrón de importadores; the BOL-level export requires verification."
+  - country: PA
+    portal: "Autoridad Marítima de Panamá"
+    base_url: https://www.panamaportals.gob.pa
+    state: verify_live
+    recipe: pa_amm
+    notes: "Manifests through the maritime authority; verify the search UI."
+  - country: CR
+    portal: "Ministerio de Hacienda"
+    base_url: https://www.hacienda.go.cr
+    state: verify_live
+    recipe: cr_hacienda
+    notes: "TICA customs records; verify the public search."
+  - country: CO
+    portal: DIAN
+    base_url: https://www.dian.gov.co
+    state: verify_live
+    recipe: co_dian
+    notes: "Import declarations (Declaración de Importación); verify the open datasets."
+  - country: PY
+    portal: DNIT
+    base_url: https://www.dnit.gov.py
+    state: verify_live
+    recipe: py_dnit
+    notes: "Open import data portal (the former DNA); verify the coverage."
+  - country: UY
+    portal: "Dirección Nacional de Aduanas"
+    base_url: https://www.aduanas.gub.uy
+    state: verify_live
+    recipe: uy_dna
+    notes: "Verify the public manifest search."
+  - country: EC
+    portal: "Servicio Nacional de Aduana del Ecuador"
+    base_url: https://www.aduana.gob.ec
+    state: verify_live
+    recipe: ec_cae
+    notes: "Ecuapass declarations; verify the public access level."
+  - country: CL
+    portal: "Servicio Nacional de Aduanas"
+    base_url: https://www.aduana.cl
+    state: verify_live
+    recipe: cl_aduana
+    notes: "Verify the published import statistics granularity."
+  - country: LK
+    portal: "Sri Lanka Customs"
+    base_url: https://www.customs.gov.lk
+    state: verify_live
+    recipe: lk_customs
+    notes: "Verify the ASYCUDA-world public reports."
+  - country: PH
+    portal: "Bureau of Customs"
+    base_url: https://customs.gov.ph
+    state: verify_live
+    recipe: ph_boc
+    notes: "Verify the issuance/statistics granularity."
+  - country: KE
+    portal: "Kenya Revenue Authority"
+    base_url: https://www.kra.go.ke
+    state: verify_live
+    recipe: ke_kra
+    notes: "Simba system reports; verify the public access."
+  - country: IL
+    portal: "Israel Tax Authority - Customs"
+    base_url: https://customs.mof.gov.il
+    state: verify_live
+    recipe: il_customs
+    notes: "Verify the published import data."
+  - country: IN
+    portal: "Central Board of Indirect Taxes & Customs"
+    base_url: https://www.cbic.gov.in
+    state: restricted
+    recipe: in_cbic
+    notes: "Bill-of-level disclosure restricted ~2019 - verify what remains openly searchable."
+  - country: TW
+    portal: "Customs Administration, MOF"
+    base_url: https://web.customs.gov.tw
+    state: vendor_only
+    recipe: tw_customs
+    notes: "Vendor-only per the research - no public BOL search expected."
+
 csv_import:
   # Generic CSV importer (any country's bill-of-lading export). Column
   # aliases below map the canonical fields; extend them for a new layout
