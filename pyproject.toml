@@ -47,6 +47,9 @@ stealth-hcaptcha = [
 translation = [
     "argostranslate>=1.9",
 ]
+pdf-lists = [
+    "pdfplumber>=0.11",
+]
 
 [dependency-groups]
 dev = [

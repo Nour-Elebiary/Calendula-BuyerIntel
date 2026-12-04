@@ -769,6 +769,40 @@ def _echo_preview(prep) -> None:
         typer.echo(f"  confidence {proposal.confidence:.2f}")
 
 
+@app.command("sources-harvest-pdf")
+def sources_harvest_pdf(
+    url: str = typer.Argument(..., help="A PDF list URL (exhibitor catalog, member directory)."),
+    column: int = typer.Option(0, "--column",
+                               help="The table column the company names live in (0-based)."),
+    max_companies: int = typer.Option(200, "--max",
+                                      help="The per-run company budget."),
+) -> None:
+    """PDF-list harvesting (M10.9.11.3, the owner's adoption): one PDF
+    -> the text/tables extracted (pdfplumber) -> the company names into
+    the Company table (match-or-create; re-runs dedupe)."""
+    from buyerintel.config import load_settings
+    from buyerintel.db.audit import install_audit
+    from buyerintel.db.engine import get_engine, get_session, init_db
+    from buyerintel.sources.pdf_lists import harvest_pdf_list
+
+    settings = load_settings()
+    get_engine(settings.db_url)
+    init_db(settings.db_url)
+    install_audit(settings.db_url)
+    session = get_session(settings.db_url)
+    try:
+        out = harvest_pdf_list(session, url, column=column,
+                               max_companies=max_companies)
+        session.commit()
+        typer.echo(
+            f"pages: {out['pages']}, rows seen: {out['rows_seen']}, "
+            f"created: {out['created']}, matched: {out['matched']}")
+        for err in out["errors"]:
+            typer.echo(f"  error: {err}")
+    finally:
+        session.close()
+
+
 @app.command("sources-discover-cdx")
 def sources_discover_cdx(
     domain: str = typer.Argument(..., help="A domain, e.g. messe-frankfurt.de"),

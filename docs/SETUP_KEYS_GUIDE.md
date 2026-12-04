@@ -186,3 +186,15 @@ per language downloads the pack (a few hundred MB across languages). Two knobs:
 
 The contract (unchanged, M9.5.2): translation never blocks a search - a missing pack/failure = the English
 query; English variants are always kept alongside.
+
+## pdfplumber (the owner's adoption, 2026-12-04 - the PDF-list harvester)
+
+Exhibitor catalogs and member directories ship as PDFs. The harvester:
+
+```text
+uv sync --extra pdf-lists   # pdfplumber, MIT, local (no key, no network beyond the PDF itself)
+```
+
+Then: `uv run buyerintel sources-harvest-pdf <pdf-url> --column 0` - the company names go into the
+Company table (match-or-create, re-runs dedupe). No key, nothing to configure. Per-PDF column recipes
+arrive with the per-source recipe work.
