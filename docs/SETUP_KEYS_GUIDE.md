@@ -173,3 +173,16 @@ uv run playwright install chromium     # the browser binary, one time
 And the owner's Gemini key in `config/secrets.yaml`: `gemini_api_key: <key>`. The agent runs on YOUR key
 (the vendor's free tier's per-model RPM/TPM/RPD applies - that is the rung's vendor-side quota). Without the
 key or the package the rung is an honest SolverError - the chain moves to the next provider.
+
+## Translation - argos (the owner's adoption, 2026-12-04)
+
+The translated query variants are ON: `config/translation.yaml` `engine: argos` (the local lib, fully
+offline after the packs download on first use). Nothing to configure - but the first run of a search plan
+per language downloads the pack (a few hundred MB across languages). Two knobs:
+
+- Want a server instead? `docker run --name libretranslate -d -p 127.0.0.1:5000:5000 libretranslate/libretranslate`,
+  then `engine: libretranslate` + `libretranslate_url: http://127.0.0.1:5000`.
+- The LLM engine exists too (the router; `engine: llm`) - best quality, not free.
+
+The contract (unchanged, M9.5.2): translation never blocks a search - a missing pack/failure = the English
+query; English variants are always kept alongside.

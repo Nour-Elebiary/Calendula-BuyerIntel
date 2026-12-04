@@ -1,5 +1,9 @@
 # Translation (spec section 8). Offline first (Argos / self-hosted
-# LibreTranslate), LLM second. `none` until the user sets one up - English
-# queries are the fallback and nothing blocks.
-engine: none          # none | argos | libretranslate | llm
-libretranslate_url: ""  # e.g. http://localhost:5000
+# LibreTranslate), LLM second.
+# OWNER ADOPTION 2026-12-04: the engine is ON - argos (the local lib,
+# the `translation` extra; language packs download on first use, then
+# fully offline). A missing pack = None = the English query, as always
+# (never blocks). LibreTranslate stays available: point
+# libretranslate_url at a self-hosted instance and flip the engine.
+engine: argos
+libretranslate_url: ""  # e.g. http://localhost:5000 (self-hosted docker; the setup section in SETUP_KEYS_GUIDE.md)

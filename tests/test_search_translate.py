@@ -20,8 +20,19 @@ from buyerintel.db.models import LlmCache
 
 
 def test_default_engine_none_returns_none():
-    """The shipped config is engine: none - English is the fallback."""
-    assert tr.translate("importer", "de") is None
+    """The shipped config is engine: argos (the owner's adoption,
+    2026-12-04) - without the language PACK argos returns None (the
+    honest miss) and English stays the fallback; with the `translation`
+    extra + the packs installed the translations flow (the planner's
+    translated variants)."""
+    # argos with no packs installed -> None, never an exception
+    assert tr.translate("importer", "xx_unsupported") is None
+
+
+def test_engine_is_argos_in_the_shipped_config():
+    from buyerintel.config import load_yaml
+
+    assert load_yaml("translation.yaml")["engine"] == "argos"
 
 
 def test_empty_text_returns_none(monkeypatch):

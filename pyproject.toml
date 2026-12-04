@@ -44,6 +44,9 @@ stealth-camoufox = [
 stealth-hcaptcha = [
     "hcaptcha-challenger>=0.19",
 ]
+translation = [
+    "argostranslate>=1.9",
+]
 
 [dependency-groups]
 dev = [

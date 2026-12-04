@@ -13,27 +13,43 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: M10.9.8 (hcaptcha-challenger rung) committed pending the full
-  suite; then the adoption queue: M10.9.9 LibreTranslate,
-  M10.9.10 the data connectors, M10.9.11 (sitemaps/CDX/PDF/bulk/class
-  templates), M10.9.11b the BOL build order (the plan committed:
+- Task: M10.9.9 (translation ON) committed pending the full suite;
+  then: M10.9.10 the data connectors, M10.9.11 (sitemaps/CDX/PDF/bulk/
+  class templates), M10.9.11b the BOL build order (the plan committed:
   4cb5d54).
-- Files touched (M10.9.8):
-  `src/buyerintel/access/solvers/hcaptcha_challenger.py` (NEW),
-  `src/buyerintel/access/solvers/chain.py` (the registry + the build),
-  `src/buyerintel/access/config.py` (the provider kind),
-  `config/access.yaml` (order + provider),
-  `pyproject.toml` (+the stealth-hcaptcha extra), uv.lock,
-  `tests/test_hcaptcha_challenger.py` (NEW, 6),
-  `docs/M10_CAPTURE_LOG.md` (+1 row),
-  `docs/SETUP_KEYS_GUIDE.md` (the hcaptcha-challenger section), this file.
+- Files touched (M10.9.9): `config/translation.yaml` (engine argos),
+  `pyproject.toml` (+the translation extra), uv.lock,
+  `tests/test_search_translate.py` (the engine pin + the honest-miss
+  test), `docs/M10_CAPTURE_LOG.md` (+1 row),
+  `docs/SETUP_KEYS_GUIDE.md` (the translation section), this file.
 - Next exact step: read the counts from
-  `$env:TEMP\opencode\hcc_full.xml`, substitute, commit
-  `M10.9.8: ...`, verify a clean tree; then M10.9.9.
+  `$env:TEMP\opencode\translation_full.xml`, substitute, commit
+  `M10.9.9: ...`, verify a clean tree; then M10.9.10.
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.9.9** (2026-12-04) translation ON (the owner's adoption):
+  the M9.5.2 machinery was fully wired (search/translate.py +
+  planner.py's translated variants, llm_cache, the never-block
+  contract) - the open slot was the engine flag. config/translation.yaml
+  `engine: none -> argos` (the local lib, the `translation` extra in
+  pyproject; packs download on first use, then offline; a missing pack
+  = the English query, unchanged); the LibreTranslate docker + the
+  llm engine documented in SETUP_KEYS_GUIDE.md. Acceptance:
+
+  ```text
+  $ uv run pytest tests/test_search_translate.py -q
+  12 passed
+
+  $ uv run pytest    # full suite
+  1686 passed / 0 failed / 3 skipped
+  (junitxml: tests=1686 failures=0 errors=0 skipped=3)
+
+  $ uv run --with ruff ruff check tests/test_search_translate.py
+  All checks passed!
+  ```
 
 - [x] **M10.9.8** (2026-12-04) hcaptcha-challenger (the owner's
   adoption): the hCaptcha specialist rung that fills the hole
