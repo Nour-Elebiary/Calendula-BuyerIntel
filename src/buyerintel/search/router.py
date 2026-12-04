@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import random
 import time
 from dataclasses import dataclass, field
@@ -28,6 +29,8 @@ from buyerintel.config import load_yaml
 from buyerintel.db.models import SearchCache
 from buyerintel.search.adapters import ADAPTERS  # noqa: F401 - the old name, now an import (s8.1)
 from buyerintel.search.adapters.base import EngineError, EngineQuery, SearchResult
+
+log = logging.getLogger(__name__)
 
 __all__ = [
     "ADAPTERS",
@@ -386,13 +389,19 @@ class SearchRouter:
         parser requires a fixture of a FlareSolverr-fetched page first
         (R3, same as every other parser).
         """
-        from buyerintel.enrich.challenges import flaresolverr_fetch
-
+        from buyerintel.enrich.challenges import FlareSolverrError, flaresolverr_fetch
         fs_cfg = self.escalation.get("flaresolverr") or {}
         if not fs_cfg.get("enabled"):
             return None
         stats.escalations += 1
-        page = flaresolverr_fetch(self._ddg_url(query))
+        try:
+            page = flaresolverr_fetch(self._ddg_url(query))
+        except FlareSolverrError as exc:
+            # down service = a technical skip, recorded - never a crash
+            # out of the router (the rung5 adapter has the same
+            # semantics; the ddddocr install unmasked this escape)
+            log.info("escalation skipped: %s", exc)
+            return None
         if page is None:
             return None
         # The challenge may have passed, but there is no parser for the

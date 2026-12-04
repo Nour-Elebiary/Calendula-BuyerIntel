@@ -35,6 +35,9 @@ stealth = [
 osint = [
     "holehe>=1.60",
 ]
+captcha-local = [
+    "ddddocr>=1.5.6",
+]
 
 [dependency-groups]
 dev = [

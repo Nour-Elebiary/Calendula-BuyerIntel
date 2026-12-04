@@ -13,28 +13,77 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: the owner's overrides batch (M10.9.4d) in progress - the
-  full suite running before the commit.
-- Files touched: `src/buyerintel/access/tor.py` (NEW),
-  `src/buyerintel/enrich/holehe_check.py` (NEW),
-  `src/buyerintel/pipeline/jobs/enrich.py` (the holehe sweep),
-  `src/buyerintel/pipeline/jobs/access.py` (the Tor sync),
-  `config/access.yaml` (the caps -> 0), `config/network.yaml`
-  (tor enabled), `config/enrich.yaml` (the osint block),
-  `pyproject.toml` (+httpx[socks], +the osint extra), uv.lock,
-  `tests/test_tor_fallback.py` (NEW, 7), `tests/test_holehe_check.py`
-  (NEW, 6), `tests/test_access_config.py` (the pins),
-  `docs/DECISIONS_SUMMARY.md` (the overrides reflected),
-  `docs/M10_CAPTURE_LOG.md` (+1 holehe introspection row),
-  `docs/DECISIONS.md` (+1 override row), this file.
+- Task: M10.9.5 (ddddocr local solver rung) committed pending the full
+  suite; then the adoption queue: M10.9.6 SearXNG rung, M10.9.7
+  camoufox + patchright, M10.9.8 hcaptcha-challenger, M10.9.9
+  LibreTranslate, M10.9.10 the data connectors (GDELT fixture
+  captured).
+- Files touched (M10.9.5): `src/buyerintel/access/solvers/local_ocr.py`
+  (NEW), `src/buyerintel/access/solvers/chain.py` (the registry + the
+  build guard), `src/buyerintel/access/config.py` (the local_ocr kind),
+  `config/access.yaml` (order + provider + bounds),
+  `src/buyerintel/search/router.py` (the _escalate guard),
+  `src/buyerintel/enrich/challenges.py` (the 0=unlimited cap
+  semantics), `config/engines.yaml` (daily_cap -> 0),
+  `pyproject.toml` (+the captcha-local extra), uv.lock,
+  `tests/test_local_ocr_solver.py` (NEW, 8),
+  `tests/test_escalation_hardening.py` (NEW, 4),
+  `tests/test_access_config.py`
+  (the order pin), `docs/M10_CAPTURE_LOG.md` (+1 ddddocr row), this file.
 - Next exact step: read the counts from
-  `$env:TEMP\opencode\override_full.xml`, substitute, commit
-  `M10.9.4d: ...`, verify a clean tree; then either M9.8 or the
-  GDELT/USDA/FAO connectors (free, no key, buildable now).
+  `$env:TEMP\opencode\localocr_full2.xml`, substitute, commit
+  `M10.9.5: ...` (solver + escalation hardening in one batch),
+  verify a clean tree; then M10.9.6 (SearXNG).
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.9.5** (2026-12-04) ddddocr as the FIRST solver rung (the
+  owner's adoption, 2026-12-04): `access/solvers/local_ocr.py` NEW
+  (LocalOcrSolver, `generic_image_captcha` only, the answer validation
+  mirrors llm_vision: length + charset, an implausible read is a
+  SolverError -> the chain falls through); the chain's registry +
+  build_solvers gain the `local_ocr` kind and a generic
+  ModuleNotFoundError guard (an optional package missing = the rung
+  stays unbuilt, an honest skip); config/access.yaml `captcha.order`
+  starts with `local_ocr` (no vendor, no key, no quota - the true
+  uncapped first response) + the `local_ocr` bounds block; the
+  `captcha-local` extra (ddddocr>=1.5.6) in pyproject; the provider
+  config model accepts the new kind. A7: the tests fake `_import_dddd`
+  (no ONNX inference in the suite). Acceptance:
+
+  ```text
+  $ uv run pytest tests/test_local_ocr_solver.py tests/test_solver_chain.py tests/test_access_config.py -q
+  30 passed
+
+  $ uv run pytest    # full suite
+  1665 passed / 0 failed / 3 skipped
+  (junitxml: tests=1665 failures=0 errors=0 skipped=3)
+
+  Plus the point-3 residue the suite unmasked (the ddddocr install let
+  the router's escalation get further than before):
+  - `search/router.py` `_escalate` now catches FlareSolverrError - a
+    DOWN FlareSolverr is a recorded failure the router moves past,
+    never a crash out of the search (the rung5 adapter's semantics;
+    the sources-seed CLI no longer dies on it) - 4 new tests
+    (`tests/test_escalation_hardening.py`).
+  - `enrich/challenges.py` `_daily_cap_reached`: 0 = UNLIMITED (the
+    ledger's convention - the old `count >= 0` made a 0 cap mean
+    "always reached", the opposite of the override) and
+    `config/engines.yaml` `captcha_solver.daily_cap: 100 -> 0` (the
+    last self-imposed cap the point-3 sweep had missed).
+  - Note (M9.8 dead-code): the legacy `enrich/challenges.solve_captcha`
+    (the OUTDATED /token/ endpoint, hcaptcha default) is superseded by
+    `access/solvers/nopecha.py` (the /v1 API) - production calls
+    nothing in it; its removal belongs to M9.8's dead-code pass.
+
+  $ uv run --with ruff ruff check src/buyerintel/access/solvers/local_ocr.py src/buyerintel/access/solvers/chain.py src/buyerintel/access/config.py tests/test_local_ocr_solver.py tests/test_access_config.py
+  All checks passed!
+  ```
+
+  A4: the ddddocr surface introspected on the installed wheel (the
+  capture-log row).
 
 - [x] **M10.9.4d** (2026-12-04) THE OWNER'S OVERRIDES (2026-12-04,
   the DECISIONS row) implemented:

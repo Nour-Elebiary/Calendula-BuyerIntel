@@ -65,6 +65,10 @@ _DAILY_CALLS = {"date": None, "count": 0}
 
 
 def _daily_cap_reached(daily_cap: int) -> bool:
+    # 0 = UNLIMITED (the ledger's convention; the owner's override
+    # 2026-12-04 - a 0 cap must never mean "always reached")
+    if daily_cap <= 0:
+        return False
     today = _dt.date.today()
     if _DAILY_CALLS["date"] != today:
         _DAILY_CALLS["date"] = today

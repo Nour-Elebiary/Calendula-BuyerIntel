@@ -56,6 +56,7 @@ _REGISTRY = {
     "capsolver": "buyerintel.access.solvers.task_api:TaskApiSolver",
     "capmonster": "buyerintel.access.solvers.task_api:TaskApiSolver",
     "anticaptcha": "buyerintel.access.solvers.task_api:TaskApiSolver",
+    "local_ocr": "buyerintel.access.solvers.local_ocr:LocalOcrSolver",
     "llm_vision": "buyerintel.access.solvers.llm_vision:LlmVisionSolver",
 }
 
@@ -81,6 +82,7 @@ def build_solvers(cfg: dict | None = None, session=None) -> dict:
 
     limits = cfg.get("limits") or {}
     vision_cfg = cfg.get("llm_vision") or {}
+    local_cfg = cfg.get("local_ocr") or {}
     solvers = {}
     # only the ORDER's providers are built - a name without a usable
     # provider cfg stays unbuilt (the chain records the skip)
@@ -94,20 +96,32 @@ def build_solvers(cfg: dict | None = None, session=None) -> dict:
         key = None
         if pcfg.get("key_secret"):
             key = get_secret(pcfg["key_secret"])
-        if kind == "task_api":
-            solvers[name] = cls(
-                name, base_url=pcfg.get("base_url") or "", key=key,
-                task_types=pcfg.get("task_types") or {},
-                poll_interval=float(limits.get("poll_s", 4) or 0),
-                max_wait_s=float(limits.get("max_wait_s", 180) or 0))
-        elif kind == "llm_vision":
-            solvers[name] = cls(
-                session=session, task=pcfg.get("task") or "bulk_extraction",
-                min_len=int(vision_cfg.get("min_len", 1)),
-                max_len=int(vision_cfg.get("max_len", 12)),
-                charset=str(vision_cfg.get("charset", "alnum")))
-        elif kind == "nopecha_token":
-            solvers[name] = cls(base_url=pcfg.get("base_url") or "", key=key)
+        try:
+            if kind == "task_api":
+                solvers[name] = cls(
+                    name, base_url=pcfg.get("base_url") or "", key=key,
+                    task_types=pcfg.get("task_types") or {},
+                    poll_interval=float(limits.get("poll_s", 4) or 0),
+                    max_wait_s=float(limits.get("max_wait_s", 180) or 0))
+            elif kind == "llm_vision":
+                solvers[name] = cls(
+                    session=session, task=pcfg.get("task") or "bulk_extraction",
+                    min_len=int(vision_cfg.get("min_len", 1)),
+                    max_len=int(vision_cfg.get("max_len", 12)),
+                    charset=str(vision_cfg.get("charset", "alnum")))
+            elif kind == "nopecha_token":
+                solvers[name] = cls(base_url=pcfg.get("base_url") or "", key=key)
+            elif kind == "local_ocr":
+                solvers[name] = cls(
+                    min_len=int(local_cfg.get("min_len", 1)),
+                    max_len=int(local_cfg.get("max_len", 12)),
+                    charset=str(local_cfg.get("charset", "alnum")))
+        except ModuleNotFoundError as exc:
+            # an optional dependency missing (e.g. ddddocr, the
+            # captcha-local extra) = the rung stays unbuilt - the chain
+            # records an honest skip, never a crash
+            log.info("solver %s not built: %s", name, exc)
+            continue
     return solvers
 
 

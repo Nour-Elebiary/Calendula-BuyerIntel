@@ -97,7 +97,7 @@ class SessionsConfig(_Strict):
 
 
 class ProviderConfig(_Strict):
-    kind: Literal["task_api", "nopecha_token", "llm_vision"]
+    kind: Literal["task_api", "nopecha_token", "llm_vision", "local_ocr"]
     base_url: str | None = None
     key_secret: str | None = None
     quota_per_day: int | None = None       # nopecha's free 100/day
@@ -119,12 +119,13 @@ class LimitsConfig(_Strict):
 class CaptchaConfig(_Strict):
     enabled: bool = True
     order: list[str] = Field(default_factory=lambda: [
-        "nopecha", "llm_vision", "capsolver", "twocaptcha", "capmonster",
-        "anticaptcha"])
+        "local_ocr", "nopecha", "llm_vision", "capsolver", "twocaptcha",
+        "capmonster", "anticaptcha"])
     providers: dict[str, ProviderConfig] = Field(default_factory=dict)
     limits: LimitsConfig = Field(default_factory=LimitsConfig)
     proxyless: bool = True
     llm_vision: dict = Field(default_factory=dict)   # {min_len, max_len, charset}
+    local_ocr: dict = Field(default_factory=dict)    # {min_len, max_len, charset} (ddddocr)
 
 
 class FlareSolverrConfig(_Strict):

@@ -49,7 +49,7 @@ proxies:
 sessions: {persist: true, dir: data/sessions}
 captcha:
   enabled: true
-  order: [nopecha, llm_vision, capsolver, twocaptcha, capmonster, anticaptcha]   # free first; the paid providers run only if the owner adds a key
+  order: [local_ocr, nopecha, llm_vision, capsolver, twocaptcha, capmonster, anticaptcha]   # free AND LOCAL first (OWNER ADOPTION 2026-12-04: ddddocr, no vendor, no quota); then free first; the paid providers run only if the owner adds a key
   providers:
     twocaptcha:  {kind: task_api, base_url: 'https://api.2captcha.com',    key_secret: twocaptcha_api_key}    # task_types EMPTY: confirm its names from 2captcha's docs before adding a key (A4)
     capsolver:   {kind: task_api, base_url: 'https://api.capsolver.com',   key_secret: capsolver_api_key}     # task_types EMPTY: confirm from capsolver's docs
@@ -59,10 +59,12 @@ captcha:
                   task_types: {recaptcha_v2: RecaptchaV2TaskProxyless, recaptcha_v3: RecaptchaV3TaskProxyless,
                                cloudflare_turnstile: TurnstileTaskProxyless, generic_image_captcha: ImageToTextTask}}
     nopecha:     {kind: nopecha_token, base_url: 'https://api.nopecha.com', key_secret: nopecha_api_key, quota_per_day: 0, rolling_window_hours: 23}   # 0 = unlimited (OWNER OVERRIDE 2026-12-04; the VENDOR's own 100/24h free quota still applies at their side - the chain falls through to the next provider when they refuse)
+    local_ocr:   {kind: local_ocr, types: [image_text]}   # ddddocr - manages itself (no key, no vendor quota)
     llm_vision:  {kind: llm_vision, task: bulk_extraction, types: [image_text]}
   limits: {daily_solves: 0, monthly_solves: 0, max_wait_s: 180, poll_s: 2}   # 0 = unlimited (OWNER OVERRIDE 2026-12-04: no self-imposed caps); counts successful solves across all providers
   proxyless: true          # use the *Proxyless task types unless a provider requires a proxy
   llm_vision: {min_len: 1, max_len: 12, charset: alnum}
+  local_ocr: {min_len: 1, max_len: 12, charset: alnum}   # ddddocr's answer bounds (mirrors llm_vision's validation)
 flaresolverr: {url: 'http://localhost:8191', session_ttl_min: 10, max_timeout_s: 90, use_sessions: true}
 pacing:                    # seconds between requests per exit IP and host class: [min, max]
   google_serp: [25, 45]

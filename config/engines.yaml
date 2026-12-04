@@ -48,7 +48,7 @@ escalation:
   captcha_solver:
     enabled: true         # rung 6, ON (ADD-011); the free-first chain lives in config/access.yaml
     provider: nopecha
-    daily_cap: 100
+    daily_cap: 0
 
 politeness:
   default_delay_s: 2.0

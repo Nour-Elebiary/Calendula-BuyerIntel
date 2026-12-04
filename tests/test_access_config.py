@@ -47,7 +47,10 @@ def test_loads_the_shipped_access_yaml():
 def test_free_first_solver_order_from_51():
     cfg = load_access_config()
     order = cfg.captcha.order
-    assert order[0] == "nopecha"                    # free quota first
+    # OWNER ADOPTION 2026-12-04: the local, vendor-free ddddocr rung is
+    # first (no key, no quota); nopecha is the first VENDOR rung
+    assert order[0] == "local_ocr"
+    assert order[1] == "nopecha"                    # free quota first among vendors
     assert order.index("llm_vision") < order.index("capsolver")
     # paid providers exist in the config but only run with a key
     for paid in ("capsolver", "twocaptcha", "capmonster", "anticaptcha"):
