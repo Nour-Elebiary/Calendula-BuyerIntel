@@ -170,6 +170,34 @@ def _open_market_session():
     return session
 
 
+@app.command("shipments-scan")
+def shipments_scan(
+    hs: str = typer.Argument("all", help="An HS code or 'all' (every code with shipment history)."),
+) -> None:
+    """The SHIPMENTS_SCAN job (M10.9.11b.4, the BOL build order): per
+    tracked HS code, diff the importer set - the new entrants become
+    tagged leads into the SCORE flow, the supplier switches are
+    detected, the competitor map (shipper-side) persists as a
+    shipments_scan signal. Idempotent."""
+    from buyerintel.shipments.scan import scan_all, scan_hs
+
+    session = _open_market_session()
+    try:
+        results = scan_all(session) if hs.strip().lower() == "all" \
+            else {hs: scan_hs(session, hs.strip())}
+        for code, out in results.items():
+            typer.echo(f"HS {code} ({out['prior_year']} -> {out['year']}):")
+            typer.echo(f"  new entrants: {', '.join(out['new_entrants']) or '-'}")
+            typer.echo(f"  dropped: {', '.join(out['dropped']) or '-'}")
+            for sw in out["switches"]:
+                typer.echo(f"  switch: {sw['name']}: "
+                           f"{sw['from_shipper']} -> {sw['to_shipper']}")
+            typer.echo(f"  score leads queued: {out['created_work']}")
+        session.commit()
+    finally:
+        session.close()
+
+
 @app.command("market-hs-table")
 def market_hs_table(
     hs: str = typer.Argument(..., help="The HS code, e.g. 0909."),

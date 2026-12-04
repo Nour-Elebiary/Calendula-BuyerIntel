@@ -13,24 +13,48 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: M10.9.11b.3 (the HS market tables) committed pending the full
-  suite; then the BOL build order: .4 the SHIPMENTS_SCAN job (per
-  tracked HS code, diff the importer set -> new entrants + supplier
-  switches -> leads into the tier/SCORE flow; the competitor map),
-  .5 the portal recipes (SUNAT first - the live verification IS the
-  fixture capture, on the owner's machine).
-- Files touched (M10.9.11b.3): `src/buyerintel/market/hs_tables.py`
-  (NEW), `src/buyerintel/cli.py` (market-hs-table),
-  `tests/test_hs_tables.py` (NEW, 4),
+- Task: M10.9.11b.4 (the SHIPMENTS_SCAN job) committed pending the
+  full suite; then the BOL build order's last task: .5 the portal
+  recipes (SUNAT first - the live verification IS the fixture capture,
+  on the owner's machine; the class-template ladders reused).
+- Files touched (M10.9.11b.4): `src/buyerintel/shipments/scan.py`
+  (NEW), `src/buyerintel/cli.py` (shipments-scan),
+  `tests/test_shipments_scan.py` (NEW, 6),
   `docs/M10_CAPTURE_LOG.md` (+1 row), this file.
 - Next exact step: read the counts from
-  `$env:TEMP\opencode\hstable_full.xml`, substitute, commit
-  `M10.9.11b.3: ...`, verify a clean tree; then M10.9.11b.4 (the
-  SHIPMENTS_SCAN job).
+  `$env:TEMP\opencode\scan_full.xml`, substitute, commit
+  `M10.9.11b.4: ...`, verify a clean tree; then M10.9.11b.5 (the
+  SUNAT portal recipe - the live capture first).
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.9.11b.4** (2026-12-04) the SHIPMENTS_SCAN job (the BOL
+  build order's fourth task): `shipments/scan.py` NEW - per HS code,
+  the importer set diffed between the last two shipment years: the
+  NEW ENTRANTS tagged `new_entrant:<year>` + enqueued into the SCORE
+  flow (work items, job_type='SCORE', the dedupe_key
+  'score:<id>:<hs>:<year>' making the re-scan a no-op through the
+  queue's partial unique index), the DROPPED importers (the churn
+  context), the SUPPLIER SWITCHES (an importer active in both years
+  whose dominant shipper changed), THE COMPETITOR MAP (shipper-side:
+  the exporter ranking per HS persisted as market_signal
+  source='shipments_scan', subject='HS:<hs>:competitors'). Reads the
+  shipment history the sources landed; never fetches. + the
+  `shipments-scan` CLI. A7: seeded sessions, no network. Acceptance:
+
+  ```text
+  $ uv run pytest tests/test_shipments_scan.py tests/test_cli.py -q
+  9 passed
+
+  $ uv run pytest    # full suite
+  1743 passed / 0 failed / 3 skipped
+  (junitxml: tests=1743 failures=0 errors=0 skipped=3)
+
+  $ uv run --with ruff ruff check src/buyerintel/shipments/scan.py src/buyerintel/cli.py tests/test_shipments_scan.py
+  All checks passed!
+  ```
 
 - [x] **M10.9.11b.3** (2026-12-04) the HS market tables (the BOL
   build order's third task): `market/hs_tables.py` NEW -
