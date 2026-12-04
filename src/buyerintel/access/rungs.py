@@ -198,6 +198,31 @@ def _from_scrapling(response, notes=None):
         notes=list(notes or []))
 
 
+def _camoufox_fetch(url: str, **kw) -> dict:
+    """The camoufox fetcher seam (rung 3's camoufox backend; lazy import
+    inside - a missing package raises BlockedError there, the rung4
+    pattern)."""
+    from buyerintel.access.camoufox_backend import fetch_via_camoufox, require_camoufox
+
+    require_camoufox()
+    return fetch_via_camoufox(url, **kw)
+
+
+def _from_camoufox(result: dict, notes=None) -> object:
+    """The camoufox result dict -> RungResponse (the rung-3 contract)."""
+    from buyerintel.access.client import RungResponse
+
+    return RungResponse(
+        html=result.get("html") or "",
+        status=int(result.get("status") or 0),
+        headers=dict(result.get("headers") or {}),
+        final_url=str(result.get("final_url") or ""),
+        cookies=[dict(c) for c in (result.get("cookies") or [])
+                 if isinstance(c, dict) and c.get("name")],
+        notes=list(notes or []))
+
+
+
 # ------------------------------------------------------------- the rungs
 
 def rung1(url: str, ctx, *, transport=None, timeout_s: float = 30.0):
@@ -258,6 +283,37 @@ def rung3(url: str, ctx, *, transport=None, browser: BrowserConfig | None =
     return _from_scrapling(response, notes=notes)
 
 
+def rung3_camoufox(url: str, ctx, *, transport=None,
+                   browser: BrowserConfig | None = None, solver=None,
+                   actions=None, persist_dir="data/profiles",
+                   timeout_s: float = 30.0):
+    """10.3 rung 3, the camoufox backend (the owner's adoption,
+    2026-12-04): the same contract as rung3 - the page-action pipeline,
+    the RungResponse shape, the ladder key unchanged (3) - but the
+    patched FIREFOX build instead of scrapling's Chromium. Why: camoufox
+    is the only stealth browser that passes headless detection (the
+    measured 2026-09 comparison); scrapling's StealthyFetcher already
+    rides patchright, so this adds a clean-headless option without a
+    new dependency for the Chromium path.
+
+    Selected by enrich.yaml's ladder: `rung3_backend: scrapling|camoufox`
+    (default scrapling - the rung names and the default behaviour are
+    unchanged). Missing package/binary = BlockedError(3, ...) - the
+    rung4 pattern, a technical skip the client escalates past."""
+    notes: list = []
+    merged_actions = list(actions or []) + [
+        a for a in (ctx.actions or []) if a not in (actions or [])]
+    pipeline = page_action_pipeline(solver=solver, actions=merged_actions,
+                                    notes=notes)
+
+    def _real(u, **kw):
+        return _camoufox_fetch(u, proxy_url=ctx.proxy_url,
+                               timeout_s=timeout_s, page_action=pipeline)
+
+    result = (transport or _real)(url)
+    return _from_camoufox(result, notes=notes)
+
+
 # ------------------------------------------------------------- the builder
 
 def build_rungs(*, cfg: AccessConfig | None = None, ladder=None,
@@ -280,7 +336,13 @@ def build_rungs(*, cfg: AccessConfig | None = None, ladder=None,
         rungs[2] = partial(rung2, transport=transports.get(2),
                            timeout_s=timeout_s)
     if ladder.get("rung3_scrapling_dynamic"):
-        rungs[3] = partial(rung3, transport=transports.get(3),
+        # the owner's adoption (2026-12-04): rung3_backend picks the
+        # browser - scrapling (patchright Chromium, the default) or
+        # camoufox (the patched Firefox, clean headless); the key and
+        # the names are unchanged either way
+        fn = (rung3_camoufox if ladder.get("rung3_backend") == "camoufox"
+              else rung3)
+        rungs[3] = partial(fn, transport=transports.get(3),
                            browser=browser, solver=solver, actions=actions,
                            persist_dir=persist_dir, timeout_s=timeout_s)
     if ladder.get("rung4_botasaurus"):

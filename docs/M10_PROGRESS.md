@@ -13,23 +13,58 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: M10.9.6 (SearXNG engine rung) committed pending the full
-  suite; then the adoption queue: M10.9.7 camoufox + patchright,
-  M10.9.8 hcaptcha-challenger, M10.9.9 LibreTranslate, M10.9.10 the
-  data connectors (GDELT fixture captured).
-- Files touched (M10.9.6): `src/buyerintel/search/adapters/searxng.py`
-  (the upgrade), `config/engines.yaml` (searxng enabled),
-  `tests/test_searxng_adapter.py` (NEW, 9),
-  `tests/test_routing_selftest.py` (the stand-in),
-  `docs/M10_CAPTURE_LOG.md` (+1 searxng row),
-  `docs/SETUP_KEYS_GUIDE.md` (the SearXNG setup section), this file.
+- Task: M10.9.7 (camoufox rung-3 backend) committed pending the full
+  suite; then the adoption queue: M10.9.8 hcaptcha-challenger,
+  M10.9.9 LibreTranslate, M10.9.10 the data connectors, M10.9.11
+  (sitemaps/CDX/PDF/bulk/class templates), M10.9.11b the BOL plan's
+  build order (the plan committed: 4cb5d54).
+- Files touched (M10.9.7): `src/buyerintel/access/camoufox_backend.py`
+  (NEW), `src/buyerintel/access/rungs.py` (the rung3_camoufox backend
+  + the ladder switch), `config/enrich.yaml` (rung3_backend),
+  `pyproject.toml` (+the stealth-camoufox extra), uv.lock,
+  `tests/test_camoufox_backend.py` (NEW, 6),
+  `docs/M10_CAPTURE_LOG.md` (+1 camoufox row),
+  `docs/SETUP_KEYS_GUIDE.md` (the camoufox section), this file.
 - Next exact step: read the counts from
-  `$env:TEMP\opencode\searxng_full.xml`, substitute, commit
-  `M10.9.6: ...`, verify a clean tree; then M10.9.7.
+  `$env:TEMP\opencode\camoufox_full.xml`, substitute, commit
+  `M10.9.7: ...`, verify a clean tree; then M10.9.8.
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.9.7** (2026-12-04) camoufox + patchright (the owner's
+  adoption): **patchright is already IN the stack** - scrapling's
+  StealthyFetcher (the rung-3 default) rides it; no new dependency.
+  **camoufox** (the patched Firefox, MPL-2.0 - the ONLY stealth
+  browser that passes headless detection, measured 2026-09) joins as
+  the rung-3 BACKEND option: `access/camoufox_backend.py` NEW
+  (fetch_via_camoufox + require_camoufox; the launcher surface
+  introspected - the capture-log row) + `rungs.py rung3_camoufox` (the
+  SAME rung-3 contract: the page-action pipeline, the RungResponse
+  shape, key 3) selected by enrich.yaml's ladder
+  `rung3_backend: scrapling|camoufox` (default scrapling - the rung
+  names and the default behaviour unchanged); missing
+  package/binary = BlockedError(3, "unavailable: camoufox not
+  installed") - the rung4 technical-skip pattern, the client
+  escalates; the `stealth-camoufox` extra in pyproject; the one-time
+  binary step (`python -m camoufox fetch`) documented in
+  SETUP_KEYS_GUIDE.md. A7: the tests fake the launcher (no browser).
+  Acceptance:
+
+  ```text
+  $ uv run pytest tests/test_camoufox_backend.py tests/test_access_client.py tests/test_enrich_fetch.py -q
+  41 passed
+
+  $ uv run pytest    # full suite
+  1680 passed / 0 failed / 3 skipped
+  (junitxml: tests=1680 failures=0 errors=0 skipped=3)
+  (first run: 1 failure - the rung3 edit had dropped the notes=
+  argument on the scrapling return; restored, re-run clean)
+
+  $ uv run --with ruff ruff check src/buyerintel/access/camoufox_backend.py src/buyerintel/access/rungs.py tests/test_camoufox_backend.py
+  All checks passed!
+  ```
 
 - [x] **M10.9.6** (2026-12-04) the SearXNG engine rung (the owner's
   adoption): the M9 open slot (`enabled: false`, url "") is OPEN -

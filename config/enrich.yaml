@@ -38,6 +38,7 @@ ladder:
   # default (addendum 4.8); 05_M10 section 1 (the owner's decision) turned them
   # ALL ON: botasaurus, FlareSolverr, CAPTCHA solver (task M10.0.3).
   rung2_scrapling_stealth: true
+  rung3_backend: scrapling   # scrapling (patchright Chromium, default) | camoufox (the patched Firefox - OWNER ADOPTION 2026-12-04, clean headless; binary via `python -m camoufox fetch`)
   rung3_scrapling_dynamic: true
   rung4_botasaurus: true      # rung reports 'unavailable: botasaurus not installed' until M10.5.3
   rung5_flaresolverr: true    # also needs engines.yaml escalation flag
