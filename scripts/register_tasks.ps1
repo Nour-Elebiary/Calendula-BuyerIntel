@@ -1,0 +1,78 @@
+# scripts/register_tasks.ps1 - M10.A.6: the Windows Scheduled Tasks.
+# No admin (Register-ScheduledTask as the current user, run only when
+# logged on). The stable prefix BuyerIntel- - unregister_tasks.ps1
+# removes ONLY those. Idempotent: re-registering the same name
+# REPLACES the task (Register-ScheduledTask errors on an existing name
+# only when the definition differs; -Force makes it a true replace).
+#
+# The tasks (05_M10 s17.4, task line 831):
+#   BuyerIntel-FlareSolverr    at logon (hidden)   - rung 5's service
+#   BuyerIntel-Worker-Logon    at logon (hidden)   - work --max-idle 600
+#   BuyerIntel-Worker-Nightly  daily 01:00 (wake)  - work --max-idle 600
+#   BuyerIntel-Backup          daily 03:30         - the keep-14 backup
+#   BuyerIntel-Selftest        weekly Mon 04:00    - access-selftest --engines
+# Settings: StartWhenAvailable (a missed run starts when available),
+# start on battery AND plugged in, WakeToRun on the nightly ones.
+
+param([switch]$DryRun)
+
+$ErrorActionPreference = "Stop"
+$repo = Split-Path -Parent $PSScriptRoot
+$prefix = "BuyerIntel-"
+
+$uv = (Get-Command uv -ErrorAction SilentlyContinue).Source
+if (-not $uv) { throw "uv not found - https://docs.astral.sh/uv/" }
+
+$principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME `
+    -LogonType Interactive -RunLevel Limited
+
+function New-Task([string]$name, $trigger, [string]$commandLine,
+                  [switch]$Wake) {
+    # every task runs through powershell (hidden): the command line is
+    # the single source of truth printed by -DryRun
+    $action = New-ScheduledTaskAction -Execute "powershell.exe" `
+        -Argument "-NoProfile -WindowStyle Hidden -Command `"$commandLine`"" `
+        -WorkingDirectory $repo
+    $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable `
+        -AllowStartIfOnBatteries
+    if ($Wake) { $settings.WakeToRun = $true }
+    $task = New-ScheduledTask -Action $action -Trigger $trigger `
+        -Settings $settings -Principal $principal
+    return @{ Name = $prefix + $name; Task = $task; CommandLine = $commandLine }
+}
+
+$logon = New-ScheduledTaskTrigger -AtLogOn
+$daily0100 = New-ScheduledTaskTrigger -Daily -At "01:00"
+$daily0330 = New-ScheduledTaskTrigger -Daily -At "03:30"
+$weekly = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday -At "04:00"
+
+$flare = Join-Path $repo "tools\flaresolverr\flaresolverr.exe"
+$flareCmd = "Start-Process '$flare' -WorkingDirectory " +
+    "'$(Join-Path $repo 'tools\flaresolverr')' -WindowStyle Hidden"
+$workCmd = "& '$uv' run buyerintel work --max-idle 600"
+$backupCmd = "& '$uv' run buyerintel backup"
+$selftestCmd = "& '$uv' run buyerintel access-selftest --engines"
+
+$tasks = @(
+    (New-Task "FlareSolverr" $logon $flareCmd),
+    (New-Task "Worker-Logon" $logon $workCmd),
+    (New-Task "Worker-Nightly" $daily0100 $workCmd -Wake),
+    (New-Task "Backup" $daily0330 $backupCmd -Wake),
+    (New-Task "Selftest" $weekly $selftestCmd)
+)
+
+if ($DryRun) {
+    Write-Output "DRY RUN - nothing registered. The tasks would be:"
+    foreach ($t in $tasks) {
+        Write-Output ("  {0}: {1}" -f $t.Name, $t.CommandLine)
+    }
+    return
+}
+
+foreach ($t in $tasks) {
+    Register-ScheduledTask -TaskName $t.Name -InputObject $t.Task -Force | Out-Null
+    Write-Output "registered: $($t.Name)"
+}
+Write-Output ""
+Write-Output "Verify: Get-ScheduledTask -TaskName 'BuyerIntel-*'"
+Write-Output "Remove all: powershell -File scripts\unregister_tasks.ps1"

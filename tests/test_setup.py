@@ -24,6 +24,8 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = PROJECT_ROOT / "scripts" / "setup.ps1"
+REGISTER = PROJECT_ROOT / "scripts" / "register_tasks.ps1"
+UNREGISTER = PROJECT_ROOT / "scripts" / "unregister_tasks.ps1"
 
 SNAPSHOT_ROOTS = ["config", "tools", "docs", "data"]
 SNAPSHOT_FILES = [".env", ".gitignore"]
@@ -231,3 +233,50 @@ def test_setup_check_cli_lists_prerequisites(session_db, capsys):
     for name in ("git", "uv", "access.yaml", "FlareSolverr"):
         assert name in result.output
     assert "missing" in result.output or "ok" in result.output
+
+
+# ------------------------------------- the scheduled tasks (M10.A.6)
+
+def test_register_and_unregister_tasks_parse_cleanly():
+    """The A.1 parse check, applied to both task scripts."""
+    for script in (REGISTER, UNREGISTER):
+        assert script.is_file()
+        ps = f"""
+$tokens = $null; $errors = $null
+[System.Management.Automation.Language.Parser]::ParseFile(
+    '{script}', [ref]$tokens, [ref]$errors) | Out-Null
+if ($errors -and $errors.Count -gt 0) {{
+    $errors | ForEach-Object {{ Write-Output ("ERR: " + $_.Message) }}
+    exit 1
+}}
+Write-Output 'PARSE-OK'
+"""
+        out = subprocess.run(["powershell", "-NoProfile", "-Command", ps],
+                             capture_output=True, text=True, timeout=120)
+        assert "PARSE-OK" in out.stdout, script.name + ": " + out.stdout + out.stderr
+
+
+def test_register_tasks_dryrun_lists_every_task_and_registers_nothing():
+    """The A.6 acceptance: -DryRun prints the tasks and registers
+    nothing - the five task names, the commands they would run, and
+    NO BuyerIntel-* task existing afterwards."""
+    out = subprocess.run(
+        ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+         "-File", str(REGISTER), "-DryRun"],
+        capture_output=True, text=True, timeout=180)
+    assert "DRY RUN" in out.stdout, out.stdout + out.stderr
+    for name in ("BuyerIntel-FlareSolverr", "BuyerIntel-Worker-Logon",
+                 "BuyerIntel-Worker-Nightly", "BuyerIntel-Backup",
+                 "BuyerIntel-Selftest"):
+        assert name in out.stdout, name
+    # the commands carry the nightly worker's max-idle and the backup
+    assert "--max-idle 600" in out.stdout
+    assert "backup" in out.stdout and "access-selftest --engines" in out.stdout
+    # nothing was registered
+    check = subprocess.run(
+        ["powershell", "-NoProfile", "-Command",
+         "(Get-ScheduledTask -TaskName 'BuyerIntel-*' "
+         "-ErrorAction SilentlyContinue) -ne $null"],
+        capture_output=True, text=True, timeout=120)
+    assert check.stdout.strip().lower() in ("false", ""), check.stdout
+
