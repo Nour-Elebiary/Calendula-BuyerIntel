@@ -13,23 +13,23 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: M10.9.21 (the capture-log pollution fix) committed pending
-  the full suite (m921_full.xml). THE M10.A TAIL IS DONE — A.1
-  through A.12 all landed (A.11, the NopeCHA extension mode, is
-  optional/experimental and remains OPEN by choice). What remains
-  overall: the owner-side runtime steps (the SearXNG container needs
-  Docker Desktop, the camoufox + playwright-chromium browsers, the
-  browser captures for ImportYeti rendered search + SUNAT results
-  rows, geo-sync's GeoNames download for the Maps autoplan's cities,
-  the Maps captures for M10.8.5's handlers) and the two open
-  question marks: `buyerintel proxy-refresh` (fills the empty pool
-  from the public lists) and A.11.
-- Files touched (M10.9.21): src/buyerintel/cli.py (the --log option
-  on both capture commands), tests/test_capture.py (--log at tmp +
-  the row-in-the-given-file asserts), M10_PROGRESS, this file.
-- Next exact step: read the m921 counts, substitute, commit
-  `M10.9.21: ...` (explicit paths), push; then report the batch to
-  the owner (the A tail is complete; the runtime steps are theirs).
+- Task: M10.9.22 (the Webshare key live: 10 datacenter proxies in
+  the pool, 7 ok in the health sweep, the report's staleness bugs
+  fixed — 11 done / 1 skipped / 0 failed) committed pending the
+  full suite. THE M10.A TAIL IS DONE — A.1 through A.12 all landed
+  (A.11, the NopeCHA extension mode, is optional/experimental and
+  remains OPEN by choice). The worker scheduled task is RUNNING.
+  What remains is the owner's machine-side set: the SearXNG
+  container (Docker Desktop), the camoufox + playwright-chromium
+  browsers, the browser captures for ImportYeti rendered search +
+  SUNAT results rows, geo-sync's GeoNames download for the Maps
+  autoplan's cities, the Maps captures for M10.8.5's handlers.
+- Files touched (M10.9.22): config/secrets.yaml (gitignored),
+  src/buyerintel/system/setup_report.py (the key-name cases + the
+  pool's three sources), tests/test_setup_report.py (+2),
+  M10_PROGRESS, this file.
+- Next exact step: read the m922 counts, substitute, commit
+  `M10.9.22: ...` (explicit paths), push; report to the owner.
 
 ## Completed (task, date, proof)
 
@@ -89,6 +89,42 @@ Each line: the task, what it delivered, then the acceptance command and its real
   $ uv run --with ruff ruff check src/buyerintel/access/pacing.py src/buyerintel/access/client.py src/buyerintel/enrich/fetch.py src/buyerintel/ui/queries.py src/buyerintel/ui/pages/system.py tests/test_pacing.py
   All checks passed!
   ```
+
+- [x] **M10.9.22** (2026-12-05) THE WEBSHARE KEY IS IN (the owner
+  pasted it live): written to config/secrets.yaml (gitignored) +
+  icacls-restricted to the user (A3: the value never printed, never
+  logged — the validation printed only the length and the outcome);
+  validated with ONE harmless call (the list endpoint, page size 1 —
+  200, valid=true, GB); `proxy-sync-webshare` synced **10 valid
+  datacenter proxies** into data/proxies.webshare.txt + the DB
+  (GB 1, US 8, DE 1); the live health sweep: 11 checked, 7 ok /
+  4 network / 0 tls-untrusted; the Tor fallback honestly dead (no
+  service on 9050 — the fallback row waits). THE REPORT'S TWO
+  STALENESS BUGS the live run exposed, fixed: the WEBSHARE/GEMINI
+  checks grepped the uppercase name in the file while the loader
+  uses the snake case (both cases now read, from the SEEDED repo's
+  files only — a test machine's env must not leak into a seeded
+  report); the proxy-pool check counted ONLY config/proxies.txt —
+  the pool is the files AND the DB's active rows (5.1's three
+  sources; the version now shows 'N proxies (M active in the
+  DB)'). The Setup report now reads **11 done / 1 skipped /
+  0 failed** (only SearXNG pending Docker). The worker scheduled
+  task STARTED (State: Running — the machinery is alive now, not
+  just at the next logon). Acceptance:
+
+  ```text
+  $ uv run buyerintel proxy-sync-webshare
+  webshare synced: 10 results, 10 valid written, 10 added to the proxy table
+
+  $ uv run buyerintel setup-report
+  setup-report: 11 done / 1 skipped / 0 failed
+
+  $ uv run pytest tests/test_setup_report.py -q
+  11 passed
+  ```
+
+  The full suite (m922_full.xml): `1815 passed /
+  0 failed / 3 skipped`.
 
 - [x] **M10.9.21** (2026-12-05) the capture-log TEST POLLUTION fix
   (the known cleanup candidate, observed live twice this week): the
