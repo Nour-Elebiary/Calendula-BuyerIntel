@@ -1964,6 +1964,24 @@ def export(
 
 
 # ------------------------------------------- proxy administration (M10.2.5)
+@app.command("proxy-refresh")
+def proxy_refresh() -> None:
+    """Run the daily proxy refresh right now (the PROXY_REFRESH job's
+    logic synchronously - the scheduler enqueues the same as a daily
+    job): the proxy files, the gateways, the public lists, and the Tor
+    fallback row (reachability). setup.ps1 step 8 calls this."""
+    from buyerintel.pipeline.jobs.access import proxy_refresh_job
+
+    session = _open_session()
+    try:
+        out = proxy_refresh_job(session, None)   # the handler ignores it
+        session.commit()
+        for key, value in out.result.items():
+            typer.echo(f"{key}: {value}")
+    finally:
+        session.close()
+
+
 @app.command("proxy-import")
 def proxy_import(
     file: str = typer.Argument(..., help="A proxies.txt file (05_M10 s5)."),

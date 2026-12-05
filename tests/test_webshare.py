@@ -347,3 +347,30 @@ def test_the_daily_scheduler_task_enqueues(tmp_path):
         assert [i.job_type for i in items] == ["PROXY_SYNC_WEBSHARE"]
     finally:
         session.close()
+
+
+def test_cli_proxy_refresh_runs_the_job_logic_synchronously(session_db,
+                                                            monkeypatch):
+    """setup.ps1 step 8 calls `buyerintel proxy-refresh` (M10.9.20):
+    the PROXY_REFRESH job's logic run NOW in the CLI - the file/gateway/
+    public/Tor sync - printing the honest per-source counts."""
+    from typer.testing import CliRunner
+
+    import buyerintel.pipeline.jobs.access as access_jobs
+    from buyerintel.cli import app
+    from buyerintel.pipeline.worker import JobOutcome
+
+    called = {}
+
+    def fake_job(session, item):
+        called["item"] = item
+        return JobOutcome(result={"file_added": 0, "gateway_added": 0,
+                                  "public_added": 0, "public_fetched": 0,
+                                  "tor": "absent"})
+
+    monkeypatch.setattr(access_jobs, "proxy_refresh_job", fake_job)
+    result = CliRunner().invoke(app, ["proxy-refresh"])
+    assert result.exit_code == 0, result.output
+    assert "file_added" in result.output
+    assert "tor" in result.output
+    assert called["item"] is None        # the handler never uses it
