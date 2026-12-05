@@ -30,6 +30,17 @@ OPTION_RE = re.compile(r'<option[^>]*value="([^"]*)"[^>]*>([^<]*)</option>',
                        re.I)
 ERROR_MARK = "Pagina de Errores"
 
+# the results table's total marker: '1 a 0 de 0' / '1 a 25 de 118'
+# (live 2026-12-05: the marker sits in a td align="right")
+_TOTAL_RE = re.compile(r"\b1 a \d+ de (\d+)\b", re.I)
+
+# the tc=5 grouped row: [code(dup), name('--> X'), FOB, CIF, acot,
+# DUAs, peso_neto, peso_bruto] - the live fixture's shape
+_CELL_RE = re.compile(r"<t[dh][^>]*>(.*?)</t[dh]>", re.I | re.S)
+_ROW_RE = re.compile(r"<tr[^>]*>(.*?)</tr>", re.I | re.S)
+_TAG_RE = re.compile(r"<[^>]+>")
+_NUM_RE = re.compile(r"^-?[\d,]+(\.\d+)?$")
+
 BASE = "http://www.aduanet.gob.pe"
 
 
@@ -85,14 +96,18 @@ def build_consulta_payload(*, tipo: str, documento: str, fec_inicio: str,
 
 def classify_sunat_response(html: str) -> str:
     """The captured response states, honestly:
-    'error_page' (the portal's own error), 'form_shell' (the consulta
-    returned the form re-rendered - no rows; the results leg needs the
-    browser capture), 'results' (a data table - parsed when its
-    fixture is captured), 'empty'."""
+    'error_page' (the portal's own error), 'results' (the results
+    table's '1 a N de M' total marker - LIVE FIND 2026-12-05: the
+    results page ALSO contains the query form, so the form check
+    must come SECOND; the first order misread every true results
+    page as form_shell), 'form_shell' (the form re-rendered, no
+    marker - the consulta did not answer), 'empty'."""
     if not html or not html.strip():
         return "empty"
     if ERROR_MARK in html:
         return "error_page"
+    if _TOTAL_RE.search(html):
+        return "results"
     if 'name="FrmListDUAdeImpDef"' in html:
         return "form_shell"
     return "results"
@@ -117,15 +132,47 @@ def _default_fetch(url: str, *, data: dict | None = None,
         return response.text
 
 
+def _leg_fetcher(*, fetch=None):
+    """The two legs MUST share one HTTP session: the carga leg sets
+    the portal's session cookies and the consulta POST sends them
+    (the browser's rendered results prove the contract - the FIRST
+    _default_fetch created a fresh client per call, dropped the
+    cookies, and the POST answered the form re-rendered = the
+    'form_shell' mystery, found live 2026-12-05). Returns a
+    two-arg fetch(url, data) that rides ONE client (or the injected
+    test seam, unchanged)."""
+    if fetch is not None:
+        return lambda url, data=None: fetch(url, data=data)
+    import httpx
+
+    from buyerintel.shipments.us_bol import USER_AGENT
+
+    client = httpx.Client(
+        headers={"User-Agent": USER_AGENT}, timeout=60,
+        follow_redirects=True)
+
+    def fetch_leg(url: str, data: dict | None = None) -> str:
+        try:
+            if data is None:
+                return client.get(url).text
+            return client.post(url, data=data).text
+        except Exception:
+            client.close()
+            raise
+
+    return fetch_leg
+
+
 def sunat_import_query(*, tipo: str, documento: str, fec_inicio: str,
                        fec_fin: str, fetch=None) -> dict:
     """The two-leg consulta flow (carga -> post, the captured
-    contract): returns {state, payload, url} - the states are
-    classify_sunat_response's. NEVER invents rows: 'form_shell' means
-    the rendered-results capture is the next step (the browser leg),
-    and the row parser waits for THAT fixture (A4)."""
+    contract, ONE shared session - the carga's cookies ride the
+    POST): returns {state, payload, url, html?} - the states are
+    classify_sunat_response's; a 'results' state carries the html
+    (the caller saves/parses it; the connector itself keeps no
+    copy). NEVER invents rows."""
     url = f"{BASE}/cl-ad-consdepa/ConsImpoIAServlet"
-    do_fetch = fetch or _default_fetch
+    do_fetch = _leg_fetcher(fetch=fetch)
     payload = build_consulta_payload(tipo=tipo, documento=documento,
                                      fec_inicio=fec_inicio,
                                      fec_fin=fec_fin)
@@ -133,10 +180,103 @@ def sunat_import_query(*, tipo: str, documento: str, fec_inicio: str,
         # leg 1: establish the session state with the carga
         do_fetch(f"{BASE}/cl-ad-consdepa/ConsImpoIAServlet"
                  "?accion=cargarConsulta&tipoConsulta=14")
-        # leg 2: the consulta POST
+        # leg 2: the consulta POST (the carga's cookies ride it)
         html = do_fetch(url, data=payload)
     except Exception as exc:  # noqa: BLE001 - the network is not a crash
         return {"state": "error", "payload": payload, "url": url,
                 "note": str(exc)[:160]}
-    return {"state": classify_sunat_response(html), "payload": payload,
-            "url": url}
+    out = {"state": classify_sunat_response(html), "payload": payload,
+           "url": url}
+    if out["state"] == "results":
+        out["html"] = html
+    return out
+
+
+def _num(s: str) -> float | None:
+    """A SUNAT number ('453.02' / '1,234.56') or None when blank
+    (never a guessed 0)."""
+    s = (s or "").strip().replace(",", "")
+    if not s or not _NUM_RE.match(s.replace(",", "") or s):
+        if not s:
+            return None
+    try:
+        return float(s)
+    except ValueError:
+        return None
+
+
+def parse_partida_groups(html: str) -> list[dict]:
+    """The tc=5 grouped rows (the live fixture's shape: header row
+    'Importador | FOB US$ | CIF US$ | Acotación US$ | DUA's | Peso
+    Neto | Peso Bruto', data rows of [code, name('--> X'), numbers]).
+    The header row and the form rows are skipped; only the data rows
+    are parsed. NEVER invents rows."""
+    import html as html_mod
+
+    out: list[dict] = []
+    for tr in _ROW_RE.findall(html or ""):
+        cells = [re.sub(r"\s+", " ",
+                        _TAG_RE.sub("", html_mod.unescape(c))).strip()
+                 for c in _CELL_RE.findall(tr)]
+        cells = [c for c in cells if c]
+        if len(cells) < 8 or cells[0] in ("Importador", "Aduana"):
+            continue
+        if "-->" in cells[1]:
+            name = cells[1].split("-->", 1)[1].strip()
+        else:
+            name = cells[1]
+        out.append({
+            "code": cells[0].split()[0] if cells[0].split() else "",
+            "name": name,
+            "fob_usd": _num(cells[2]),
+            "cif_usd": _num(cells[3]),
+            "acotacion_usd": _num(cells[4]),
+            "duas": _num(cells[5]),
+            "peso_neto": _num(cells[6]),
+            "peso_bruto": _num(cells[7]),
+        })
+    return out
+
+
+def sunat_partida_query(*, partida: str, fec_inicio: str, fec_fin: str,
+                        grupo: str = "1", orden: str = "fob",
+                        donacion: str = "1", fetch=None) -> dict:
+    """The tipoConsulta=5 DEDICATED partida view (the portal's own
+    menu: 'Partida Arancelaria') - the LIVE FIND 2026-12-05: the
+    tc=14 detailed view answers 0 rows for partida searches (the
+    browser agrees), while tc=5 returns the REAL aggregates (the
+    group rows: the importers with FOB/CIF/DUA counts). The contract
+    (the captured JS): accion=consultarImportador, criterio = the
+    partida (>= 9 digits - 6-digit codes are zero-padded to 10),
+    grupo = the grouping (1 IMPORTADOR / 4 ADUANA / 6 PAIS),
+    orden = fob, donacion = 1. Returns {state, groups?, importers,
+    url} - the states are classify_sunat_response's; 'results'
+    carries the parsed groups and the marker's importer count. NEVER
+    invents rows."""
+    partida = partida.strip()
+    if len(partida) < 9:            # the captured JS: >= 9 digits
+        partida = partida.ljust(10, "0")
+    url = f"{BASE}/cl-ad-consdepa/ConsImpoIAServlet"
+    do_fetch = _leg_fetcher(fetch=fetch)
+    payload = {
+        "accion": "consultarImportador", "tipoConsulta": "5",
+        "fec_inicio": fec_inicio, "fec_fin": fec_fin,
+        "criterio": partida, "grupo": grupo, "orden": orden,
+        "donacion": donacion, "vig001278": "T",
+    }
+    try:
+        do_fetch(f"{BASE}/cl-ad-consdepa/ConsImpoIAServlet"
+                 "?accion=cargarConsulta&tipoConsulta=5")
+        html = do_fetch(url, data=payload)
+    except Exception as exc:  # noqa: BLE001 - the network is not a crash
+        return {"state": "error", "payload": payload, "url": url,
+                "note": str(exc)[:160]}
+    state = classify_sunat_response(html)
+    out: dict = {"state": state, "payload": payload, "url": url}
+    if state == "results":
+        out["html"] = html
+        groups = parse_partida_groups(html)
+        out["groups"] = groups
+        total = _TOTAL_RE.search(html)
+        out["importers"] = int(total.group(1)) if total else len(groups)
+    return out

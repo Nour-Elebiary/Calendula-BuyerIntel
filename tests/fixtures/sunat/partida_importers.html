@@ -1,0 +1,364 @@
+
+
+
+
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN" "http://www.w3.org/TR/html4/loose.dtd">
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=ISO-8859-1">
+<title>.:: SUNAT - Consulta de Mercancia Restringida ::.</title>
+<link href="/a/css/estilos2_0.css" rel="stylesheet">
+
+
+
+<script language="JavaScript1.2" src="/a/js/js.js"></script>
+<script language="JavaScript1.2" src="/a/js/operadorUtil.js"></script>
+<script language="JavaScript1.2" src="/a/js/ts_picker.js" type="text/javascript"></script>
+<script language="JavaScript1.2" src="/a/js/paginacion.js"></script>
+<script language="JavaScript1.2">
+
+function jsInicio(){
+	var formx = document.form1;
+	
+	if(formx.tipo_doc != undefined)
+		formx.tipo_doc.value = '';
+	formx.criterio.value = '0909620000';
+	formx.grupo.value = '1';
+	formx.orden.value = 'fob';	
+	
+	
+}
+
+
+function jsBuscar(){
+	var formx = window.document.form1;
+
+	if(formx.fec_inicio.value == ''){
+		alert('Ingrese la fecha de inicio de numeración');
+		formx.fec_inicio.focus();
+		return;
+	}else if(!checkdateOperador(formx.fec_inicio.value)){
+		alert('Formato de fecha incorrecto');
+		formx.fec_inicio.focus();
+		return false;			
+	}
+	
+	if(formx.fec_fin.value == ''){
+		alert('Ingrese la fecha de fin de numeración');
+		formx.fec_fin.focus();
+		return;
+	}else if(!checkdateOperador(formx.fec_fin.value)){
+		alert('Formato de fecha incorrecto');
+		formx.fec_fin.focus();
+		return false;			
+	}
+	
+	if(comparafecha(formx.fec_inicio.value, formx.fec_fin.value) == 1){
+		formx.fec_inicio.focus();
+		alert('La fecha de inicio de numeración no puede ser mayor a la de fecha fin de numeración');
+		return;
+	}		
+	if(formx.fec_inicio.value.substring(6,10) != formx.fec_fin.value.substring(6,10) ){
+		formx.fec_fin.focus();
+		alert('Solo se puede consultar para un mismo año');
+		return;
+	}
+	
+	if(formx.criterio.value == ''){
+		alert('Ingrese el numero de la partida');
+		formx.criterio.focus();
+	return;
+	}
+
+	if(formx.criterio.value.length < 9){
+		alert('El numero de partida debe ser de 9 digitos como minimo');
+		formx.criterio.focus();
+	return;
+	}
+	
+	
+
+	if(formx.grupo.value == ''){
+		alert('Ingrese la clasificación');
+		formx.grupo.focus();
+		return;
+	}
+
+	if(formx.orden.value == ''){
+		alert('Seleccione el orden de la consulta');
+		formx.orden.focus();
+		return;
+	}
+	
+	if(!formx.donacion[0].checked && !formx.donacion[1].checked){
+		alert('Seleccione el criterio de donación');
+		formx.donacion[0].focus();
+		return;
+	}
+	formx.accion.value = 'consultarImportador';
+	formx.submit();
+}
+function jsLimpiar(){
+	var formx = document.form1;
+	formx.accion.value = 'cargarConsulta';
+	formx.submit();
+}
+
+//HAcostaR Inicio - M_SNADE193-2 LEY DE PROTECCION DE DATOS PERSONALES
+//function jsDetalle(detalle,description){
+function jsDetalle(detalle,description, tipoDoc){
+	//HAcostaR Fin - M_SNADE193-2 LEY DE PROTECCION DE DATOS PERSONALES	
+	var formx = document.form1;
+	formx.detalle.value=detalle;
+	formx.description.value=description;
+	formx.tipoDocum.value=tipoDoc;//HAcostaR - M_SNADE193-2 LEY DE PROTECCION DE DATOS PERSONALES
+	formx.accion.value = 'consultarDetalleDuaImportador';
+	formx.submit();
+}
+
+
+function jsExport(){
+	var formx = document.form1;
+	formx.target = '_parent';
+	formx.accion.value = 'exportarImportador';
+	formx.submit();
+	formx.target = 'det';
+}
+
+</script>
+</head>
+<body onload="javascript:jsInicio();">
+
+<form name="form1" method="post" action="/cl-ad-consdepa/ConsImpoIAServlet">
+<input type="hidden" name="accion" value="">
+<input type="hidden" name="detalle" value="">
+<input type="hidden" name="description" value="">
+<!--HAcostaR Inicio - M_SNADE193-2 LEY DE PROTECCION DE DATOS PERSONALES -->
+<input type="hidden" name="vig001278" value="T">
+<input type="hidden" name="tipoDocum" value="">
+<!--HAcostaR Fin - M_SNADE193-2 LEY DE PROTECCION DE DATOS PERSONALES -->
+
+<input type="hidden" name="tipoConsulta" value="5">
+<table cellpadding="3" cellspacing="2" border="0" width="100%" class="form-table">
+ 	<tr>
+  		<td>
+   			<table cellpadding="3" cellspacing="3" class="form-table" width="100%">
+   				<tr>
+   					<td>
+   						<table cellpadding="2" cellspacing="2" width="100%">
+   							<tr height="0">
+   								<td width="20%"></td>
+   								<td width="30%"></td>
+   								<td width="20%"></td>
+   								<td width="30%"></td>
+   							</tr>
+		    				<tr>
+		     					<td class="beta" colspan="4"><b>IMPORTACI&Oacute;N DEFINITIVA POR: PARTIDA ARANCELARIA</b></td>
+		    				</tr>
+		    				<tr>
+						     	<td ><b>Fecha Numeraci&oacute;n:</b></td>
+						     	<td colspan="3">
+						     	
+									<input name="fec_inicio" type="text" class="form-text" value="01/10/2024" size="10" maxlength="10" onkeypress="return jsSoloFechas();">&nbsp;
+									<a id="linkFormFecha" href="javascript:if(!document.form1.fec_inicio.disabled)show_calendar('document.form1.fec_inicio', document.form1.fec_inicio.value);" /> 
+										<img src="/a/imagenes/cal.gif" width="16" height="16" border="0" alt="Fecha (dd/mm/aaaa)">
+									</a>(dd/mm/yyyy)
+								 	&nbsp;
+						        	<input name="fec_fin" type="text" class="form-text" value="30/10/2024" size="10" maxlength="10" onkeypress="return jsSoloFechas();">&nbsp;
+									<a id="linkFormFecha1" href="javascript:if(!document.form1.fec_fin.disabled)show_calendar('document.form1.fec_fin', document.form1.fec_fin.value);" /> 
+										<img src="/a/imagenes/cal.gif" width="16" height="16" border="0" alt="Fecha (dd/mm/aaaa)">
+									</a>(dd/mm/yyyy)
+		     					</td>
+		   					</tr>
+		    				<tr>
+						     	<td><b>Partida Arancelaria</b></td>
+						     	<td colspan="3">
+						     		
+						     			<input type="text" name="criterio" class="form-text" value="0909620000" size="10"  maxlength="10"  onkeypress="return esTeclaNumero();"/>
+						     		
+						     	</td>
+		   					</tr>
+		    				<tr>
+		     					<td>
+		     						<b>Clasificado:</b>
+		     					</td>
+		     					<td>
+		     						<select name="grupo" size="1" class="bg">
+			     						<option value="">-- Seleccionar --</option>
+		     							
+				     						
+					     						<option value="1">IMPORTADOR</option>	
+				     						
+					     						<option value="2">AGENTE DE ADUANA</option>	
+				     						
+					     						<option value="3">TERMINAL ALMACENAMIENTO</option>	
+				     						
+					     						<option value="4">ADUANA</option>	
+				     						
+					     						<option value="6">PAIS DE ADQUISICION</option>	
+				     						
+					     						<option value="7">PAIS DE ORIGEN</option>	
+				     						
+					     						<option value="8">TRATO PREFERENCIAL</option>	
+				     						
+					     						<option value="9">CODIGO LIBERATORIO</option>	
+				     						
+					     						<option value="10">CONVENIO INTERNACIONAL</option>	
+				     						
+				     					
+						     		</select>
+						     	</td>
+						     	<td colspan="2">
+						     		<input type="text" name="codgrupo" class="form-text" value="" size="12" maxlength="11"  onkeypress="return esTeclaNumero();"/>
+						     	</td>
+		    				</tr>
+		    				<tr>
+		     					<td>
+		     						<b>Ordenado por:</b>
+		     					</td>
+		     					<td>
+									<select name="orden" size="1" class="bg" >
+										<option value="fob">FOB</option>
+					                    <option value="cif">CIF</option>
+					                    <option value="acotac">ACOTACION</option>
+					                    <option value="nrodecl">NRO. DECL.</option>
+			                        </select>						     		
+						     	</td>
+						     	<td colspan="2">
+									<input type="radio" name="donacion" value="1" checked />Con donaci&oacute;n&nbsp;
+									<input type="radio" name="donacion" value="2"  />Sin donaci&oacute;n&nbsp;
+						     	</td>
+		    				</tr>
+		    				<tr>
+							    <td colspan="4">
+							    	<div class="buttonbar">
+							     		<input type="button" name="btnRetornar" value="Consultar" class="form-button" onclick="JavaScript:jsBuscar();" >
+							     	</div>
+								</td>
+							</tr>
+						</table>				
+				</td>
+				</tr>
+			</table>
+		</td>
+	</tr>
+</table>
+</form>
+<br/>
+ 
+<table cellpadding="3" cellspacing="2" width="100%" class="form-table">
+ <tr> 
+ <td class="beta"> <center><b>Resultados de Consulta</b></center></td>
+  </tr>
+</table>
+
+			
+
+
+
+
+
+
+
+<table border="0" cellspacing="0" width="100%">
+	<tr><td class="lnk7" align="right"  width="50%">1 a 1 de 1</td></tr>
+</table>
+<table width="100%" cellspacing="0">
+<tr>
+	<td align="left" width="10%" class="lnk7">
+		
+	</td>
+	<td align="center" class="lnk7">
+		
+	</td>
+	<td align="right" width="10%" class="lnk7">
+		
+	</td>
+</tr>
+</table> 
+<table cellpadding="3" cellspacing="3" width="100%" class="form-table">
+	<tr>
+		 <td class="beta">
+		 	<table cellpadding="1" cellspacing="1" width="100%">
+		   		<tr>
+		   			<th class="beta" width="35%" colspan="2">Importador</th>
+		   	 		<th class="beta" width="12%">FOB US$</th>
+		   	 		<th class="beta" width="12%">CIF US$</th>
+		   	 		<th class="beta" width="12%">Acotaci&oacute;n US$</th>
+		   	 		<th class="beta" width="5%">DUA's</th>
+		   	 		<th class="beta" width="12%">Peso Neto</th>
+		   	 		<th class="beta" width="12%">Peso Bruto</th>
+		   		</tr>
+						   		
+				<tr align="left" class="bg">
+					<td>
+						<!-- HAcostaR Inicio - M_SNADE193-2 LEY DE PROTECCION DE DATOS PERSONALES -->
+						<!-- a href="javascript:jsDetalle('20563656566','LIMA RESTAURANT DEPOT S.A.C.');">20563656566</a-->
+						<a href="javascript:jsDetalle('20563656566','LIMA RESTAURANT DEPOT S.A.C.','4');">
+							20563656566
+						</a>
+						<!-- HAcostaR Fin - M_SNADE193-2 LEY DE PROTECCION DE DATOS PERSONALES -->
+					</td>
+					<td>
+						<!-- HAcostaR Inicio - M_SNADE193-2 LEY DE PROTECCION DE DATOS PERSONALES -->
+						<!-- logic:beanWrite name="mapaId" property="descri"/> -->
+						LIMA RESTAURANT DEPOT S.A.C.
+						<!-- HAcostaR Fin - M_SNADE193-2 LEY DE PROTECCION DE DATOS PERSONALES -->
+					</td>
+					<td align="right">
+						453.02
+					</td>
+					<td align="right">
+						479.72
+					</td>
+					<td align="right">
+						86.35
+					</td>
+					<td align="center">
+						1
+					</td>
+					<td align="right">
+						100.00
+					</td>
+					<td align="right">
+						103.97
+					</td>
+			  	</tr>
+			  	
+				
+			</table>
+		</td>
+	</tr>
+	<tr>
+	<td>
+	
+  	&nbsp;&nbsp;Exportar a : <a href="JavaScript:jsExport();"> Excel </a>
+    
+    </td>
+	</tr>
+</table>
+
+<FORM method="POST" name="formPaginacion" action="/cl-ad-consdepa/FrmConstImportDef.jsp">
+	<INPUT type="hidden" name="tamanioPagina"><INPUT type="hidden" name="pagina">
+</FORM>
+<FORM action="/cl-ad-consdepa/FrmConstImportDef.jsp" method="POST" id="NavigFormNext" name="NavigFormNext">
+	<INPUT type="hidden" name="currPage" Value = "1"><INPUT type="hidden" name="Action" Value = "next">
+</FORM>
+<FORM action="/cl-ad-consdepa/FrmConstImportDef.jsp" method="POST" id="NavigFormBack" name="NavigFormBack">
+<INPUT type="hidden" name="currPage" Value = "0"><INPUT type="hidden" name="Action" Value = "back" >
+</FORM>
+
+<hr style="color:black;" noshade="noshade" size="1">
+<br>
+<table width="100%" cellspacing="0" cellpadding="0">				
+	<tr>
+		<td class="bgn" align="center"></td>
+	</tr>
+	<tr>
+		<td align="right">
+			<img alt="Inicio" src="/a/imagenes/sunatpc.jpg" align="bottom" border="0">
+		</td>
+	</tr>	
+</table>
+</body>
+</html>

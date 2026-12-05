@@ -65,9 +65,12 @@ def test_build_consulta_payload_the_captured_field_names():
 
 
 def test_sunat_import_query_the_captured_no_rows_state(monkeypatch):
-    """The LIVE capture: the two-leg session flow returns the form
-    re-rendered - the honest 'form_shell' state, never invented rows."""
+    """The LIVE capture (the owner's manual empty consulta): the
+    results page WITH the '1 a 0 de 0' marker - and (live find
+    2026-12-05) the page ALSO carries the query form, so the marker
+    decides: state 'results', 0 rows - never invented rows."""
     from buyerintel.shipments import sunat as mod
+    from buyerintel.shipments.sunat_probe import count_rows
 
     calls: list = []
 
@@ -82,7 +85,8 @@ def test_sunat_import_query_the_captured_no_rows_state(monkeypatch):
                              fec_inicio="01/06/2025",
                              fec_fin="30/06/2025",
                              fetch=fake_fetch)
-    assert out["state"] == "form_shell"
+    assert out["state"] == "results"
+    assert count_rows(out["html"]) == 0           # the honest total
     assert len(calls) == 2                        # carga then consulta
     assert calls[1][1]["documento"] == "0909210000"
 
