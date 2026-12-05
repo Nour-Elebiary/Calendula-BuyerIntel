@@ -53,10 +53,11 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
   (expand_plan's keyword_list + city), tests/test_sunat_probe.py,
   tests/test_sched_m9.py (total 17), tests/test_sunat_leads.py NEW,
   tests/test_maps_jobs.py NEW.
-- Next exact step: the fresh full suite over the batch, the docs
-  commit; the 12.6 Google Maps live capture (the fixtures for the
-  real card parser + the adapter's activation) remains the open
-  Maps item — the handlers are DONE and run live on OSM today.
+- Next exact step: the 12.6 Google Maps live capture (the fixtures
+  for the real card parser + the adapter's activation) is the ONE
+  remaining owner-side browser capture - the owner's steps were
+  delivered; the Scheduler at-logon task (M10.9.26) closed the
+  manual-start gap (the cadence fires by itself now).
 
   the queue holds nightly tiles; the 12.6 Google Maps live capture
   remains the open Maps item.
@@ -64,6 +65,35 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.9.26** (2026-12-05) the SCHEDULER AT-LOGON TASK (the
+  gap the batch's own wiring exposed: the schedules.yaml crons —
+  the nightly maps_autoplan, the weekly sunat_availability, the
+  market refresh, the maintenance — fire through the `buyerintel
+  scheduler` process, which only started via start_all.ps1
+  MANUALLY; nothing ran them by itself): scripts/start_scheduler
+  .ps1 NEW (the GUARDED start — a live scheduler process is left
+  alone, a second instance would double-fire the crons) +
+  register_tasks.ps1's 7th task BuyerIntel-Scheduler (at logon,
+  hidden) + the dry-run test's 7 names. REGISTERED LIVE and the
+  scheduler STARTED: the 19-job cadence seeded (the jobs table
+  lists sunat_availability Mon 02:30 UTC, maps_autoplan nightly
+  02:15 — all enabled). Acceptance:
+
+  ```text
+  $ uv run pytest tests/test_setup.py -q
+  9 passed
+
+  $ powershell -File scripts\register_tasks.ps1
+  registered: BuyerIntel-FlareSolverr
+  registered: BuyerIntel-Worker-Logon
+  registered: BuyerIntel-Scheduler
+  ... (7 tasks)
+
+  $ uv run buyerintel jobs
+  sunat_availability  cron='30 2 * * 1' task=sunat_availability [enabled]
+  maps_autoplan       cron='15 2 * * *' task=maps_autoplan [enabled]
+  ```
 
 - [x] **M10.9.24** (2026-12-05) the FULL-catalog availability sweep
   + the weekly schedule (the owner's "do them all", part b): all_
