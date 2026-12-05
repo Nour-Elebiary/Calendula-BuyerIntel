@@ -239,3 +239,6 @@ against provider documents are logged here too.
 | 2026-12-05 | cli-test | http://127.0.0.1:57116/page | capture-page | 1 | - | ok | - | from the cli |
 | 2026-12-05 | serp:bing | http://127.0.0.1:57116/page | capture-serp | 1 | - | ok | - | engine=bing query='cli q' country=None page=None |
 | 2026-12-05 | capture | http://127.0.0.1:1/nope | capture-page | 1 | - | blocked | - | blocked: rung 1: network error: [WinError 10061] No connection could be made because the target machine actively refused it |
+| 2026-12-05 | cli-test | http://127.0.0.1:59642/page | capture-page | 1 | - | ok | - | from the cli |
+| 2026-12-05 | serp:bing | http://127.0.0.1:59642/page | capture-serp | 1 | - | ok | - | engine=bing query='cli q' country=None page=None |
+| 2026-12-05 | capture | http://127.0.0.1:1/nope | capture-page | 1 | - | blocked | - | blocked: rung 1: network error: [WinError 10061] No connection could be made because the target machine actively refused it |

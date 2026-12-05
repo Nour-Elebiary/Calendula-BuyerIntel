@@ -13,18 +13,20 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: M10.A.6 (the scheduled tasks) + M10.9.20 (the proxy-refresh
-  CLI) committed — then the LIVE registration on this machine
-  (register_tasks.ps1, the acceptance's Get-ScheduledTask check).
-  The M10.A tail continues: A.8 (self-healing + notify.ps1), A.10
-  (SETUP_REPORT + the Setup panel), A.7 (adaptive pacing), A.12
-  (maintenance), A.9 (maps autoplan). A.11 (the NopeCHA extension
-  mode) is optional/experimental — last.
-- Files touched (M10.9.20): `src/buyerintel/cli.py` (proxy-refresh),
-  `tests/test_webshare.py` (+1). (M10.A.6): the two task scripts
-  (NEW), `tests/test_setup.py` (+2), M10_PROGRESS, this file.
-- Next exact step: commit the two tasks, register the tasks LIVE,
-  verify with Get-ScheduledTask; then A.8.
+- Task: M10.A.8 (the self-healing + the notifications) committed
+  pending the full suite; the weekly SearchHeal task registered LIVE
+  (6 BuyerIntel-* tasks). The M10.A tail: A.10 (SETUP_REPORT + the
+  Setup panel), A.7 (adaptive pacing), A.12 (maintenance), A.9 (maps
+  autoplan). A.11 (the NopeCHA extension mode) optional/experimental
+  — last.
+- Files touched (M10.A.8): `src/buyerintel/search/health.py` (NEW),
+  `src/buyerintel/search/router.py` (the _usable consult),
+  `src/buyerintel/cli.py` (search-selftest --heal),
+  `scripts/notify.ps1` (NEW), `scripts/register_tasks.ps1` (+SearchHeal),
+  `tests/test_search_health.py` (NEW, 7), `tests/test_setup.py` (the
+  DryRun identity fix), M10_PROGRESS, this file.
+- Next exact step: read the a8 counts, substitute, commit
+  `M10.A.8: ...` (explicit paths), push; then A.10.
 - Next exact step: read the fls19 counts, substitute, commit
   `M10.9.19: ...` (explicit paths), push; then the M10.A tail (A.6
   register_tasks, the proxy-refresh CLI, A.8, A.10, A.7, A.12, A.9).
@@ -56,6 +58,45 @@ Each line: the task, what it delivered, then the acceptance command and its real
   (junitxml: tests=1757 failures=0 errors=0 skipped=3)
 
   $ uv run --with ruff ruff check src/buyerintel/score/scoring.py src/buyerintel/export/workbook.py tests/test_export.py tests/test_score_scoring.py
+  All checks passed!
+  ```
+
+- [x] **M10.A.8** (2026-12-05) the self-healing pass + the
+  notifications (17.6): `search/health.py` NEW — `health_pass` runs
+  every enabled engine's selftest; the failure events come from BOTH
+  sources (the selftests + the SearchRun parse failures within the
+  24h window); 2 events → the engine becomes `parser_pending` (the
+  store data/engine_health.json, the router's `_usable` consults it —
+  the next engine takes over), the pass recaptures the engine's
+  pages (a normal + a no-results query) into
+  tests/fixtures/search/regress/<engine>_<date>_<kind>.html through
+  the access layer, writes the repair ticket in
+  `docs/M10_REPAIRS.md` (the ready line for mission 3 verbatim) and
+  sends ONE notification. `scripts/notify.ps1` NEW (the
+  System.Windows.Forms balloon, no extra module, the HARD 3/day limit
+  in data/notify_state.json). `clear_pending` (17.6.4): a passing
+  engines-verify returns the engine to usable. The runtime trigger:
+  `search-selftest --heal` + the WEEKLY BuyerIntel-SearchHeal
+  scheduled task (the 6th task; registered live). THE ACCEPTANCE
+  proven: a broken parser → 2 passes → pending + the captures +
+  the ticket + ONE notification. The A7 lesson applied TWICE: the
+  health pass's tests fake EVERY adapter's selftest (the live
+  selftests are the worker's runtime job; the first draft let three
+  real engines out — caught and fixed), and the
+  fix-during-test-failure discovered the default-parameter binding
+  bug class (store_path=DEFAULT bound at import time — the
+  monkeypatched module attribute did nothing; all defaults now
+  resolve at call time). Acceptance:
+
+  ```text
+  $ uv run pytest tests/test_search_health.py -q
+  7 passed
+
+  $ uv run pytest    # full suite
+  1769 passed / 0 failed / 3 skipped
+  (junitxml: tests=1769 failures=0 errors=0 skipped=3)
+
+  $ uv run --with ruff ruff check src/buyerintel/search/health.py src/buyerintel/search/router.py src/buyerintel/cli.py tests/test_search_health.py tests/test_setup.py
   All checks passed!
   ```
 
