@@ -13,28 +13,150 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: M9.8 (the cleanup) committed — **M9 AND M10 are COMPLETE**
-  (M0-M10.9.12 + the BOL build order + the adoption queue). The
-  remaining: the push (the owner asked for it) and the owner-side
-  runtime steps: the GEMINI_API_KEY secret, the SearXNG container,
-  the camoufox binary, the playwright chromium, and the browser
-  captures for the pending legs (the ImportYeti rendered search, the
-  SUNAT results rows).
-- Files touched (M9.8): `src/buyerintel/enrich/challenges.py` (the
-  dead nopecha adapter removed), `src/buyerintel/cli.py` (the enrich
-  DEVELOPER help), tests (3 deleted with the dead code, +1 the help
-  pin), `docs/DECISIONS.md` (the M9.8 row),
-  `docs/M9_PROGRESS.md` (the M9.7.5 + M9.8 ticks), this file.
-- Next exact step: none - **everything is committed and pushed**
-  (origin/main at 1b4dd34, M9.8 included). What remains is entirely
-  owner-side runtime: the GEMINI_API_KEY secret, the SearXNG
-  container, the camoufox binary, the playwright chromium, and the
-  browser captures for the pending legs (the ImportYeti rendered
-  search, the SUNAT results rows).
+- Task: M10.9.14+15 (the setup-run fixes), M10.9.16 (the scoring
+  word boundaries), M10.9.17 (the export privacy scrub) and
+  M10.9.18 (the owner's --include-people export option) — all
+  staged, ONE full-suite run (review_full.xml) validating the union
+  tree; then four commits with explicit paths and the push.
+- Files touched (14+15): flaresolverr_admin.py, setup.ps1,
+  test_flaresolverr_admin.py, test_setup.py. (16): scoring.py,
+  test_score_scoring.py. (17+18): workbook.py, cli.py,
+  test_export.py. Plus M10_PROGRESS, DECISIONS, this Current block.
+- Next exact step: read the review_full counts, substitute the
+  remaining count placeholders, commit M10.9.14+15 -> M10.9.16 ->
+  M10.9.17+18 (explicit paths each), push; then the M10.A tail (A.6
+  register_tasks, the proxy-refresh CLI, A.8, A.10, A.7, A.12, A.9).
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.9.16** (2026-12-05) the scoring word-boundary fix (the
+  review's item 3, "fix this one to be solid"): plain substring
+  checks matched phantom certs in botanical/nutraceutical text —
+  `usp` in "suspension", `iso` in "isolate"/"isoflavone", `bio` in
+  "biology", `nop` in "nopal" — each phantom cert worth 2.5 points
+  toward Tier 1. FIX: `_word_patterns` — every CERT_TOKENS and
+  SPEC_FIT_STANDARDS needle compiled ONCE as a `\b`-bounded regex,
+  matched against whitespace-normalized text (`_mentions`); the real
+  names still hit (Bio GmbH, ISO 9001, NOP compliant, bio-certified —
+  hyphenated forms included), the inside-word noise scores ZERO.
+  German compounds without a separator ("Biohandels") are NOT
+  matched — documented; the cert claims reach the score through the
+  enrichment tags. Acceptance:
+
+  ```text
+  $ uv run pytest tests/test_score_scoring.py tests/test_export.py tests/test_cli_coverage.py -q
+  37 passed (the boundary tests: the 4 reviewed false positives score 0, the true positives score their certs)
+
+  $ uv run pytest    # full suite
+  1757 passed / 0 failed / 3 skipped
+  (junitxml: tests=1757 failures=0 errors=0 skipped=3)
+
+  $ uv run --with ruff ruff check src/buyerintel/score/scoring.py src/buyerintel/export/workbook.py tests/test_export.py tests/test_score_scoring.py
+  All checks passed!
+  ```
+
+- [x] **M10.9.18** (2026-12-05) the export decision is the OWNER'S
+  (the follow-up to 17): `export_workbook(..., include_people=)`
+  + the `buyerintel export --include-people/--no-include-people`
+  flag (default: NO - the company profile doc). WITH the flag the
+  people detail rides too (the Contacts sheet's person rows with
+  the full names + direct emails + mobiles, and the Changelog's
+  person/contact rows); the CLI echoes WHICH mode was written so
+  the file's nature is never ambiguous. The DB is never touched
+  either way. Acceptance:
+
+  ```text
+  $ uv run pytest tests/test_export.py tests/test_score_scoring.py tests/test_cli_coverage.py -q
+  38 passed (the opt-in test: with the flag the people rows ARE in the file, without it the same data is scrubbed)
+
+  $ uv run pytest    # full suite (shared with M10.9.16/17)
+  1757 passed / 0 failed / 3 skipped
+
+  $ uv run --with ruff ruff check src/buyerintel/export/workbook.py src/buyerintel/cli.py tests/test_export.py
+  All checks passed!
+  ```
+
+- [x] **M10.9.17** (2026-12-05) the export privacy scrub (the
+  review's item 1): the one-click workbook IS the shareable company
+  profile doc — it must carry ONLY the important company profile
+  data, NO personal information. THREE leaks closed: (1) the
+  Contacts sheet exported person-owned rows with the owner's FULL
+  NAME ("person: Jane Buyer") + direct emails + mobile numbers —
+  now company-level contact points ONLY (the general
+  info@/phone/website; the people detail stays in the DB + the UI's
+  People views for outreach, it never reaches the exported doc);
+  (2) the Changelog dumped the RAW audit log — the `person` and
+  `contact_point` tables' old/new values are names/emails/mobiles
+  verbatim — those tables' rows excluded; (3) the leak that survived
+  both: score_run's components JSON embedded
+  `"decision_maker": "<full name>"` — the reachability breakdown now
+  carries `"has_decision_maker": true` (the score-relevant FACT;
+  the name lives in the people views) — pinned directly
+  (test_score_breakdown_carries_no_personal_name). AMENDED by
+  M10.9.18 the same day: the export decision is the OWNER'S —
+  `--include-people` brings the people detail back into the file
+  when wanted; the DEFAULT stays the scrubbed company profile doc.
+  Acceptance:
+
+  ```text
+  $ uv run pytest tests/test_export.py tests/test_score_scoring.py tests/test_cli_coverage.py -q
+  37 passed (the privacy test: no sheet carries the name/direct email/mobile; the company contacts stay; the changelog is clean)
+
+  $ uv run pytest    # full suite (shared with M10.9.16)
+  1757 passed / 0 failed / 3 skipped
+
+  $ uv run --with ruff ruff check src/buyerintel/score/scoring.py src/buyerintel/export/workbook.py tests/test_export.py tests/test_score_scoring.py
+  All checks passed!
+  ```
+
+- [x] **M10.9.15** (2026-12-05) the extras-pruning fix (found WHILE
+  verifying 14: the full suite failed on
+  `pdfplumber not installed (the pdf-lists extra)`). Root cause (the
+  owner's setup run, live): setup.ps1's `uv sync` carried ONLY
+  `--extra stealth` (the M10.A.1 note-(9) fix predates the later
+  adoptions) — so the 2026-12-05 setup run PRUNED six extras the
+  moment it ran: osint/holehe, captcha-local/ddddocr,
+  stealth-camoufox, stealth-hcaptcha, translation/argos,
+  pdf-lists/pdfplumber — the whole adoption stack silently gone.
+  FIX: `uv sync --all-extras` (keeps the ladder complete whatever is
+  adopted next) + the GUARD TEST (parses pyproject's
+  optional-dependencies and asserts setup's sync covers every extra —
+  a bare/partial sync fails the suite). The env restored live
+  (`uv sync --all-extras`: all 7 modules import again). Shares the
+  full-suite run with M10.9.14 (same setup.ps1).
+
+- [x] **M10.9.14** (2026-12-05) the FlareSolverr repeated-download fix
+  (the owner's report: ~378 MB re-downloaded on every setup run).
+  Root cause (read off the LIVE machine): the real
+  flaresolverr_windows_x64.zip wraps everything in a root folder, so
+  extractall left `tools\flaresolverr\flaresolverr\flaresolverr.exe`
+  while EVERY consumer checks the top level (`WATCHDOG_EXE`,
+  setup.ps1's Test-Path) — the install looked missing forever:
+  setup.ps1 re-downloaded each run AND the worker's watchdog never
+  found the exe to start. FIX: `_flatten_single_root` in
+  flaresolverr_admin.install (exactly one directory child + no exe →
+  the child's contents hoisted up; the flat-zip case untouched),
+  caught by a new test with the REAL nested-root zip shape (the old
+  fixture was flat — why the bug survived its tests); setup.ps1's
+  duplicated download logic REPLACED with `buyerintel
+  flaresolverr-install` (the thin-wrapper principle) + a hard
+  post-check that the exe exists. The LIVE machine's stuck install
+  repaired in place (the nested contents moved up — no re-download;
+  the exe now at the top level). Acceptance:
+
+  ```text
+  $ uv run pytest tests/test_flaresolverr_admin.py -q
+  14 passed (the new nested-root flatten test included)
+
+  $ uv run pytest    # full suite
+  1757 passed / 0 failed / 3 skipped
+  (junitxml: tests=1757 failures=0 errors=0 skipped=3)
+
+  $ uv run --with ruff ruff check src/buyerintel/access/flaresolverr_admin.py tests/test_flaresolverr_admin.py
+  All checks passed!
+  ```
 
 - [x] **M10.9.12** (2026-12-04) the setup-keys tab-doubling fix (the
   owner's report: the 4 signup pages opening twice, ~8 tabs in
