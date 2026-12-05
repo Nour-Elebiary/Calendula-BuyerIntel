@@ -196,6 +196,43 @@ def shipments_sunat(
                    "is the next step - see the capture log")
 
 
+@app.command("sunat-leads")
+def sunat_leads(
+    partida: str = typer.Argument(
+        ..., help="The partida arancelaria (6-10 digits, e.g. 090962)."),
+    fec_inicio: str = typer.Option(..., "--from",
+                                   help="The numbering start (dd/mm/yyyy)."),
+    fec_fin: str = typer.Option(..., "--to",
+                                help="The numbering end (dd/mm/yyyy; <= 30 days)."),
+    grupo: str = typer.Option(
+        "1", "--grupo",
+        help="The grouping: 1 IMPORTADOR (the leads), 4 ADUANA, 6 PAIS."),
+) -> None:
+    """The SUNAT tc=5 leads pull (M10.9.25): the partida view's
+    importer rows (name + RUC + FOB + DUA count - the LIVE-verified
+    contract) become Company candidates + Shipment evidence. The
+    match-or-create is idempotent; a non-results state creates
+    NOTHING."""
+    from buyerintel.shipments.sunat_leads import sunat_leads as leads
+
+    session = _open_market_session()
+    try:
+        out = leads(session, partida=partida, fec_inicio=fec_inicio,
+                    fec_fin=fec_fin, grupo=grupo)
+        session.commit()
+    finally:
+        session.close()
+    typer.echo(f"state: {out['state']}  partida: {out['partida']}")
+    if out["state"] == "results":
+        typer.echo(f"  importers: {out['importers']}  "
+                   f"companies created: {out['companies_created']}  "
+                   f"shipment evidence rows: {out['shipments_created']}")
+        for name in out["names"]:
+            typer.echo(f"    - {name}")
+    elif out.get("note"):
+        typer.echo(f"  note: {out['note']}")
+
+
 @app.command("sunat-availability")
 def sunat_availability(
     months: int = typer.Option(
