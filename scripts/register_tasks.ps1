@@ -60,13 +60,15 @@ $flareCmd = "Start-Process '$flare' -WorkingDirectory " +
 $workCmd = "& '$uv' run buyerintel work --max-idle 600"
 $backupCmd = "& '$uv' run buyerintel backup"
 $selftestCmd = "& '$uv' run buyerintel access-selftest --engines"
+$healCmd = "& '$uv' run buyerintel search-selftest --heal"
 
 $tasks = @(
     (New-Task "FlareSolverr" $logon $flareCmd),
     (New-Task "Worker-Logon" $logon $workCmd),
     (New-Task "Worker-Nightly" $daily0100 $workCmd -Wake),
     (New-Task "Backup" $daily0330 $backupCmd -Wake),
-    (New-Task "Selftest" $weekly $selftestCmd)
+    (New-Task "Selftest" $weekly $selftestCmd),
+    (New-Task "SearchHeal" $weekly $healCmd)
 )
 
 if ($DryRun) {

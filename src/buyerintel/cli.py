@@ -422,6 +422,12 @@ def market_trademap(
 @app.command("search-selftest")
 def search_selftest(
     engine: str = typer.Option(None, "--engine", help="One engine only."),
+    heal: bool = typer.Option(
+        False, "--heal", help="After the selftests, run the self-healing "
+        "pass (M10.A.8, 17.6): 2 failure events in 24h mark an engine "
+        "parser_pending (the router skips it), recapture its pages into "
+        "tests/fixtures/search/regress/, write the repair ticket in "
+        "docs/M10_REPAIRS.md and send one notification."),
 ) -> None:
     """Run one fixed harmless query per ENABLED search engine and report
     ok / blocked / parse_failed / unverified with the reason, writing a
@@ -491,6 +497,14 @@ def search_selftest(
                 )
             )
         session.commit()
+        if heal:
+            from buyerintel.search.health import health_pass
+
+            healed = health_pass(session)
+            for engine in healed["pending"]:
+                typer.echo(f"self-heal: {engine} marked parser_pending "
+                           "(the router skips it; the repair ticket is in "
+                           "docs/M10_REPAIRS.md)")
     except Exception:
         session.rollback()
         raise

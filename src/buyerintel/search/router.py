@@ -238,6 +238,12 @@ class SearchRouter:
             return False
         if engine not in ADAPTERS:
             return False  # registered but not wired yet
+        # the self-healing store (17.6, M10.A.8): a parser_pending
+        # engine is skipped - the router uses the next engine
+        from buyerintel.search import health as health_mod
+
+        if engine in health_mod.pending_engines():
+            return False
         return self._health(engine).available(now)
 
     def _engine_order(self, query, country: str | None) -> list[str]:

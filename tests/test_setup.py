@@ -267,16 +267,27 @@ def test_register_tasks_dryrun_lists_every_task_and_registers_nothing():
     assert "DRY RUN" in out.stdout, out.stdout + out.stderr
     for name in ("BuyerIntel-FlareSolverr", "BuyerIntel-Worker-Logon",
                  "BuyerIntel-Worker-Nightly", "BuyerIntel-Backup",
-                 "BuyerIntel-Selftest"):
+                 "BuyerIntel-Selftest", "BuyerIntel-SearchHeal"):
         assert name in out.stdout, name
     # the commands carry the nightly worker's max-idle and the backup
     assert "--max-idle 600" in out.stdout
     assert "backup" in out.stdout and "access-selftest --engines" in out.stdout
-    # nothing was registered
-    check = subprocess.run(
-        ["powershell", "-NoProfile", "-Command",
-         "(Get-ScheduledTask -TaskName 'BuyerIntel-*' "
-         "-ErrorAction SilentlyContinue) -ne $null"],
-        capture_output=True, text=True, timeout=120)
-    assert check.stdout.strip().lower() in ("false", ""), check.stdout
+    # DryRun registers NOTHING: the BuyerIntel-* task list is IDENTICAL
+    # before and after (the twice-run premise - on a machine where the
+    # tasks ARE registered live, absence is not the assertion; identity
+    # of state is)
+    def _task_state():
+        check = subprocess.run(
+            ["powershell", "-NoProfile", "-Command",
+             "(Get-ScheduledTask -TaskName 'BuyerIntel-*' "
+             "-ErrorAction SilentlyContinue | Select-Object -ExpandProperty "
+             "TaskName) -join ','"],
+            capture_output=True, text=True, timeout=120)
+        return check.stdout.strip()
+    before = _task_state()
+    subprocess.run(
+        ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+         "-File", str(REGISTER), "-DryRun"],
+        capture_output=True, text=True, timeout=180)
+    assert _task_state() == before   # DryRun changed nothing
 
