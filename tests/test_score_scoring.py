@@ -64,6 +64,81 @@ def test_spec_fit_flag_informational():
     assert spec_fit_flag(Company(canonical_name="Random Co")) == []
 
 
+def test_cert_word_boundaries_the_reviewed_false_positives(session):
+    """The review (2026-12-05): plain substring checks matched
+    'usp' in 'suspension', 'iso' in 'isolate'/'isoflavone', 'bio' in
+    'biology', 'nop' in 'nopal' - 4 phantom certs = 10 points toward
+    tier 1. Word-boundary matching must score this company ZERO."""
+    from buyerintel.score.scoring import component_certification
+
+    company = Company(canonical_name="Botanical Labs",
+                      tags=["suspensions", "isolate", "isoflavones",
+                            "biology", "nopal cactus"])
+    session.add(company)
+    session.commit()
+    points, detail = component_certification(session, company, "", 15.0)
+    assert points == 0.0
+    assert detail["certs_found"] == []
+
+
+def test_cert_word_boundaries_true_positives_still_score(session):
+    """The real signals still hit: proper names and hyphenated forms
+    (Bio GmbH, ISO 9001, NOP standards, bio-certified). NOTE: 'usp' is
+    a spec-fit STANDARD (informational, no points) - the scored certs
+    are the CERT_TOKENS seven; usp belongs to spec_fit_flag, asserted
+    in test_spec_fit_flag_word_boundaries below."""
+    from buyerintel.score.scoring import component_certification
+
+    company = Company(canonical_name="Omega Bio GmbH",
+                      tags=["ISO 9001", "NOP compliant",
+                            "halal", "bio-certified"])
+    session.add(company)
+    session.commit()
+    points, detail = component_certification(session, company, "", 15.0)
+    assert set(detail["certs_found"]) >= {"iso", "organic", "halal"}
+    assert points == 7.5
+
+
+def test_spec_fit_flag_word_boundaries(session):
+    """Same boundary rule for the informational standards flag:
+    'usp' must not ride 'suspensions'."""
+    from buyerintel.score.scoring import SPEC_FIT_STANDARDS
+    from buyerintel.score.scoring import spec_fit_flag as flag
+
+    noisy = Company(canonical_name="Isolate Labs",
+                    tags=["suspensions", "isolate", "isoflavones"])
+    session.add(noisy)
+    session.commit()
+    assert flag(noisy) == []
+    real = Company(canonical_name="Pharma Trade", tags=["usp", "codex"])
+    session.add(real)
+    session.commit()
+    found = flag(real)
+    assert set(found) >= {"usp", "codex"}
+    # sanity: the standards table itself is unchanged in shape
+    assert "usp" in SPEC_FIT_STANDARDS and "ph_eur" in SPEC_FIT_STANDARDS
+
+
+def test_score_breakdown_carries_no_personal_name(session):
+    """The reachability breakdown rides the changelog + the exported
+    workbook + score-show - it must carry the DECISION-MAKER FACT (a
+    boolean), never the person's full name (the owner's no-personal-
+    data direction, 2026-12-05; the export leak was exactly this)."""
+    company = Company(canonical_name="DM Privacy Co", domain="dmp.example",
+                      tags=["herb importer"])
+    session.add(company)
+    session.commit()
+    session.add(Person(company_id=company.id, full_name="Jane Buyer",
+                       is_decision_maker=True))
+    session.commit()
+    run = score_company(session, company)
+    raw = str(run.components)
+    assert "Jane Buyer" not in raw
+    reach = run.components["detail"]["reachability"]
+    assert reach["has_decision_maker"] is True
+    assert reach["decision_maker_points"] == 5.0
+
+
 def test_score_breakdown_reproducible(session):
     """Same inputs -> identical breakdown twice (M5 acceptance)."""
     company = Company(canonical_name="Nile Spice Importers", domain="nile.example",

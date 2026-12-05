@@ -17,6 +17,7 @@ it never moves the score (docs/02 section 2).
 """
 from __future__ import annotations
 
+import re
 import statistics
 from datetime import UTC, datetime
 
@@ -57,17 +58,42 @@ SPEC_FIT_STANDARDS = {
 }
 
 
+def _word_patterns(needles: list[str]) -> list[re.Pattern]:
+    """The needles as WORD-BOUNDARY patterns (compiled once).
+
+    The review (2026-12-05) proved plain substring checks score false
+    positives in botanical/nutraceutical text: 'usp' rode
+    'suspension', 'iso' hit 'isolate'/'isoflavone', 'bio' hit
+    'biology', 'nop' hit 'nopal' - each phantom cert is worth 2.5
+    points toward tier 1. \\b on both ends keeps the real names
+    (Bio GmbH, ISO 9001, USP/NOP standards, bio-certified) and drops
+    the inside-word noise. German compounds without a separator
+    ('Biohandels') are NOT matched - the cert claims reach the score
+    through the enrichment tags instead.
+    """
+    return [re.compile(r"\b" + re.escape(n) + r"\b") for n in needles]
+
+
+_CERT_PATTERNS = {cert: _word_patterns(needles)
+                  for cert, needles in CERT_TOKENS.items()}
+_SPEC_PATTERNS = {std: _word_patterns(needles)
+                  for std, needles in SPEC_FIT_STANDARDS.items()}
+
+
+def _mentions(text: str, patterns: list[re.Pattern]) -> bool:
+    """Any pattern present in the whitespace-normalized text."""
+    normalized = " ".join(text.lower().split())
+    return any(p.search(normalized) for p in patterns)
+
+
 def spec_fit_flag(company: Company, extra_text: str = "") -> list[str]:
     """Standards the buyer's profile mentions. Informational; no score effect."""
     text = " ".join([
         company.canonical_name or "", " ".join(company.tags or []),
         company.type or "", extra_text,
-    ]).lower()
-    found = []
-    for standard, needles in SPEC_FIT_STANDARDS.items():
-        if any(needle in text for needle in needles):
-            found.append(standard)
-    return found
+    ])
+    return [standard for standard, pats in _SPEC_PATTERNS.items()
+            if _mentions(text, pats)]
 
 
 def _cap(value: float, maximum: float) -> float:
@@ -164,8 +190,9 @@ def component_certification(session: Session, company: Company, extra_text: str,
     text = " ".join([
         company.canonical_name or "", company.type or "",
         " ".join(company.tags or []), extra_text,
-    ]).lower()
-    found = [cert for cert, needles in CERT_TOKENS.items() if any(n in text for n in needles)]
+    ])
+    found = [cert for cert, pats in _CERT_PATTERNS.items()
+             if _mentions(text, pats)]
     points = _cap(2.5 * len(found), max_points)
     return points, {"certs_found": found, "points_per_cert": 2.5}
 
@@ -192,7 +219,12 @@ def component_reachability(session: Session, company: Company, max_points: float
     social_kinds = ("linkedin", "facebook", "instagram", "tiktok", "x", "youtube")
     social_points = 2.5 if any(c.kind in social_kinds for c in contacts) else 0.0
     return _cap(dm_points + email_points + phone_points + social_points, max_points), {
-        "decision_maker": dm.full_name if dm else None, "decision_maker_points": dm_points,
+        # NO PERSONAL DATA in the score JSON (the owner's direction,
+        # 2026-12-05): the breakdown rides the changelog, the exported
+        # workbook and score-show - the decision-maker's NAME never
+        # goes into it; the boolean is the score-relevant fact (the
+        # name itself lives in the people views).
+        "has_decision_maker": dm is not None, "decision_maker_points": dm_points,
         "email_points": email_points, "phone_points": phone_points,
         "social_points": social_points,
         "contacts_total": len(contacts),
