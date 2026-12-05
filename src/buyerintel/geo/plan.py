@@ -199,14 +199,20 @@ def _recently_searched(session: Session, dedupe_keys: list[str],
 def expand_plan(session: Session, *, countries: list[str] | None = None,
                 iso2_by_iso3=None, top_n: int = 8, nightly: int = 30,
                 refresh_days: int = 90, min_pop: int = 100_000,
-                cell_span_deg: float = 0.05, dry_run: bool = False) -> dict:
+                cell_span_deg: float = 0.05, dry_run: bool = False,
+                keyword_list: list[str] | None = None,
+                city: str | None = None) -> dict:
     """One plan expansion (the CLI's `maps-plan [--auto]` AND the
-    nightly maps_autoplan task's engine): choose countries (or take
-    the explicit list), load each country's cities, expand the tiles,
-    skip the recently-searched ones, enqueue at most `nightly`
-    MAPS_SEARCH jobs (nothing enqueued when dry_run - the counts
-    still report what WOULD happen). Missing cities files are the
-    honest 'pending geo-sync' (no city invented)."""
+    nightly maps_autoplan task's engine AND the MAPS_PLAN handler's
+    M10.8.5 engine): choose countries (or take the explicit list),
+    load each country's cities, expand the tiles, skip the
+    recently-searched ones, enqueue at most `nightly` MAPS_SEARCH
+    jobs (nothing enqueued when dry_run - the counts still report
+    what WOULD happen). `keyword_list` overrides the default role x
+    category cross product (the MAPS_PLAN payload's keywords);
+    `city` narrows the sweep to ONE city (the UI's plan form).
+    Missing cities files are the honest 'pending geo-sync' (no city
+    invented)."""
     from buyerintel.pipeline.queue import enqueue
     from buyerintel.resolve.countries import country_to_iso2
 
@@ -220,13 +226,18 @@ def expand_plan(session: Session, *, countries: list[str] | None = None,
                               "persona": False, "cities_file": True})
     else:
         picks = choose_countries(session, top_n=top_n)
-    kw = keywords()
+    kw = keyword_list or keywords()
     out: dict = {"countries": [p["iso3"] for p in picks],
                  "pending_geo_sync": [], "tiles": 0, "recent_skipped": 0,
                  "enqueued": 0, "deduped": 0}
     tiles: list[Tile] = []
     for pick in picks:
         cities = load_cities(pick["iso2"], min_population=min_pop)
+        if city:
+            wanted = city.strip().lower()
+            cities = [c for c in cities
+                      if c.name.strip().lower() == wanted
+                      or c.ascii_name.strip().lower() == wanted]
         if not cities:
             out["pending_geo_sync"].append(pick["iso3"])
             continue

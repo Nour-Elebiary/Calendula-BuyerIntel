@@ -13,53 +13,139 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: M10.9.23 (the SUNAT data-availability answer, the owner's
-  request "pull as much as we want and know the actual amount of
-  available data") — DONE and committed `05861a4`, pushed. THE LIVE
-  FIND: the tc=14 detailed view answers 0 rows for partida searches
-  (the browser AGREES — the owner ran the manual controls), while
-  the portal's own menu exposed tipoConsulta=5, the DEDICATED
-  'Partida Arancelaria' view — THAT one has the data (coriander Oct
-  2024: LIMA RESTAURANT DEPOT S.A.C., RUC 20563656566, FOB US$
-  453.02, 1 DUA — the real row, captured as the parser's fixture).
-  Also found live and fixed: the form_shell mystery (the first
-  _default_fetch dropped the carga's session cookies — ONE shared
-  session now) and the classify order (the results page carries the
-  form too; the marker decides). The ImportYeti browser-rung
-  capture verified ok (1 importer + the owner's own supplier
-  profiles — the fixture pinned by test). The Maps autoplan is
-  ALIVE: ~200 countries' GeoNames cities converted (the loader's
-  contract), market refresh landed 381 Comtrade + 46 Comext
-  trade_flow rows, the dry-run picked BRA/SAU/ARE/USA/DEU/TUR/NLD/
-  ESP = 42,510 tiles, the nightly cap holds (30/night). SearXNG is
-  UP (the owner's Docker step done; the report is 12 done / 0
-  skipped / 0 failed). A.11 remains OPEN by choice. The live
-  availability sweep LANDED (228/228 consultas answered, zero
-  blocks): the catalog's field HAS data on tc=5 — 0712200000 dried
-  onion 77 DUAs / US$ 939k / 12 of 12 months, 0909610000 anise 66
-  DUAs / US$ 4.50M / 12 of 12, 1214100000 alfalfa 23 DUAs / US$
-  263k / 10 of 12, 0909620000 coriander 5 DUAs / US$ 3k / 5 of 12;
-  the other 15 partidas genuinely 0 (Peru grows its own — pepper,
-  basil; the manual browser checks agree). The map:
-  data/sunat_availability.md (gitignored, regenerable via the
-  probe).
-- Files touched (M10.9.23): src/buyerintel/shipments/sunat.py (the
-  shared-session fix + the classify order + sunat_partida_query +
-  parse_partida_groups), src/buyerintel/shipments/sunat_probe.py
-  NEW (the probe on the true contract), tests/test_sunat.py,
-  tests/test_sunat_probe.py NEW, tests/test_importyeti_live_
-  fixture.py NEW, tests/fixtures/importyeti/search_results.html
-  (the LIVE rendered page), tests/fixtures/sunat/partida_
-  importers.html NEW (the LIVE page with rows), M10_PROGRESS,
-  this file.
-- Next exact step: the M10.8.5 Maps handlers are the next build
-  task (the queue already holds nightly tiles); the SUNAT tc=5
-  grouped-row flow can feed the lead pipeline (the importer names +
-  RUCs per partida per month).
+- Task: M10.9.24 + M10.9.25 + M10.8.5 (the owner's "do them all")
+  — committed and pushed. (24) the FULL-catalog availability sweep:
+  all_partidas() = 22 distinct partidas from the 42-product company
+  profile's catalog, the `sunat-availability` CLI (--months 1-61,
+  --all, --delay) + the WEEKLY sched job (Monday 02:30 UTC, the FULL
+  list, ~13 windows); the 5-YEAR LIVE SWEEP RAN (22 partidas x 61 x
+  30-day windows, 1,342 consultas, all answered, ZERO blocks): 1302
+  200000 pectin 367 DUAs / US$ 20.0M / 61 months, 0712200000 dried
+  onion 315 DUAs / US$ 3.5M / 60 months, 0909610000 anise 251 DUAs /
+  US$ 15.4M / 59 months, 1214100000 alfalfa 46 / US$ 482k, 09096200
+  00 coriander 24 / US$ 134k; the other 17 genuinely 0 across five
+  years (Peru grows its own). (25) the tc=5 LEADS WIRING: sunat/
+  sunat_leads.py — the grouped IMPORTER rows (name + RUC + FOB +
+  DUAs) become Company candidates + Shipment evidence through the
+  csv_import pattern (match-or-create, idempotent, the RUC into
+  registry_id, the 'sunat' tag), the `sunat-leads` CLI; a
+  non-results state creates NOTHING. (M10.8.5) THE MAPS HANDLERS:
+  pipeline/jobs/maps.py — MAPS_PLAN (payload {country, keywords?,
+  min_pop?, city?} -> the tiles via expand_plan's new keyword_list/
+  city params, the stable dedupe keys, priority 60; re-running
+  creates none — the refresh-window skip catches them) and
+  MAPS_SEARCH (ONE search through the router's maps purpose ->
+  IntakeRows -> intake door B source 'maps:<engine>', the place-id
+  dedupe, the counts in the result, a search_run recorded with the
+  work-item link). TWO LIVE FINDS wired in: the keyword phrase is
+  no Nominatim area AND 'Istanbul, TUR' (the ISO3) geocodes to a
+  random company — the anchor is 'city + canonical country name'
+  (Istanbul, Turkiye -> the real bbox, 24 OSM results in the direct
+  round-trip); Overpass 502s are transient (the handler records
+  ok=False honestly, the plan resumes by itself). The worker
+  executes the maps jobs live (claim -> run -> search_run ->
+  honest result).
+- Files touched: sunat_probe.py (all_partidas + all_codes + the
+  LOWER-BOUND honesty note), cli.py (sunat-availability +
+  sunat-leads), sched/tasks.py (the sunat_availability weekly
+  task), config/schedules.yaml (+1 job = 17), pipeline/jobs/maps.py
+  NEW (both handlers), pipeline/jobs/__init__.py, geo/plan.py
+  (expand_plan's keyword_list + city), tests/test_sunat_probe.py,
+  tests/test_sched_m9.py (total 17), tests/test_sunat_leads.py NEW,
+  tests/test_maps_jobs.py NEW.
+- Next exact step: the fresh full suite over the batch, the docs
+  commit; the 12.6 Google Maps live capture (the fixtures for the
+  real card parser + the adapter's activation) remains the open
+  Maps item — the handlers are DONE and run live on OSM today.
+
+  the queue holds nightly tiles; the 12.6 Google Maps live capture
+  remains the open Maps item.
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.9.24** (2026-12-05) the FULL-catalog availability sweep
+  + the weekly schedule (the owner's "do them all", part b): all_
+  partidas() — every DISTINCT code in hs_codes.yaml (22, primary
+  AND secondary — the 42-product company profile's catalog),
+  zero-padded to 10; `sunat-availability` CLI (--months 1-61,
+  --all, --delay; the map + the ranked table); the sunat_
+  availability weekly sched task (Monday 02:30 UTC = 04:30 Cairo,
+  the FULL list, ~13 windows); test_sched_m9 total 17. THE 5-YEAR
+  LIVE SWEEP RAN the same day (22 x 61 x 30-day windows, 1,342
+  consultas, all answered, ZERO blocks): 1302200000 pectin 367
+  DUAs / US$ 20.0M / 61 months, 0712200000 dried onion 315 / US$
+  3.5M / 60 months, 0909610000 anise 251 / US$ 15.4M / 59 months,
+  1214100000 alfalfa 46 / US$ 482k / 25 months, 0909620000
+  coriander 24 / US$ 134k / 22 months; the other 17 genuinely 0
+  across five years. The HONESTY NOTE added to the report: the
+  DUAs/FOB sums cover the FIRST results page — a lower bound when
+  importers exceed one page (the marker's importers count is
+  exact). Acceptance:
+
+  ```text
+  $ uv run pytest tests/test_sunat_probe.py tests/test_sched_m9.py tests/test_cli.py -q
+  23 passed
+
+  $ uv run python <temp>/m109_sunat_full5y.py   # the LIVE sweep
+  queries: 1342
+  states: {'results': 1342}
+  1302200000: 367 DUAs, US$ 19,995,563, 61 months
+  0909610000: 251 DUAs, US$ 15,447,451, 59 months
+  ```
+
+- [x] **M10.9.25** (2026-12-05) the SUNAT tc=5 LEADS WIRING (part
+  a): `shipments/sunat_leads.py` NEW — the partida view's grouped
+  IMPORTER rows (name + RUC + FOB + DUA count, the LIVE-verified
+  contract) become Company candidates + Shipment evidence through
+  the csv_import pattern: match_or_create_company by normalized
+  name, the RUC filled into registry_id (never overwriting), the
+  'sunat' tag added, the window's aggregate evidence via upsert_
+  shipment (source='sunat', hs_code=the padded partida, dest='PE',
+  raw_json marks kind='sunat_group' — the group row is an
+  AGGREGATE, not a bill of lading). Idempotent; a non-results state
+  creates NOTHING. The `sunat-leads` CLI (--grupo 1/4/6).
+  Acceptance:
+
+  ```text
+  $ uv run pytest tests/test_sunat_leads.py -q
+  4 passed
+  ```
+
+- [x] **M10.8.5** (2026-12-05) THE MAPS HANDLERS (part c):
+  `pipeline/jobs/maps.py` NEW — MAPS_PLAN (payload {country,
+  keywords?, min_pop?, city?} expands into MAPS_SEARCH via
+  expand_plan's new keyword_list/city params; the stable dedupe
+  keys; priority 60; an explicit plan enqueues ALL fresh tiles —
+  the nightly cap is the autoplan's, not the plan's; re-running
+  creates none — the refresh-window skip catches them) and
+  MAPS_SEARCH (ONE Maps search through the router's maps purpose —
+  google_maps stays the A4 stub, SKIPPED until 12.6's fixtures, so
+  OSM answers — the results -> IntakeRows -> intake door='B'
+  source='maps:<engine>', the place-id dedupe then name+address,
+  the counts in the result, a search_run recorded with the
+  work-item link). TWO LIVE FINDS wired in: the keyword phrase is
+  no Nominatim area AND 'Istanbul, TUR' (the ISO3) geocodes to a
+  random company — the anchor is '<city>, <canonical country name>'
+  (Istanbul, Turkiye -> the real bbox, 24 OSM results in the direct
+  round-trip); Overpass 502s are transient — the handler records
+  ok=False honestly, the plan resumes by itself. THE WORKER
+  EXECUTES THE JOBS LIVE: the one-off worker claimed the enqueued
+  tile, the router ran, the search_run landed (claim -> run ->
+  honest result). Acceptance:
+
+  ```text
+  $ uv run pytest tests/test_maps_jobs.py tests/test_geo_plan.py -q
+  19 passed
+
+  $ buyerintel work --max-idle 5   # the live claim
+  worker finished: processed=1 done=1 retried=0 deferred=0 dead=0
+  ```
+
+  The full suite (m1085_final.xml): `1842 passed /
+  0 failed / 3 skipped`. The DECISIONS row: '2026-12-05 | SUNAT +
+  Maps (M10.9.23-25, M10.8.5)'.
 
 - [x] **M10.9.16** (2026-12-05) the scoring word-boundary fix (the
   review's item 3, "fix this one to be solid"): plain substring

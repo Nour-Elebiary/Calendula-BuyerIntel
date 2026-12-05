@@ -175,9 +175,8 @@ def test_the_pool_counts_the_files_and_the_db(session_db, tmp_path,
     (repo / "data" / "proxies.webshare.txt").write_text(
         "http://u:p@1.2.3.4:8080 kind=datacenter source=webshare\n",
         encoding="utf-8")
-    from buyerintel.db.models import Proxy
-
     from buyerintel.db.engine import get_session
+    from buyerintel.db.models import Proxy
 
     s = get_session()
     s.add(Proxy(url_hash="h1", display="http://1.2.3.4:8080",

@@ -9,4 +9,5 @@ from buyerintel.pipeline.jobs import (
     door_a,  # noqa: F401 - registers on import
     door_b,  # noqa: F401 - registers on import (M9.5.7)
     enrich,  # noqa: F401 - registers on import
+    maps,  # noqa: F401 - registers on import (M10.8.5)
 )
