@@ -184,7 +184,7 @@ class AccessClient:
     def __init__(self, session, config=None, *, rungs=None,
                  pick_context=None, report=None, solver=None,
                  memory_path=None, sleeper=None, rand=None,
-                 breaker_path=None):
+                 breaker_path=None, pacing_path=None):
         self.session = session
         self.config = config
         self.rungs = dict(rungs or {})
@@ -202,6 +202,15 @@ class AccessClient:
         # Access tab sees the worker's opens, M10.9.2). Only when a path
         # is given (the production fetch passes one; unit tests don't).
         self.breaker_path = breaker_path
+        # the adaptive pacing (17.5, M10.A.7): the per-pair multiplier
+        # over the table's [min, max] jitter, persisted when a path is
+        # given (the production fetch passes data/pacing_state.json;
+        # unit tests don't - the multiplier is 1.0, the old behavior)
+        from buyerintel.access.pacing import Pacer
+
+        self._pacer = Pacer(
+            self.config.pacing if self.config else {},
+            state_path=pacing_path)
         if breaker_path is not None:
             for key, until in load_breaker_state(breaker_path).items():
                 exit_s, _, host_s = key.partition("|")
@@ -322,6 +331,17 @@ class AccessClient:
                 self._report(proxy, host, str(outcome))
             if outcome in _CHALLENGE_OUTCOMES:
                 self._breaker_hit(breaker_key, utcnow())
+            # the adaptive pacing (17.5, M10.A.7): the outcome teaches
+            # the pair's delay (challenges/rate-limits lengthen, oks
+            # shorten back; the persisted multiplier rides _pace)
+            if outcome == OutcomeClass.OK:
+                self._pacer.record_outcome(exit_key, bucket_class, "ok")
+            elif outcome == OutcomeClass.RATE_LIMITED:
+                self._pacer.record_outcome(exit_key, bucket_class,
+                                           "rate_limited")
+            elif outcome in _CHALLENGE_OUTCOMES:
+                self._pacer.record_outcome(exit_key, bucket_class,
+                                           "challenge")
 
             # 6 decide (section 4.2's table) -----------------------------
             if outcome == OutcomeClass.OK:
@@ -513,12 +533,16 @@ class AccessClient:
 
     def _pace(self, host_class: str, exit_key) -> None:
         """S4: the (exit, host class) token bucket - [min, max] seconds
-        between attempts, jittered. A bucket's FIRST attempt never
-        waits. M10.5.6 wires the shipped table's tuning."""
-        table = dict(self.config.pacing) if self.config else {}
-        bounds = table.get(host_class) or table.get("default") or (0, 0)
+        between attempts, jittered; the jittered row is scaled by the
+        pair's ADAPTIVE multiplier (17.5, M10.A.7 - challenges
+        lengthen it up to 4x starting, 20 clean shorten it back to
+        the starting). A bucket's FIRST attempt never waits.
+        M10.5.6 wires the shipped table's tuning."""
+        bounds = (self._pacer.table.get(host_class)
+                  or self._pacer.table.get("default") or (0, 0))
         key = (exit_key, host_class)
-        interval = float(self._rand(float(bounds[0]), float(bounds[1])))
+        interval = (float(self._rand(float(bounds[0]), float(bounds[1])))
+                    * self._pacer.multiplier(exit_key, host_class))
         now = time.monotonic()
         last = self._buckets.get(key)
         wait = 0.0 if last is None else (last + interval) - now

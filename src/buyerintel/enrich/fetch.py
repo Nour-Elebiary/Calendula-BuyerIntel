@@ -350,8 +350,12 @@ class FetchLadder:
         picker (7.3's proxy policy + 8.3's profile pool) and the proxy
         feedback report (7.4). A Deferred it raises flows out for the
         job handler to catch (M10.5.5)."""
-        from buyerintel.access.client import DEFAULT_BREAKER_PATH, AccessClient
+        from buyerintel.access.client import (
+            DEFAULT_BREAKER_PATH,
+            AccessClient,
+        )
         from buyerintel.access.config import load_access_config
+        from buyerintel.access.pacing import DEFAULT_STATE as DEFAULT_PACING_PATH
         from buyerintel.access.rungs import build_rungs
         from buyerintel.access.selection import (
             make_pick_context,
@@ -364,7 +368,8 @@ class FetchLadder:
             rungs=build_rungs(cfg=config, timeout_s=self.timeout),
             pick_context=make_pick_context(self.session, config),
             report=make_report(self.session, config),
-            breaker_path=DEFAULT_BREAKER_PATH)
+            breaker_path=DEFAULT_BREAKER_PATH,
+            pacing_path=DEFAULT_PACING_PATH)
         return client.get(url, min_visible_chars=min_visible_chars,
                           purpose=purpose, session_key=session_key,
                           country=country, host_class=host_class,
