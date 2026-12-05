@@ -2422,6 +2422,11 @@ def capture_page_cmd(
         help="Output directory (default: data/captures/<timestamp>)."),
     note: str = typer.Option(
         None, "--note", help="Free-text note for the metadata + the log row."),
+    log: str = typer.Option(
+        None, "--log",
+        help="The capture log file (default docs/M10_CAPTURE_LOG.md; "
+             "pass another path to keep tests and experiments out of "
+             "the tracked log)."),
 ) -> None:
     """Fetch through the access layer and save the HTML, the metadata JSON
     and (browser rung) a screenshot; append a line to the capture log."""
@@ -2434,7 +2439,7 @@ def capture_page_cmd(
     session = get_session(settings.db_url)
     try:
         meta = capture_page(session, url, rung=rung, purpose=purpose,
-                            out=out, note=note)
+                            out=out, note=note, log_path=log)
     finally:
         session.close()
     typer.echo(f"capture: outcome={meta['outcome']} rung={meta['rung']}")
@@ -2459,6 +2464,11 @@ def capture_serp_cmd(
     page: int = typer.Option(None, "--page", help="Recorded in the metadata + the log row."),
     rung: int = typer.Option(None, "--rung", help="Capture what THIS rung sees (1-6)."),
     out: str = typer.Option(None, "--out", help="Output directory."),
+    log: str = typer.Option(
+        None, "--log",
+        help="The capture log file (default docs/M10_CAPTURE_LOG.md; "
+             "pass another path to keep tests and experiments out of "
+             "the tracked log)."),
 ) -> None:
     """Capture an engine's result page through the access layer (13.1)."""
     from buyerintel.access.capture import capture_serp
@@ -2470,7 +2480,8 @@ def capture_serp_cmd(
     session = get_session(settings.db_url)
     try:
         meta = capture_serp(session, engine=engine, query=query,
-                            country=country, page=page, rung=rung, out=out)
+                            country=country, page=page, rung=rung, out=out,
+                            log_path=log)
     finally:
         session.close()
     typer.echo(f"capture: outcome={meta['outcome']} rung={meta['rung']} "

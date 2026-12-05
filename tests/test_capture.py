@@ -175,10 +175,15 @@ def test_cli_capture_page(session_db, page_server, tmp_path, log_file):
     result = CliRunner().invoke(app, [
         "capture-page", page_server, "--rung", "1", "--purpose", "cli-test",
         "--out", str(tmp_path / "clip"), "--note", "from the cli",
+        "--log", str(log_file),
     ])
     assert result.exit_code == 0, result.output
     assert (tmp_path / "clip" / "page.html").exists()
     assert (tmp_path / "clip" / "metadata.json").exists()
+    # the --log flag: the row lands in the GIVEN file - the tracked
+    # docs/M10_CAPTURE_LOG.md is NEVER touched by a test (the pollution
+    # fix, M10.9.21)
+    assert "cli-test" in log_file.read_text(encoding="utf-8")
 
 
 def test_cli_capture_serp(session_db, page_server, tmp_path, log_file,
@@ -192,20 +197,22 @@ def test_cli_capture_serp(session_db, page_server, tmp_path, log_file,
                         lambda *a, **k: page_server)
     result = CliRunner().invoke(app, [
         "capture-serp", "--engine", "bing", "--query", "cli q",
-        "--out", str(tmp_path / "clips"),
+        "--out", str(tmp_path / "clips"), "--log", str(log_file),
     ])
     assert result.exit_code == 0, result.output
     assert (tmp_path / "clips" / "metadata.json").exists()
+    assert "cli q" in log_file.read_text(encoding="utf-8")
 
 
-def test_cli_capture_page_bad_url_exits_nonzero(session_db, tmp_path):
+def test_cli_capture_page_bad_url_exits_nonzero(session_db, tmp_path,
+                                                log_file):
     from typer.testing import CliRunner
 
     from buyerintel.cli import app
 
     result = CliRunner().invoke(app, [
         "capture-page", "http://127.0.0.1:1/nope", "--rung", "1",
-        "--out", str(tmp_path / "x"),
+        "--out", str(tmp_path / "x"), "--log", str(log_file),
     ])
     # a blocked capture is still a SUCCESSFUL capture run (the metadata +
     # the log record the block) - but a nonexistent out parent must not
