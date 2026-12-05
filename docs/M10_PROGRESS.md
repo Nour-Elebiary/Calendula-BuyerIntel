@@ -34,8 +34,15 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
   ESP = 42,510 tiles, the nightly cap holds (30/night). SearXNG is
   UP (the owner's Docker step done; the report is 12 done / 0
   skipped / 0 failed). A.11 remains OPEN by choice. The live
-  availability sweep (19 partidas x 12 months on tc=5) is running —
-  its map lands in data/sunat_availability.md.
+  availability sweep LANDED (228/228 consultas answered, zero
+  blocks): the catalog's field HAS data on tc=5 — 0712200000 dried
+  onion 77 DUAs / US$ 939k / 12 of 12 months, 0909610000 anise 66
+  DUAs / US$ 4.50M / 12 of 12, 1214100000 alfalfa 23 DUAs / US$
+  263k / 10 of 12, 0909620000 coriander 5 DUAs / US$ 3k / 5 of 12;
+  the other 15 partidas genuinely 0 (Peru grows its own — pepper,
+  basil; the manual browser checks agree). The map:
+  data/sunat_availability.md (gitignored, regenerable via the
+  probe).
 - Files touched (M10.9.23): src/buyerintel/shipments/sunat.py (the
   shared-session fix + the classify order + sunat_partida_query +
   parse_partida_groups), src/buyerintel/shipments/sunat_probe.py
@@ -45,9 +52,10 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
   (the LIVE rendered page), tests/fixtures/sunat/partida_
   importers.html NEW (the LIVE page with rows), M10_PROGRESS,
   this file.
-- Next exact step: read the live sweep's result, report the
-  availability map to the owner; the M10.8.5 Maps handlers remain
-  the next build task (the queue already holds nightly tiles).
+- Next exact step: the M10.8.5 Maps handlers are the next build
+  task (the queue already holds nightly tiles); the SUNAT tc=5
+  grouped-row flow can feed the lead pipeline (the importer names +
+  RUCs per partida per month).
 
 ## Completed (task, date, proof)
 
