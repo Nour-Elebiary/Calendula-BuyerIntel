@@ -81,6 +81,11 @@ if ($DryRun) {
 
 foreach ($t in $tasks) {
     Register-ScheduledTask -TaskName $t.Name -InputObject $t.Task -Force | Out-Null
+    # the tasks were found DISABLED once on the owner's machine
+    # (2026-12-05, cause not reproduced - possibly a manual toggle or
+    # a policy pass); the explicit enable makes the script's state
+    # deterministic regardless
+    Enable-ScheduledTask -TaskName $t.Name | Out-Null
     Write-Output "registered: $($t.Name)"
 }
 Write-Output ""

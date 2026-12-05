@@ -30,3 +30,6 @@ htmlcov/
 Thumbs.db
 .DS_Store
 *.swp
+
+# the generated setup report (machine state like data/, M10.A.10)
+docs/SETUP_REPORT.md

@@ -16,6 +16,7 @@ s8.4 logic, reused - not reimplemented).
 
 from __future__ import annotations
 
+import pandas as pd
 import streamlit as st
 
 from buyerintel.ui import actions, queries
@@ -207,6 +208,20 @@ with right:
                     "Classified: "
                     + ", ".join(f"{k} {v}" for k, v in sorted(r["classified"].items()))
                 )
+
+    # 17.7 (M10.A.9): the Maps plan's progress per country
+    st.markdown("**Maps plan progress** (per country)")
+    try:
+        prog = queries.maps_plan_progress()
+    except Exception as e:
+        error_box("Could not load the Maps plan progress", exception=e)
+        prog = []
+    if not prog:
+        st.caption("No Maps plan yet - `buyerintel maps-plan --auto` "
+                   "(the nightly maps_autoplan task fills it).")
+    else:
+        st.dataframe(pd.DataFrame(prog), hide_index=True,
+                     key="maps_progress")
 
     st.markdown("**Engine health**")
     try:

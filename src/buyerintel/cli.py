@@ -2509,5 +2509,124 @@ def capture_all_cmd(
     typer.echo(f"report: {out['report']}")
 
 
+@app.command("maps-plan")
+def maps_plan_cmd(
+    auto: bool = typer.Option(
+        False, "--auto", help="Choose the countries by 17.7's order "
+        "(the Tier 1/2 company counts, then the trade_flow value, "
+        "then personas.yaml's targets) instead of --country."),
+    country: str = typer.Option(
+        None, "--country", help="One country (ISO3) to expand."),
+    min_pop: int = typer.Option(
+        None, "--min-pop", help="The city population floor "
+        "(default 100,000)."),
+    grid: int = typer.Option(
+        None, "--grid", help="Force the grid N (default: 12.3's rule "
+        "by population)."),
+    keywords: str = typer.Option(
+        None, "--keywords", help="Comma-separated keywords (default: "
+        "12.3's roles x categories)."),
+    nightly: int = typer.Option(
+        None, "--nightly", help="Max MAPS_SEARCH jobs to enqueue now "
+        "(default maps_auto.nightly_searches, 30)."),
+    dry_run: bool = typer.Option(
+        False, "--dry-run", help="Choose and count, enqueue nothing."),
+) -> None:
+    """Expand a Maps plan into MAPS_SEARCH jobs (05_M10 12.3 + 17.7,
+    task M10.A.9). With --auto the countries are chosen by the tier
+    counts, then trade value, then personas targets (top
+    maps_auto.countries). Cities come from data/geo/cities_<ISO2>.csv
+    (geo-sync, M10.8.1) - a country without the file is reported
+    pending, never invented. The MAPS_SEARCH handlers are M10.8.5's;
+    until then the enqueued jobs sit honest on the queue (DECISIONS
+    M10.9.3)."""
+    from buyerintel.config import load_settings
+    from buyerintel.db.engine import get_engine, get_session, init_db
+    from buyerintel.geo.plan import expand_plan, maps_auto_config
+
+    cfg = maps_auto_config()
+    nightly_n = nightly if nightly is not None else cfg["nightly_searches"]
+    min_pop_n = min_pop if min_pop is not None else cfg["min_pop"]
+    kw = ([k.strip() for k in keywords.split(",")] if keywords else None)
+
+    settings = load_settings()
+    init_db(get_engine(settings.db_url))
+    session = get_session(settings.db_url)
+    try:
+        if kw is not None:
+            import buyerintel.geo.plan as plan_mod
+            orig = plan_mod.keywords
+            plan_mod.keywords = lambda: kw
+            try:
+                out = expand_plan(
+                    session, countries=[country] if country else None,
+                    top_n=cfg["countries"], nightly=nightly_n,
+                    refresh_days=cfg["refresh_days"], min_pop=min_pop_n,
+                    cell_span_deg=cfg["cell_span_deg"], dry_run=dry_run)
+            finally:
+                plan_mod.keywords = orig
+        else:
+            out = expand_plan(
+                session, countries=[country] if country else None,
+                top_n=cfg["countries"], nightly=nightly_n,
+                refresh_days=cfg["refresh_days"], min_pop=min_pop_n,
+                cell_span_deg=cfg["cell_span_deg"], dry_run=dry_run)
+    finally:
+        session.close()
+    typer.echo(f"maps-plan: countries={','.join(out['countries']) or '-'}")
+    typer.echo(f"  tiles={out['tiles']} recent_skipped={out['recent_skipped']} "
+               f"enqueued={out['enqueued']} deduped={out['deduped']}")
+    if dry_run:
+        typer.echo(f"  (dry run - {out.get('would_enqueue', 0)} would "
+                   "enqueue)")
+    if out["pending_geo_sync"]:
+        typer.echo(f"  pending geo-sync (M10.8.1): "
+                   f"{', '.join(out['pending_geo_sync'])}")
+
+
+@app.command("maintenance")
+def maintenance_cmd(
+    install_browsers: bool = typer.Option(
+        False, "--install-browsers",
+        help="Also run the weekly `uv run scrapling install` "
+        "(idempotent)."),
+) -> None:
+    """The maintenance pass (05_M10 task M10.A.12): the data-size
+    check (the 5 GB warning with the biggest folders) + the
+    updates-available list for the main libraries (read-only, NEVER
+    applied) - persisted to data/maintenance_report.json for the UI's
+    Maintenance tab."""
+    from buyerintel.system.maintenance import maintenance_summary, run_maintenance
+
+    report = run_maintenance(install_browsers=install_browsers)
+    typer.echo(f"maintenance: {maintenance_summary(report)}")
+    for line in report["update_lines"]:
+        typer.echo(f"  {line}")
+    for f in report["size"]["biggest"][:5]:
+        typer.echo(f"  biggest: {f['path']} ({f['human']})")
+    if report.get("scrapling_install"):
+        typer.echo(f"scrapling install: {report['scrapling_install']}")
+
+
+@app.command("setup-report")
+def setup_report_cmd() -> None:
+    """Write docs/SETUP_REPORT.md (05_M10 task M10.A.10): every
+    prerequisite with its version, state (done / skipped / failed),
+    the reason and the next step - plus the next missions from
+    M10_PROGRESS.md's Current block. Local checks only (no web)."""
+    from buyerintel.system.setup_report import generate
+
+    result = generate()
+    counts = result["counts"]
+    typer.echo(f"setup-report: {counts['done']} done / "
+               f"{counts['skipped']} skipped / {counts['failed']} failed")
+    typer.echo(f"report: {result['path']}")
+    for item in result["items"]:
+        if item["state"] != "done":
+            typer.echo(f"  {item['state'].upper():7} {item['name']}: "
+                       f"{item['reason'] or '-'}"
+                       + (f"  -> {item['next']}" if item["next"] else ""))
+
+
 if __name__ == "__main__":
     app()

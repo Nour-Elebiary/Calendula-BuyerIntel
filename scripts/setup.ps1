@@ -245,7 +245,16 @@ else {
 StepCommand "buyerintel access-selftest --engines" "access-selftest --engines"
 
 # (12) SETUP_REPORT.md + toast (M10.A.10 / A.8)
-StepSkip "docs/SETUP_REPORT.md + toast" "the report generator is M10.A.10, the toast scripts/notify.ps1 is M10.A.8"
+Step {
+    $null = & uv run buyerintel setup-report
+    "docs/SETUP_REPORT.md"
+}
+Step {
+    powershell -NoProfile -ExecutionPolicy Bypass `
+        -File "$PSScriptRoot\notify.ps1" `
+        -Message "Setup finished - see docs/SETUP_REPORT.md" | Out-Null
+    "the toast (the script's own 3/day limit)"
+}
 
 # the plain-language summary (17's principle)
 Write-Host ""

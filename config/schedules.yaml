@@ -68,6 +68,26 @@ jobs:
     task: engine_selftest
     enabled: true
 
+  # M10.A.12: the daily maintenance check (the data-size warning over
+  # 5 GB with the biggest folders + a notification when over; on
+  # MONDAYS the weekly scrapling install (idempotent) and the
+  # updates-available list - read-only, never applied). 02:45 UTC =
+  # 04:45 Cairo - outside the job cluster.
+  - id: maintenance
+    cron: "45 2 * * *"
+    task: maintenance
+    enabled: true
+
+  # M10.A.9 (05_M10 17.7): the nightly Maps autoplan - the countries
+  # by tier counts/trade value/personas, the tiles expanded per
+  # 12.3, at most maps_auto.nightly_searches (default 30) MAPS_SEARCH
+  # jobs enqueued, tiles searched within refresh_days (90) skipped.
+  # 15 2 * * * = 02:15 UTC = 04:15 Cairo - outside the job cluster.
+  - id: maps_autoplan
+    cron: "15 2 * * *"
+    task: maps_autoplan
+    enabled: true
+
   # M9.7.2: the nightly database backup (s10.4 page 9: the scheduler
   # also runs the backup nightly). 01:00 UTC = 03:00 Cairo - outside
   # the 05:00-08:00 job cluster. The task runs backup_database on the
@@ -76,3 +96,14 @@ jobs:
     cron: "0 1 * * *"
     task: backup
     enabled: true
+
+# the Maps autoplan's knobs (M10.A.9, 17.7) - the config block the
+# plan and the nightly task read (the cell span is NOT yet learned
+# from a live capture, 12.6 - configurable until the Maps capture
+# lands, recorded in DECISIONS)
+maps_auto:
+  countries: 8
+  nightly_searches: 30
+  refresh_days: 90
+  min_pop: 100000
+  cell_span_deg: 0.05

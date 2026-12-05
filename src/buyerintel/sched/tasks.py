@@ -382,3 +382,64 @@ def engine_selftest(session: Session, **params) -> str:
         return "skipped (a self-test is already queued)"
     session.commit()
     return "enqueued=1"
+
+@register_task("maintenance")
+def maintenance(session: Session, **params) -> str:
+    """M10.A.12: the daily data-size check (the 5 GB warning with the
+    biggest folders - a Windows notification when over, the notify
+    script's own 3/day limit applies) + on MONDAYS the weekly
+    scrapling install (idempotent) and the updates-available list
+    (read-only, never applied). The report persists to
+    data/maintenance_report.json - the UI's Maintenance tab reads the
+    FILE, never PyPI on render."""
+    import subprocess as sp
+    import sys
+
+    from buyerintel.system import maintenance as m
+
+    weekly = params.get("install_browsers")
+    if weekly is None:
+        from buyerintel.timeutil import utcnow as _u
+
+        weekly = _u().weekday() == 0        # the weekly pass on Mondays
+    report = m.run_maintenance(
+        install_browsers=bool(weekly),
+        report_path=params.get("report_path"))
+    if report["size"]["over"]:
+        notify = m.PROJECT_ROOT / "scripts" / "notify.ps1"
+        if notify.is_file():
+            try:
+                sp.Popen(
+                    ["powershell", "-NoProfile", "-ExecutionPolicy",
+                     "Bypass", "-File", str(notify),
+                     "-Message",
+                     f"BuyerIntel data folder {report['size']['total_human']} "
+                     "exceeds the budget - see the System page's "
+                     "Maintenance tab"],
+                    creationflags=(sp.CREATE_NO_WINDOW
+                                   if sys.platform == "win32" else 0),
+                    start_new_session=(sys.platform != "win32"))
+            except OSError:
+                pass
+    return m.maintenance_summary(report)
+
+
+@register_task("maps_autoplan")
+def maps_autoplan(session: Session, **params) -> str:
+    """Nightly (17.7, M10.A.9): the auto plan - choose the countries
+    (tier counts, then trade value, then personas targets), expand
+    the tiles, skip those searched within refresh_days, enqueue at
+    most maps_auto.nightly_searches (default 30) MAPS_SEARCH jobs -
+    steady progress within pacing. The handlers are M10.8.5's; the
+    jobs sit honest on the queue until then (DECISIONS M10.9.3)."""
+    from buyerintel.geo.plan import expand_plan, maps_auto_config
+
+    cfg = maps_auto_config()
+    out = expand_plan(
+        session, top_n=cfg["countries"], nightly=cfg["nightly_searches"],
+        refresh_days=cfg["refresh_days"], min_pop=cfg["min_pop"],
+        cell_span_deg=cfg["cell_span_deg"])
+    pending = (",".join(out["pending_geo_sync"]) or "-")
+    return (f"countries={','.join(out['countries']) or '-'} "
+            f"tiles={out['tiles']} skipped={out['recent_skipped']} "
+            f"enqueued={out['enqueued']} pending_geo_sync={pending}")

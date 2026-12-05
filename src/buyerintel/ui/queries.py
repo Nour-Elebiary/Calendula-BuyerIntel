@@ -1798,6 +1798,45 @@ def access_breakers(*, path: str | None = None) -> list[dict[str, Any]]:
 
 
 @st.cache_data(ttl=TTL_S)
+def access_pacing(*, state_path: str | None = None) -> list[dict[str, Any]]:
+    """The adaptive pacing per (exit, host class): the starting delay
+    (the table row's midpoint), the current delay (x the learned
+    multiplier) - the 'system learning' view of 17.5 (M10.A.7)."""
+    from buyerintel.access.config import load_access_config
+    from buyerintel.access.pacing import DEFAULT_STATE, Pacer
+
+    pacer = Pacer(load_access_config().pacing,
+                  state_path=state_path or DEFAULT_STATE)
+    rows = []
+    for key, entry in sorted((pacer.state or {}).items()):
+        if not isinstance(entry, dict) or "multiplier" not in entry:
+            continue
+        exit_s, _, host_class = str(key).partition("|")
+        rows.append({
+            "exit": exit_s, "host class": host_class,
+            "starting": pacer.starting_interval(host_class),
+            "current": pacer.current_interval(exit_s, host_class),
+            "multiplier": float(entry.get("multiplier", 1.0)),
+            "clean streak": int(entry.get("clean", 0)),
+        })
+    return rows
+
+
+@st.cache_data(ttl=TTL_S)
+def maps_plan_progress() -> list[dict[str, Any]]:
+    """The Maps plan's progress per country (17.7, M10.A.9): the
+    MAPS_SEARCH work_items grouped by the payload's country (done /
+    queued-running / failed / total)."""
+    from buyerintel.geo.plan import plan_progress
+
+    session = get_session()
+    try:
+        return plan_progress(session)
+    finally:
+        session.close()
+
+
+@st.cache_data(ttl=TTL_S)
 def access_attempts(limit: int = 50) -> list[dict[str, Any]]:
     """The last `limit` access attempts with outcome and challenge
     (13.3's 'the last 50 attempts')."""
