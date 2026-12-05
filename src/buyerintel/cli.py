@@ -1934,6 +1934,12 @@ def content_suggest(
 @app.command("export")
 def export(
     out: str | None = typer.Option(None, help="Output .xlsx path (default data/)"),
+    include_people: bool = typer.Option(
+        False, "--include-people/--no-include-people",
+        help="YOUR decision at export time: --include-people also writes the "
+             "people detail (full names, roles, direct emails, mobiles) into "
+             "the Contacts sheet + the Changelog. Default: the company "
+             "profile doc only - no personal information."),
 ) -> None:
     """Generate the multi-sheet Excel workbook (summary, tiers, personas, contacts...)."""
     from buyerintel.export.workbook import export_workbook
@@ -1942,8 +1948,15 @@ def export(
     session = _open_session()
     try:
         path = out or str(Path("data") / f"buyerintel_{to_local(utcnow()):%Y%m%d_%H%M}.xlsx")
-        written = export_workbook(session, path)
+        written = export_workbook(session, path, include_people=include_people)
         typer.echo(f"workbook written: {written}")
+        typer.echo("mode: " + ("INCLUDE PEOPLE (the Contacts sheet + the "
+                               "Changelog carry the people detail - the file "
+                               "holds personal information)"
+                               if include_people else
+                               "company profile only (no personal information "
+                               "in the file; the people detail stays in the "
+                               "DB + the UI)"))
     finally:
         session.close()
 

@@ -5,7 +5,9 @@ Sheets:
                    score stats (the dashboard's numbers)
   Tier1/Tier2/3  - one sheet per tier with the company profile columns
   Personas P1..P8- one sheet per persona with its member companies
-  Contacts       - every contact point with owner, verification status
+  Contacts       - COMPANY-level contact points only: the shared doc
+                   carries NO personal data (people detail stays in the
+                   DB + the UI; the owner's direction, 2026-12-05)
   Market Digest  - trade flows + latest signals
   Shipments/Forecast, Outreach/Quotes - if data exists
   Changelog      - generated from the audit log (every change ever made)
@@ -54,8 +56,17 @@ def _sheet(wb: Workbook, title: str, headers: list[str],
     ws.freeze_panes = "A2"
 
 
-def export_workbook(session: Session, out: str | Path) -> Path:
-    """Generate the workbook; returns the written path."""
+def export_workbook(session: Session, out: str | Path, *,
+                    include_people: bool = False) -> Path:
+    """Generate the workbook; returns the written path.
+
+    `include_people` (default False): the OWNER'S decision at export
+    time. False = the company-profile doc (no personal information -
+    the 2026-12-05 direction). True = the people detail (full names,
+    roles, direct emails, mobiles) rides the Contacts sheet and the
+    Changelog's person/contact rows too - for when the owner WANTS the
+    outreach directory in the file. The DB is never touched either way.
+    """
     wb = Workbook()
     wb.remove(wb.active)
 
@@ -119,14 +130,25 @@ def export_workbook(session: Session, out: str | Path) -> Path:
         _sheet(wb, persona.persona_id, ["id", "name", "country", "tier", "state", "score"],
                rows)
 
-    # ------------------------------------------------------- contacts
-    people = session.scalars(select(Person)).all()
-    person_names = {p.id: (p.full_name or "?") for p in people}
+    # ---------------------------------------------------- contacts
+    # THE OWNER'S EXPORT DECISION (M10.9.18): default = the company
+    # profile doc (company-level contact points ONLY - no personal
+    # data, the 2026-12-05 direction); --include-people = the people
+    # detail (full names, roles, direct emails, mobiles) rides too.
+    # The people detail always stays in the DB + the UI's People views.
+    person_names: dict[int, str] = {}
+    if include_people:
+        person_names = {p.id: (p.full_name or "?")
+                        for p in session.scalars(select(Person)).all()}
     contact_rows = []
     for cp in session.scalars(select(ContactPoint)).all():
-        owner = (f"person: {person_names.get(cp.owner_id)}" if cp.owner_type == "person"
-                 else next((c.canonical_name for c in companies if c.id == cp.owner_id),
-                           f"company #{cp.owner_id}"))
+        if cp.owner_type == "company":
+            owner = next((c.canonical_name for c in companies
+                          if c.id == cp.owner_id), f"company #{cp.owner_id}")
+        elif include_people:
+            owner = f"person: {person_names.get(cp.owner_id, '?')}"
+        else:
+            continue
         contact_rows.append([owner, cp.kind, cp.value, cp.verified_status,
                              cp.confidence])
     _sheet(wb, "Contacts", ["owner", "kind", "value", "verified", "confidence"],
@@ -171,10 +193,17 @@ def export_workbook(session: Session, out: str | Path) -> Path:
                           "qty", "status", "products"], quote_rows)
 
     # ------------------------------------------------------- changelog
+    # The audit log's old/new values are raw cell data: the personal
+    # tables' rows (person, contact_point) leak names, direct emails
+    # and mobile numbers through them - excluded UNLESS the owner
+    # chose --include-people (M10.9.18).
+    personal_tables = {"person", "contact_point"}
     change_rows = [[log.ts, log.table_name, log.row_id, log.field,
                     log.old_value, log.new_value, log.source]
-                   for log in session.scalars(
-                       select(AuditLog).order_by(AuditLog.ts.desc())).all()]
+                    for log in session.scalars(
+                        select(AuditLog).order_by(AuditLog.ts.desc())).all()
+                    if include_people
+                    or log.table_name not in personal_tables]
     _sheet(wb, "Changelog", ["ts", "table", "row", "field", "old", "new", "source"],
            change_rows)
 
