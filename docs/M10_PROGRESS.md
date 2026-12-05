@@ -13,15 +13,18 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: M10.9.14+15 (the setup-run fixes), M10.9.16 (the scoring
-  word boundaries), M10.9.17 (the export privacy scrub) and
-  M10.9.18 (the owner's --include-people export option) — all
-  staged, ONE full-suite run (review_full.xml) validating the union
-  tree; then four commits with explicit paths and the push.
-- Files touched (14+15): flaresolverr_admin.py, setup.ps1,
-  test_flaresolverr_admin.py, test_setup.py. (16): scoring.py,
-  test_score_scoring.py. (17+18): workbook.py, cli.py,
-  test_export.py. Plus M10_PROGRESS, DECISIONS, this Current block.
+- Task: M10.A.6 (the scheduled tasks) + M10.9.20 (the proxy-refresh
+  CLI) committed — then the LIVE registration on this machine
+  (register_tasks.ps1, the acceptance's Get-ScheduledTask check).
+  The M10.A tail continues: A.8 (self-healing + notify.ps1), A.10
+  (SETUP_REPORT + the Setup panel), A.7 (adaptive pacing), A.12
+  (maintenance), A.9 (maps autoplan). A.11 (the NopeCHA extension
+  mode) is optional/experimental — last.
+- Files touched (M10.9.20): `src/buyerintel/cli.py` (proxy-refresh),
+  `tests/test_webshare.py` (+1). (M10.A.6): the two task scripts
+  (NEW), `tests/test_setup.py` (+2), M10_PROGRESS, this file.
+- Next exact step: commit the two tasks, register the tasks LIVE,
+  verify with Get-ScheduledTask; then A.8.
 - Next exact step: read the fls19 counts, substitute, commit
   `M10.9.19: ...` (explicit paths), push; then the M10.A tail (A.6
   register_tasks, the proxy-refresh CLI, A.8, A.10, A.7, A.12, A.9).
@@ -53,6 +56,46 @@ Each line: the task, what it delivered, then the acceptance command and its real
   (junitxml: tests=1757 failures=0 errors=0 skipped=3)
 
   $ uv run --with ruff ruff check src/buyerintel/score/scoring.py src/buyerintel/export/workbook.py tests/test_export.py tests/test_score_scoring.py
+  All checks passed!
+  ```
+
+- [x] **M10.9.20** (2026-12-05) the `proxy-refresh` CLI (the gap
+  setup.ps1 step 8 exposed): the PROXY_REFRESH job's logic run NOW in
+  the CLI — the proxy files, the gateways, the public lists, and the
+  Tor fallback row (reachability) — printing the honest per-source
+  counts. The scheduler's daily task enqueues the same job; the CLI
+  is the synchronous path (the handler ignores the work item, so the
+  CLI passes None). Acceptance:
+
+  ```text
+  $ uv run pytest tests/test_webshare.py -q
+  13 passed (the new test: the CLI runs the job logic and prints the counts)
+
+  $ uv run --with ruff ruff check src/buyerintel/cli.py tests/test_webshare.py
+  All checks passed!
+  ```
+
+- [x] **M10.A.6** (2026-12-05) `scripts/register_tasks.ps1` +
+  `unregister_tasks.ps1` (the Windows Scheduled Tasks — the
+  set-and-forget layer): Register-ScheduledTask as the CURRENT USER
+  (no admin, LogonType Interactive), the stable prefix `BuyerIntel-`:
+  FlareSolverr at logon (hidden), `buyerintel work --max-idle 600` at
+  logon AND nightly 01:00 (WakeToRun), `buyerintel backup` at 03:30
+  (WakeToRun), `buyerintel access-selftest --engines` weekly Monday
+  04:00; StartWhenAvailable + start on battery. unregister removes
+  ONLY the `BuyerIntel-*` tasks. The A.1 discipline: the parse-clean
+  test + the -DryRun acceptance test (the five task names + the
+  command lines printed, NOTHING registered — asserted). Idempotent
+  (-Force re-registers). Acceptance:
+
+  ```text
+  $ uv run pytest tests/test_setup.py -q
+  9 passed (parse + DryRun: the five tasks listed, nothing registered)
+
+  $ powershell -File scripts\register_tasks.ps1 -DryRun
+  DRY RUN - nothing registered (the five BuyerIntel-* tasks + the command lines)
+
+  $ uv run --with ruff ruff check tests/test_setup.py
   All checks passed!
   ```
 
