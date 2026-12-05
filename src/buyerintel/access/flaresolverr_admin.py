@@ -32,6 +32,7 @@ import logging
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 import zipfile
@@ -175,7 +176,19 @@ def start_process(*, start_cmd: list[str] | None = None,
                 "flaresolverr_down: not installed - run buyerintel "
                 "flaresolverr-install (M10.A.3)")
         start_cmd = [str(exe)]
-    proc = subprocess.Popen(start_cmd, cwd=str(dest))
+    # DETACHED (the owner's finding, 2026-12-05): the child shared its
+    # spawner's console, so when the console's owner died the SERVICE
+    # died with it. On Windows CREATE_NO_WINDOW gives it its own
+    # hidden console + a new process group; on POSIX start_new_session
+    # (setsid) is the equivalent.
+    if sys.platform == "win32":
+        proc = subprocess.Popen(
+            start_cmd, cwd=str(dest),
+            creationflags=subprocess.CREATE_NO_WINDOW
+            | subprocess.CREATE_NEW_PROCESS_GROUP)
+    else:
+        proc = subprocess.Popen(start_cmd, cwd=str(dest),
+                                start_new_session=True)
     deadline = time.monotonic() + max_wait_s
     while time.monotonic() < deadline:
         data = _up(url)

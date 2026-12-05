@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import io
 import subprocess
+import sys
 import threading
 import time
 import zipfile
@@ -24,6 +25,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
+import buyerintel.access.flaresolverr_admin as admin
 from buyerintel.access.flaresolverr_admin import (
     FlareWatchdog,
     install,
@@ -223,6 +225,46 @@ def test_start_times_out_honestly(tmp_path, fake_exe):
                        "time.sleep(30)"],
             url=f"http://127.0.0.1:{port}", dest=tmp_path,
             poll_s=0.1, max_wait_s=0.5)
+
+
+def test_start_spawns_the_service_detached(tmp_path, fake_exe, monkeypatch):
+    """The owner's finding (2026-12-05): the spawned service SHARED its
+    spawner's console - when the console's owner died (a stuck shell
+    wrapper cleaned up with taskkill), FlareSolverr died with it. The
+    spawn must be DETACHED: CREATE_NO_WINDOW + a new process group on
+    Windows (its own hidden console), start_new_session on POSIX."""
+    port = _free_port()
+    captured = {}
+
+    class _FakeProc:
+        def poll(self):
+            return None
+
+        def kill(self):
+            pass
+
+    def spy_popen(cmd, **kw):
+        captured["kw"] = kw
+        captured["cmd"] = cmd
+        return _FakeProc()
+
+    monkeypatch.setattr(admin.subprocess, "Popen", spy_popen)
+    from buyerintel.access.flaresolverr import FlareSolverrError
+
+    with pytest.raises(FlareSolverrError):
+        # nothing answers on the port: the timeout path (fast) - the
+        # spawn kwargs are what this test pins
+        start_process(start_cmd=fake_exe["cmd"](port),
+                      url=f"http://127.0.0.1:{port}", dest=tmp_path,
+                      poll_s=0.05, max_wait_s=0.3)
+    assert captured["cmd"], "Popen was not called"
+    if sys.platform == "win32":
+        flags = captured["kw"].get("creationflags", 0)
+        assert flags & getattr(subprocess, "CREATE_NO_WINDOW", 0), flags
+        assert flags & getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0), \
+            flags
+    else:
+        assert captured["kw"].get("start_new_session") is True
 
 
 def test_write_and_read_recorded_version(tmp_path):
