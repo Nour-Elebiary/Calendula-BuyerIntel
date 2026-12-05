@@ -13,23 +13,41 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: M10.9.22 (the Webshare key live: 10 datacenter proxies in
-  the pool, 7 ok in the health sweep, the report's staleness bugs
-  fixed — 11 done / 1 skipped / 0 failed) committed pending the
-  full suite. THE M10.A TAIL IS DONE — A.1 through A.12 all landed
-  (A.11, the NopeCHA extension mode, is optional/experimental and
-  remains OPEN by choice). The worker scheduled task is RUNNING.
-  What remains is the owner's machine-side set: the SearXNG
-  container (Docker Desktop), the camoufox + playwright-chromium
-  browsers, the browser captures for ImportYeti rendered search +
-  SUNAT results rows, geo-sync's GeoNames download for the Maps
-  autoplan's cities, the Maps captures for M10.8.5's handlers.
-- Files touched (M10.9.22): config/secrets.yaml (gitignored),
-  src/buyerintel/system/setup_report.py (the key-name cases + the
-  pool's three sources), tests/test_setup_report.py (+2),
-  M10_PROGRESS, this file.
-- Next exact step: read the m922 counts, substitute, commit
-  `M10.9.22: ...` (explicit paths), push; report to the owner.
+- Task: M10.9.23 (the SUNAT data-availability answer, the owner's
+  request "pull as much as we want and know the actual amount of
+  available data") — DONE and committed `05861a4`, pushed. THE LIVE
+  FIND: the tc=14 detailed view answers 0 rows for partida searches
+  (the browser AGREES — the owner ran the manual controls), while
+  the portal's own menu exposed tipoConsulta=5, the DEDICATED
+  'Partida Arancelaria' view — THAT one has the data (coriander Oct
+  2024: LIMA RESTAURANT DEPOT S.A.C., RUC 20563656566, FOB US$
+  453.02, 1 DUA — the real row, captured as the parser's fixture).
+  Also found live and fixed: the form_shell mystery (the first
+  _default_fetch dropped the carga's session cookies — ONE shared
+  session now) and the classify order (the results page carries the
+  form too; the marker decides). The ImportYeti browser-rung
+  capture verified ok (1 importer + the owner's own supplier
+  profiles — the fixture pinned by test). The Maps autoplan is
+  ALIVE: ~200 countries' GeoNames cities converted (the loader's
+  contract), market refresh landed 381 Comtrade + 46 Comext
+  trade_flow rows, the dry-run picked BRA/SAU/ARE/USA/DEU/TUR/NLD/
+  ESP = 42,510 tiles, the nightly cap holds (30/night). SearXNG is
+  UP (the owner's Docker step done; the report is 12 done / 0
+  skipped / 0 failed). A.11 remains OPEN by choice. The live
+  availability sweep (19 partidas x 12 months on tc=5) is running —
+  its map lands in data/sunat_availability.md.
+- Files touched (M10.9.23): src/buyerintel/shipments/sunat.py (the
+  shared-session fix + the classify order + sunat_partida_query +
+  parse_partida_groups), src/buyerintel/shipments/sunat_probe.py
+  NEW (the probe on the true contract), tests/test_sunat.py,
+  tests/test_sunat_probe.py NEW, tests/test_importyeti_live_
+  fixture.py NEW, tests/fixtures/importyeti/search_results.html
+  (the LIVE rendered page), tests/fixtures/sunat/partida_
+  importers.html NEW (the LIVE page with rows), M10_PROGRESS,
+  this file.
+- Next exact step: read the live sweep's result, report the
+  availability map to the owner; the M10.8.5 Maps handlers remain
+  the next build task (the queue already holds nightly tiles).
 
 ## Completed (task, date, proof)
 
@@ -125,6 +143,59 @@ Each line: the task, what it delivered, then the acceptance command and its real
 
   The full suite (m922_full.xml): `1815 passed /
   0 failed / 3 skipped`.
+
+- [x] **M10.9.23** (2026-12-05) THE SUNAT DATA-AVAILABILITY ANSWER
+  (the owner's request: "an automated test so we can pull and do
+  requests as much as we want to know the actual amount of
+  available data for our field"). THREE live finds, one commit:
+  (1) THE FORM_SHELL MYSTERY — the first `_default_fetch` created a
+  fresh httpx client per call, dropping the carga leg's session
+  cookies before the POST; the two legs now ride ONE shared session
+  (`_leg_fetcher`; the browser's rendered results had proven the
+  contract). (2) THE CLASSIFY ORDER — the live response showed the
+  results page ALSO carries the query form, so the first order
+  misread every true results page as form_shell; the '1 a N de M'
+  marker now decides before the form check. (3) THE REAL VIEW —
+  with the machinery correct, EVERY partida still returned 0 rows
+  (cars/coffee/rice controls too; the owner's MANUAL browser
+  confirmed 0 for cars — the machinery matches the browser
+  exactly), so the portal's own menu (FrmMenu.jsp) was read: 13
+  consulta types; tipoConsulta=14 'Información Detallada' is
+  declaration-by-declaration and its partida search is empty, while
+  **tipoConsulta=5 'Partida Arancelaria' is the dedicated view WITH
+  the data** (its captured JS: accion=consultarImportador, criterio
+  = the partida >= 9 digits — 6-digit codes zero-padded to 10,
+  grupo = 1 IMPORTADOR / 4 ADUANA / 6 PAÍS, orden=fob, donacion=1).
+  The FIRST live grouped row (coriander, Oct 2024, grupo=1):
+  LIMA RESTAURANT DEPOT S.A.C., RUC 20563656566, FOB US$ 453.02,
+  CIF 479.72, 1 DUA — captured as tests/fixtures/sunat/
+  partida_importers.html (A4: the parser is written against the
+  real page, never invented). `sunat_partida_query` + `
+  parse_partida_groups` in sunat.py; sunat_probe.py REWRITTEN on
+  the tc=5 contract (the map: importers + DUAs + FOB per partida
+  per month; the report data/sunat_availability.json/.md; the
+  parser fixture auto-saved when missing; POLITE 1.2 s between
+  consultas — the owner authorized the volume, the politeness stays
+  anyway). The ImportYeti browser-rung capture verified: state ok,
+  1 importer (Bodyceuticals Calendula Skincare) + the owner's own
+  /supplier/ family (not leads) — the LIVE fixture pinned by
+  tests/test_importyeti_live_fixture.py (the skeleton fixture stays
+  skeleton; the supplier anchors never become companies).
+  Acceptance:
+
+  ```text
+  $ uv run pytest tests/test_sunat_probe.py tests/test_sunat.py tests/test_importyeti_live_fixture.py -q
+  13 passed
+
+  $ uv run --with ruff ruff check src/buyerintel/shipments/ tests/test_sunat_probe.py tests/test_sunat.py tests/test_importyeti_live_fixture.py
+  All checks passed!
+
+  $ uv run pytest    # full suite (m923_full.xml)
+  1824 passed / 0 failed / 3 skipped
+
+  $ git log -1 --format='%h %s'
+  05861a4 M10.9.23: the SUNAT tc=5 partida view (the LIVE FIND ...) + the availability probe + the shared-session fix
+  ```
 
 - [x] **M10.9.21** (2026-12-05) the capture-log TEST POLLUTION fix
   (the known cleanup candidate, observed live twice this week): the
