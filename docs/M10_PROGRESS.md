@@ -22,9 +22,8 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
   test_flaresolverr_admin.py, test_setup.py. (16): scoring.py,
   test_score_scoring.py. (17+18): workbook.py, cli.py,
   test_export.py. Plus M10_PROGRESS, DECISIONS, this Current block.
-- Next exact step: read the review_full counts, substitute the
-  remaining count placeholders, commit M10.9.14+15 -> M10.9.16 ->
-  M10.9.17+18 (explicit paths each), push; then the M10.A tail (A.6
+- Next exact step: read the fls19 counts, substitute, commit
+  `M10.9.19: ...` (explicit paths), push; then the M10.A tail (A.6
   register_tasks, the proxy-refresh CLI, A.8, A.10, A.7, A.12, A.9).
 
 ## Completed (task, date, proof)
@@ -54,6 +53,31 @@ Each line: the task, what it delivered, then the acceptance command and its real
   (junitxml: tests=1757 failures=0 errors=0 skipped=3)
 
   $ uv run --with ruff ruff check src/buyerintel/score/scoring.py src/buyerintel/export/workbook.py tests/test_export.py tests/test_score_scoring.py
+  All checks passed!
+  ```
+
+- [x] **M10.9.19** (2026-12-05) the detached FlareSolverr spawn (the
+  live lesson from the stuck-shell cleanup): `start_process` spawned
+  the exe ATTACHED to its spawner's console — when the console's
+  owner died (the taskkill on a zombie shell wrapper whose pipe the
+  service held open), **the service died with it** (verified: 8191
+  went down). FIX: on Windows
+  `CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP` (its own hidden
+  console), on POSIX `start_new_session=True` — pinned by a test
+  capturing the Popen kwargs. Verified LIVE after the fix: the exe
+  started, the CLI returned cleanly (no held pipe — the stuck-shell
+  failure mode is gone), the service healthy (version 3.5.2,
+  Chrome 153 UA) and SURVIVES its spawner. Acceptance:
+
+  ```text
+  $ uv run pytest tests/test_flaresolverr_admin.py -q
+  15 passed
+
+  $ uv run pytest    # full suite
+  1759 passed / 0 failed / 3 skipped
+  (junitxml: tests=1759 failures=0 errors=0 skipped=3)
+
+  $ uv run --with ruff ruff check src/buyerintel/access/flaresolverr_admin.py tests/test_flaresolverr_admin.py
   All checks passed!
   ```
 
