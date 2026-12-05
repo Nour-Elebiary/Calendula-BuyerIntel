@@ -132,14 +132,18 @@ Step "prerequisites: git, uv (install uv if absent)" {
 }
 StepSkip "setup-check (the prerequisite report)" "printed by uv run buyerintel setup-check (run it after setup)"
 
-# (2) uv sync - with the extras the access ladder itself needs (the
-# bare `uv sync` of 17.2 would REMOVE rung 4's botasaurus: it is the
-# optional `stealth` extra, and a bare sync prunes it - proven live;
-# see DECISIONS M10.A.1)
-Step "uv sync --extra stealth" {
-    uv sync --extra stealth 2>&1 | Out-Null
+# (2) uv sync - ALL extras. A bare `uv sync` prunes every optional
+# dependency (17.2's line); the M10.A.1 fix carried ONLY `stealth`,
+# so the 2026-12-05 setup run pruned the six extras adopted since
+# (osint/holehe, captcha-local/ddddocr, stealth-camoufox,
+# stealth-hcaptcha, translation/argos, pdf-lists/pdfplumber) - the
+# owner's report (FlareSolverr's neighbor: every adopted capability
+# silently gone after setup). --all-extras keeps the ladder complete
+# whatever is adopted next (see DECISIONS M10.A.1 note (9) + M10.9.15).
+Step "uv sync --all-extras" {
+    uv sync --all-extras 2>&1 | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "uv sync failed (exit $LASTEXITCODE)" }
-    return "dependencies installed"
+    return "dependencies installed (all extras)"
 }
 
 # (3) browsers + smoke test
@@ -176,14 +180,19 @@ if ($SkipFlareSolverr) {
     StepSkip "FlareSolverr (download, extract, start, health check)" "-SkipFlareSolverr"
 }
 else {
-    Step "FlareSolverr (download, extract, start, health check)" {
+    Step "FlareSolverr (install, start, health check)" {
         $exe = Join-Path $repo "tools\flaresolverr\flaresolverr.exe"
         if (-not (Test-Path $exe)) {
-            Write-Host "        downloading flaresolverr_windows_x64.zip (~378 MB)..."
-            $zip = Join-Path $env:TEMP "flaresolverr_windows_x64.zip"
-            Invoke-WebRequest -Uri "https://github.com/FlareSolverr/FlareSolverr/releases/latest/download/flaresolverr_windows_x64.zip" -OutFile $zip -UseBasicParsing
-            New-Item -ItemType Directory -Force -Path (Join-Path $repo "tools\flaresolverr") | Out-Null
-            Expand-Archive -Path $zip -DestinationPath (Join-Path $repo "tools\flaresolverr") -Force
+            # the ONE downloader: the Python command owns the download,
+            # the nested-root flatten (the real release zip wraps
+            # everything in a root folder - the duplicated PowerShell
+            # logic here missed it and re-downloaded ~378 MB every run,
+            # the owner's report 2026-12-05) and the version record
+            Write-Host "        downloading flaresolverr_windows_x64.zip (~378 MB, once)..."
+            uv run buyerintel flaresolverr-install
+        }
+        if (-not (Test-Path $exe)) {
+            throw "flaresolverr-install did not leave tools\flaresolverr\flaresolverr.exe"
         }
         Start-Process -FilePath $exe -WorkingDirectory (Split-Path -Parent $exe)
         $ready = $false

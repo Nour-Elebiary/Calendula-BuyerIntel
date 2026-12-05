@@ -95,6 +95,24 @@ def latest_tag(*, fetch=None) -> tuple[str, str]:
 
 # --------------------------------------------------------------- install
 
+def _flatten_single_root(dest: Path) -> None:
+    """Release zips often wrap everything in one root folder (the real
+    flaresolverr_windows_x64.zip does). extractall then puts the exe a
+    level DOWN - and every consumer (WATCHDOG_EXE, setup.ps1) checks
+    the top level, so the install looks missing forever (the owner's
+    repeated-download report, 2026-12-05). When dest holds exactly one
+    directory child and no exe, hoist that child's contents up."""
+    exe = dest / "flaresolverr.exe"
+    if exe.exists():
+        return
+    children = [p for p in dest.iterdir()]
+    if len(children) == 1 and children[0].is_dir():
+        root = children[0]
+        for item in root.iterdir():
+            shutil.move(str(item), str(dest / item.name))
+        root.rmdir()
+
+
 def install(*, dest: Path | None = None, tag: str | None = None,
             fetch_bytes=None) -> dict:
     """Download the release zip, extract to dest (REPLACING the
@@ -116,6 +134,7 @@ def install(*, dest: Path | None = None, tag: str | None = None,
     dest.mkdir(parents=True)
     with zipfile.ZipFile(io.BytesIO(data)) as z:
         z.extractall(dest)
+    _flatten_single_root(dest)
     write_version(dest, tag)
     log.info("flaresolverr installed: %s -> %s", tag, dest)
     return {"tag": tag, "dest": dest, "bytes": len(data)}

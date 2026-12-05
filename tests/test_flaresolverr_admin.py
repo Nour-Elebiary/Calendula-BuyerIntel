@@ -165,6 +165,29 @@ def test_install_downloads_extracts_and_records_the_tag(fake_release,
         f"/releases/download/{FAKE_TAG}/flaresolverr_windows_x64.zip")
 
 
+def test_install_flattens_the_real_nested_root_zip(fake_release, tmp_path):
+    """The REAL GitHub release zip (the owner's report 2026-12-05:
+    FlareSolverr downloaded on every setup run) wraps everything in a
+    root folder - extractall left tools/flaresolverr/flaresolverr/
+    flaresolverr.exe and EVERY consumer checks the top level, so the
+    exe was never found and setup.ps1 re-downloaded ~378 MB each run.
+    install() must FLATTEN a single-root zip."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("flaresolverr/flaresolverr.exe", b"nested real exe")
+        z.writestr("flaresolverr/_internal/x.txt", b"x")
+        z.writestr("flaresolverr/README.txt", b"readme")
+    dest = tmp_path / "tools" / "flaresolverr"
+    install(dest=dest, tag=FAKE_TAG, fetch_bytes=lambda url: buf.getvalue())
+    # the exe lands at the TOP level - the level every consumer checks
+    assert (dest / "flaresolverr.exe").is_file()
+    assert (dest / "flaresolverr.exe").read_bytes() == b"nested real exe"
+    assert (dest / "_internal" / "x.txt").is_file()
+    assert (dest / "README.txt").is_file()
+    assert not (dest / "flaresolverr").exists()   # the root folder gone
+    assert read_recorded_version(dest) == FAKE_TAG
+
+
 def test_install_replaces_an_existing_install(fake_release, tmp_path):
     dest = tmp_path / "tools" / "flaresolverr"
     dest.mkdir(parents=True)

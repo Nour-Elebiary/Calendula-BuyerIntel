@@ -18,6 +18,7 @@ key.
 from __future__ import annotations
 
 import hashlib
+import re
 import subprocess
 from pathlib import Path
 
@@ -73,6 +74,33 @@ Write-Output 'PARSE-OK'
     out = subprocess.run(["powershell", "-NoProfile", "-Command", ps],
                          capture_output=True, text=True, timeout=120)
     assert "PARSE-OK" in out.stdout, out.stdout + out.stderr
+
+
+# ------------------------------------------- the extras guard (M10.9.15)
+
+def test_setup_ps1_syncs_all_extras():
+    """The regression pin (the 2026-12-05 live finding): setup's
+    `uv sync` carried ONLY --extra stealth, so every extra adopted
+    AFTER M10.A.1 (osint, captcha-local, stealth-camoufox,
+    stealth-hcaptcha, translation, pdf-lists) was PRUNED on the next
+    setup run - six capabilities silently gone. The sync line must be
+    --all-extras (or name EVERY extras group in pyproject.toml)."""
+    pyproject = SCRIPT.parent.parent / "pyproject.toml"
+    text = pyproject.read_text(encoding="utf-8")
+    m = re.search(r"\[project\.optional-dependencies\](.*?)(?:\n\[|\Z)",
+                  text, re.S)
+    assert m, "the optional-dependencies table not found"
+    extras = set(re.findall(r"^([a-z][a-z0-9-]*) = \[", m.group(1), re.M))
+    extras.discard("dev")   # the test tooling, not a capability
+    assert extras, "no extras found - the regex broke"
+    setup = SCRIPT.read_text(encoding="utf-8")
+    if "--all-extras" in setup:
+        return
+    for extra in extras:
+        assert f"--extra {extra}" in setup, (
+            f"setup.ps1's uv sync would prune the {extra!r} extra - "
+            "a bare/partial sync REMOVES optional dependencies (the "
+            "M10.A.1 botasaurus finding, repeated 2026-12-05)")
 
 
 # ------------------------------------------------ the DryRun test (A.1)
