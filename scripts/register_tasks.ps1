@@ -23,7 +23,11 @@ $prefix = "BuyerIntel-"
 $uv = (Get-Command uv -ErrorAction SilentlyContinue).Source
 if (-not $uv) { throw "uv not found - https://docs.astral.sh/uv/" }
 
-$principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME `
+# the principal by SID (the display name with spaces - e.g. 'Nour
+# Eldin Elebiary' - is an unresolvable UserId and Register-ScheduledTask
+# denies it with a misleading 'Access is denied'; the SID never fails)
+$sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$principal = New-ScheduledTaskPrincipal -UserId $sid `
     -LogonType Interactive -RunLevel Limited
 
 function New-Task([string]$name, $trigger, [string]$commandLine,
@@ -41,7 +45,11 @@ function New-Task([string]$name, $trigger, [string]$commandLine,
     return @{ Name = $prefix + $name; Task = $task; CommandLine = $commandLine }
 }
 
-$logon = New-ScheduledTaskTrigger -AtLogOn
+# the logon triggers are SCOPED to this user (an any-user logon
+# trigger needs admin - the misleading 'Access is denied'; scoped
+# ones don't)
+$winName = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+$logon = New-ScheduledTaskTrigger -AtLogOn -User $winName
 $daily0100 = New-ScheduledTaskTrigger -Daily -At "01:00"
 $daily0330 = New-ScheduledTaskTrigger -Daily -At "03:30"
 $weekly = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday -At "04:00"

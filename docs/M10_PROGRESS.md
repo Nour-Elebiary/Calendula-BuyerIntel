@@ -99,6 +99,16 @@ Each line: the task, what it delivered, then the acceptance command and its real
   All checks passed!
   ```
 
+  REGISTERED LIVE (2026-12-05, this machine) — `Get-ScheduledTask
+  -TaskName 'BuyerIntel-*'` lists all five as Ready. Two machine
+  quirks found and fixed live (both misleading 'Access is denied'):
+  (1) the principal's UserId must be the SID — the display name with
+  spaces ('Nour Eldin Elebiary') is unresolvable and denied;
+  (2) the AtLogOn trigger must be SCOPED with -User (an any-user
+  logon trigger needs admin; a scoped one doesn't). Both probed with
+  the V1-V6 variants (the probe scripts in the temp folder), the
+  full shape verified as V6 before the script fix.
+
 - [x] **M10.9.19** (2026-12-05) the detached FlareSolverr spawn (the
   live lesson from the stuck-shell cleanup): `start_process` spawned
   the exe ATTACHED to its spawner's console — when the console's
