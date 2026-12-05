@@ -127,8 +127,9 @@ def test_smoke(session_db, clear_cache):
     at = _run_app()
     assert len(at.exception) == 0, [str(e.value) for e in at.exception]
     assert "System" in _text(at)
-    assert len(at.tabs) == 9  # the 8 spec tabs + Access (M10.9.2)
-    assert len(at.button) == 10  # Retry..Back up now + the 3 Access buttons
+    # the 8 spec tabs + Access (M10.9.2) + Setup (M10.A.10) + Maintenance (M10.A.12)
+    assert len(at.tabs) == 11
+    assert len(at.button) == 13  # +3: Access; +1: Setup; +2: Maintenance
     text = _text(at) + "\n" + _df_texts(at)
     assert "ENRICH_LIGHT" in text  # the Queue explorer
     assert "pipeline-sweep" in text  # the Scheduler
@@ -370,7 +371,9 @@ def test_canary_tab_run_button_spawns_offline(session_db, clear_cache, monkeypat
 
     monkeypatch.setattr(actions, "_spawn", lambda args: calls.append(args) or _FakeProc())
     at = _run_app()
-    assert len(at.button) == 10  # +1: 'Run canary'; +3: the Access tab (M10.9.2)
+    # +1: 'Run canary'; +3: the Access tab (M10.9.2); +1: Setup (M10.A.10)
+    # +3: the Access tab (M10.9.2); +1: Setup's Re-generate (M10.A.10); +2: Maintenance's (M10.A.12)
+    assert len(at.button) == 13
     at.button[5].set_value(True).run()  # Run canary
     assert len(at.exception) == 0, [str(e.value) for e in at.exception]
     assert calls == [["canary", "--offline"]]

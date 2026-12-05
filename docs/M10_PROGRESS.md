@@ -13,23 +13,30 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: M10.A.8 (the self-healing + the notifications) committed
-  pending the full suite; the weekly SearchHeal task registered LIVE
-  (6 BuyerIntel-* tasks). The M10.A tail: A.10 (SETUP_REPORT + the
-  Setup panel), A.7 (adaptive pacing), A.12 (maintenance), A.9 (maps
-  autoplan). A.11 (the NopeCHA extension mode) optional/experimental
-  — last.
-- Files touched (M10.A.8): `src/buyerintel/search/health.py` (NEW),
-  `src/buyerintel/search/router.py` (the _usable consult),
-  `src/buyerintel/cli.py` (search-selftest --heal),
-  `scripts/notify.ps1` (NEW), `scripts/register_tasks.ps1` (+SearchHeal),
-  `tests/test_search_health.py` (NEW, 7), `tests/test_setup.py` (the
-  DryRun identity fix), M10_PROGRESS, this file.
-- Next exact step: read the a8 counts, substitute, commit
-  `M10.A.8: ...` (explicit paths), push; then A.10.
-- Next exact step: read the fls19 counts, substitute, commit
-  `M10.9.19: ...` (explicit paths), push; then the M10.A tail (A.6
-  register_tasks, the proxy-refresh CLI, A.8, A.10, A.7, A.12, A.9).
+- Task: the M10.A batch (A.7 the adaptive pacing, A.9 the Maps
+  autoplan, A.10 the SETUP_REPORT + the Setup panel, A.12 the
+  maintenance) — ONE frozen-tree full-suite run (a9_full.xml)
+  validating the union, then FOUR code commits with explicit paths
+  + the docs commit, the push. THE M10.A TAIL IS DONE except A.11
+  (the NopeCHA extension mode) — optional/experimental, last or
+  skipped. The remaining M10 work is the runtime-gated set (the
+  owner-side steps: the GEMINI key is set, the SearXNG container,
+  the camoufox + chromium browsers, the browser captures for
+  ImportYeti + SUNAT, the Maps captures for M10.8.5's handlers,
+  geo-sync's GeoNames download) and the known cleanup candidate
+  (the capture tests' pollution of docs/M10_CAPTURE_LOG.md — point
+  the log path at tmp, a tiny task).
+- Files touched (A.9): `src/buyerintel/geo/` (NEW), cli.py
+  (maps-plan), sched/tasks.py (maps_autoplan), schedules.yaml (+the
+  job + the maps_auto block), ui/queries.py (maps_plan_progress),
+  ui/pages/search.py (the progress block),
+  `tests/test_geo_plan.py` (NEW, 12). (A.12): system/maintenance.py
+  (NEW), cli.py (maintenance), sched/tasks.py, schedules.yaml,
+  ui/pages/system.py (the Maintenance tab),
+  `tests/test_maintenance.py` (NEW, 12), test_sched_m9.py (+1 job),
+  test_ui_system.py (11 tabs / 13 buttons).
+- Next exact step: the frozen full suite, substitute the a9 counts,
+  the four commits (A.7 → A.9 → A.10 → A.12) + docs, push.
 
 ## Completed (task, date, proof)
 
@@ -60,6 +67,150 @@ Each line: the task, what it delivered, then the acceptance command and its real
   $ uv run --with ruff ruff check src/buyerintel/score/scoring.py src/buyerintel/export/workbook.py tests/test_export.py tests/test_score_scoring.py
   All checks passed!
   ```
+
+- [x] **M10.A.7** (2026-12-05) the adaptive pacing (17.5):
+  `access/pacing.py` NEW — the `Pacer` keeps a per-(exit, host
+  class) MULTIPLIER over the pacing table's [min, max] jitter: a
+  challenge or a rate-limit × 1.5 (capped at 4.0 = four times the
+  starting), 20 clean in a row × 0.9 (floored at 1.0 = the
+  starting), the state persisted in `data/pacing_state.json` (a
+  restart keeps the learned multipliers; a corrupt file is an empty
+  state, never a crash). The client's `_pace` jitters the table row
+  THEN scales by the multiplier (the bounds of 17.5 are exact:
+  cap at 4x the starting, floor at the starting); the outcome
+  recording rides the attempt loop (OK → "ok", RATE_LIMITED →
+  "rate_limited", the challenge outcomes → "challenge"; other
+  outcomes change nothing); the production fetch passes
+  data/pacing_state.json (`pacing_path=`). The UI Access tab gains
+  the "Adaptive pacing" block (current vs starting per pair, the
+  multiplier, the clean streak — the system learning, visible).
+  The acceptance: tests with count-based rules for the multiply,
+  the reduce, the cap, the floor, pairs' independence, persistence
+  across THREE Pacer instances, and the client's `_pace` applying
+  the multiplier (the sleeps captured). Acceptance:
+
+  ```text
+  $ uv run pytest tests/test_pacing.py tests/test_access_client.py -q
+  32 passed (11 the Pacer + 21 the client suite untouched-green)
+
+  $ uv run --with ruff ruff check src/buyerintel/access/pacing.py src/buyerintel/access/client.py src/buyerintel/enrich/fetch.py src/buyerintel/ui/queries.py src/buyerintel/ui/pages/system.py tests/test_pacing.py
+  All checks passed!
+  ```
+
+- [x] **M10.A.9** (2026-12-05) the Maps autoplan (17.7 + 12.3):
+  `src/buyerintel/geo/` NEW — `cities.py` (`load_cities(iso2,
+  min_population)` reads data/geo/cities_<ISO2>.csv, the KEPT
+  columns per 12.3; a missing file is the honest pending-geo-sync,
+  never invented data — geo-sync itself is M10.8.1, not built) and
+  `plan.py` (`choose_countries` — 17.7's IN-ORDER choice: the Tier
+  1/2 company counts LEAD, the trade_flow value_usd by partner
+  breaks the ties, personas.yaml's target_countries fill the rest,
+  top maps_auto.countries (8); `grid_n` — 12.3's rule, 2 above 1M, 3
+  above 3M; `tiles_for_city` — the centre + the N×N cells, stable
+  dedupe keys `maps:<country>:<city>:<keyword>:<cell>`; the keywords
+  are 12.3's cross product (5 roles × 6 categories); `expand_plan` —
+  the tiles, the refresh-window skip (a work_item with the key
+  within refresh_days=90), at most nightly_searches (30) MAPS_SEARCH
+  jobs enqueued BELOW interactive priority (60), dry_run counts
+  without enqueueing; `plan_progress` — the per-country grouping).
+  `buyerintel maps-plan [--auto] [--country] [--dry-run]` NEW; the
+  nightly maps_autoplan sched task + the maps_auto config block in
+  schedules.yaml; the Search page's right column gains the Maps
+  plan progress. THE HONEST LIMITS (recorded): the zoom in the
+  payload is None (12.6 — the exact centre/zoom convention is a
+  live-capture fact, the Maps capture is pending), the cell span is
+  configurable (maps_auto.cell_span_deg, 0.05 — not yet learned),
+  and the MAPS_SEARCH handlers are M10.8.5's — the enqueued jobs sit
+  honest on the queue until then (DECISIONS M10.9.3's precedent).
+  Acceptance: with seeded companies and trade data the plan picks
+  the expected countries (tier counts lead, trade breaks ties),
+  never more than the nightly limit across three simulated nights
+  (10 + 10 + 10, the done tiles skipped by the window, the finish),
+  and a country without cities is pending-geo-sync with zero tiles.
+
+  ```text
+  $ uv run pytest tests/test_geo_plan.py -q
+  12 passed
+
+  $ uv run --with ruff ruff check src/buyerintel/geo/ tests/test_geo_plan.py
+  All checks passed!
+  ```
+
+- [x] **M10.A.12** (2026-12-05) the maintenance checks:
+  `system/maintenance.py` NEW — `check_data_size` (the 5 GB warning
+  with the biggest folders listed; the tests shrink the BUDGET, not
+  the data — a test never writes gigabytes), `updates_available` +
+  `format_updates` (the WEEKLY list for the main libraries, the
+  updates first `name: installed -> latest`, read-only — NEVER
+  applied; the PyPI fetch injectable, a test never touches the
+  network), `run_scrapling_install` (the idempotent weekly install,
+  the runner injectable), `run_maintenance` + the JSON report
+  (data/maintenance_report.json — the UI reads the FILE, never PyPI
+  on render). `buyerintel maintenance [--install-browsers]` NEW; the
+  nightly maintenance sched task (the 5 GB warning sends a
+  notification when over — the notify script's 3/day limit applies;
+  MONDAYS also run the scrapling install + the updates list); the
+  System page gains the Maintenance tab (the size line, the biggest
+  folders, the updates list, the Refresh + the install buttons).
+  LIVE on this machine: data 58.5 MB / 5.0 GB (ok); 7 update(s)
+  available (scrapling 0.5.1→0.5.2, playwright 1.62.0→1.65.3, httpx,
+  sqlalchemy, pydantic, streamlit, typer; alembic up to date) —
+  listed, not applied. Acceptance:
+
+  ```text
+  $ uv run pytest tests/test_maintenance.py -q
+  12 passed
+
+  $ uv run buyerintel maintenance
+  maintenance: data 58.5 MB / 5.0 GB (ok); 7 update(s) available
+
+  $ uv run --with ruff ruff check src/buyerintel/system/ tests/test_maintenance.py
+  All checks passed!
+  ```
+
+- [x] **M10.A.10** (2026-12-05) the SETUP_REPORT generator + the
+  Setup panel: `system/setup_report.py` NEW — `collect_items` (the
+  12 prerequisite checks: the toolchain, the config files, the keys
+  (GEMINI done / Webshare skipped — the honest reasons), FlareSolverr
+  (exe + health), the proxy pool count, the DB revision, the extras
+  dists, the BuyerIntel-* tasks, SearXNG), states done/skipped/failed
+  with the reason AND the exact next step each, `render_markdown`
+  (the table + the Next missions read from M10_PROGRESS.md's Current
+  block — no duplicated task list), `read_report` (the UI's parse),
+  `generate` (collect + write). `buyerintel setup-report` NEW;
+  setup.ps1 step 12 now calls it + the notify.ps1 toast (INSIDE the
+  Step flow — the DryRun test caught my raw line firing a real toast
+  and bumping data/notify_state.json during -DryRun; the
+  changes-nothing contract restored). The System page gains the
+  Setup tab (the counts, the dataframe, the Re-generate button, the
+  next missions). The probes (FlareSolverr/SearXNG/schtasks/dist
+  versions) are INJECTED in tests — A7 clean. THE LIVE RUN found two
+  real machine facts: the task CSV names carry a `\` folder prefix
+  (the parse fixed), and ALL SIX TASKS WERE DISABLED (they were
+  Ready at registration; cause not reproduced — register_tasks.ps1
+  now explicitly Enable-ScheduledTask-s after each register and the
+  six are Ready again); plus the honest gap: the proxy pool is EMPTY
+  (0 in proxies.txt, 0 in the DB — no Webshare key; the public lists
+  need `buyerintel proxy-refresh`). Relation to setup.py's
+  `prerequisites()` (M10.A.1): deliberate standalone — the report is
+  a different artifact (its own state vocabulary, its own item set,
+  full injectability); recorded in DECISIONS. Acceptance:
+
+  ```text
+  $ uv run pytest tests/test_setup_report.py -q
+  10 passed (the seeded done/skipped/failed-with-reasons, the round
+  trip, the generate counts, the AppTest Setup tab, the CLI test)
+
+  $ uv run buyerintel setup-report
+  setup-report: 9 done / 2 skipped / 1 failed  (the proxy pool the failed one)
+
+  $ uv run --with ruff ruff check src/buyerintel/system/ tests/test_setup_report.py src/buyerintel/ui/pages/system.py src/buyerintel/cli.py
+  All checks passed!
+  ```
+
+  The batch's ONE full-suite run (validating the A.7 + A.10 union
+  tree; junit a7_full.xml): `1813 passed / 0 failed /
+  3 skipped`.
 
 - [x] **M10.A.8** (2026-12-05) the self-healing pass + the
   notifications (17.6): `search/health.py` NEW — `health_pass` runs
