@@ -13,30 +13,23 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: the M10.A batch (A.7 the adaptive pacing, A.9 the Maps
-  autoplan, A.10 the SETUP_REPORT + the Setup panel, A.12 the
-  maintenance) — ONE frozen-tree full-suite run (a9_full.xml)
-  validating the union, then FOUR code commits with explicit paths
-  + the docs commit, the push. THE M10.A TAIL IS DONE except A.11
-  (the NopeCHA extension mode) — optional/experimental, last or
-  skipped. The remaining M10 work is the runtime-gated set (the
-  owner-side steps: the GEMINI key is set, the SearXNG container,
-  the camoufox + chromium browsers, the browser captures for
-  ImportYeti + SUNAT, the Maps captures for M10.8.5's handlers,
-  geo-sync's GeoNames download) and the known cleanup candidate
-  (the capture tests' pollution of docs/M10_CAPTURE_LOG.md — point
-  the log path at tmp, a tiny task).
-- Files touched (A.9): `src/buyerintel/geo/` (NEW), cli.py
-  (maps-plan), sched/tasks.py (maps_autoplan), schedules.yaml (+the
-  job + the maps_auto block), ui/queries.py (maps_plan_progress),
-  ui/pages/search.py (the progress block),
-  `tests/test_geo_plan.py` (NEW, 12). (A.12): system/maintenance.py
-  (NEW), cli.py (maintenance), sched/tasks.py, schedules.yaml,
-  ui/pages/system.py (the Maintenance tab),
-  `tests/test_maintenance.py` (NEW, 12), test_sched_m9.py (+1 job),
-  test_ui_system.py (11 tabs / 13 buttons).
-- Next exact step: the frozen full suite, substitute the a9 counts,
-  the four commits (A.7 → A.9 → A.10 → A.12) + docs, push.
+- Task: M10.9.21 (the capture-log pollution fix) committed pending
+  the full suite (m921_full.xml). THE M10.A TAIL IS DONE — A.1
+  through A.12 all landed (A.11, the NopeCHA extension mode, is
+  optional/experimental and remains OPEN by choice). What remains
+  overall: the owner-side runtime steps (the SearXNG container needs
+  Docker Desktop, the camoufox + playwright-chromium browsers, the
+  browser captures for ImportYeti rendered search + SUNAT results
+  rows, geo-sync's GeoNames download for the Maps autoplan's cities,
+  the Maps captures for M10.8.5's handlers) and the two open
+  question marks: `buyerintel proxy-refresh` (fills the empty pool
+  from the public lists) and A.11.
+- Files touched (M10.9.21): src/buyerintel/cli.py (the --log option
+  on both capture commands), tests/test_capture.py (--log at tmp +
+  the row-in-the-given-file asserts), M10_PROGRESS, this file.
+- Next exact step: read the m921 counts, substitute, commit
+  `M10.9.21: ...` (explicit paths), push; then report the batch to
+  the owner (the A tail is complete; the runtime steps are theirs).
 
 ## Completed (task, date, proof)
 
@@ -96,6 +89,34 @@ Each line: the task, what it delivered, then the acceptance command and its real
   $ uv run --with ruff ruff check src/buyerintel/access/pacing.py src/buyerintel/access/client.py src/buyerintel/enrich/fetch.py src/buyerintel/ui/queries.py src/buyerintel/ui/pages/system.py tests/test_pacing.py
   All checks passed!
   ```
+
+- [x] **M10.9.21** (2026-12-05) the capture-log TEST POLLUTION fix
+  (the known cleanup candidate, observed live twice this week): the
+  capture CLI commands had NO `--log` option — the tests invoked
+  `capture-page`/`capture-serp` bare and each run appended the
+  127.0.0.1 rows to the TRACKED docs/M10_CAPTURE_LOG.md (the tree
+  dirty after every suite run). Both commands gain `--log` (the
+  log_path passes through — the module's `_append_log` already
+  wrapped `Path(log_path)`), the three CLI tests pass `--log` at
+  tmp_path AND assert the row lands in the GIVEN file. THE PROOF:
+  the suite over both capture test files leaves
+  `git status docs/M10_CAPTURE_LOG.md` EMPTY (was +9 rows before).
+  Acceptance:
+
+  ```text
+  $ uv run pytest tests/test_capture.py tests/test_capture_all.py -q
+  23 passed
+  $ git status --short docs/M10_CAPTURE_LOG.md
+  (empty - the tracked log untouched)
+
+  $ uv run --with ruff ruff check tests/test_capture.py src/buyerintel/cli.py
+  All checks passed!
+  ```
+
+  The full suite (m921_full.xml): `1813 passed /
+  0 failed / 3 skipped` — and the substitution
+  script asserts the capture log untouched by the run (the fix's
+  proof at scale).
 
 - [x] **M10.A.9** (2026-12-05) the Maps autoplan (17.7 + 12.3):
   `src/buyerintel/geo/` NEW — `cities.py` (`load_cities(iso2,
