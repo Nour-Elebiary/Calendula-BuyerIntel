@@ -165,6 +165,53 @@ def test_next_missions_read_the_current_block(tmp_path):
     assert next_missions(tmp_path / "nope.md") == []
 
 
+def test_the_pool_counts_the_files_and_the_db(session_db, tmp_path,
+                                              monkeypatch):
+    """The pool = config/proxies.txt + data/proxies.webshare.txt + the
+    DB's active rows (5.1's three sources) - the honest max of the
+    two measures."""
+    repo = _seed_repo(tmp_path, with_proxies=False)
+    (repo / "data").mkdir(exist_ok=True)
+    (repo / "data" / "proxies.webshare.txt").write_text(
+        "http://u:p@1.2.3.4:8080 kind=datacenter source=webshare\n",
+        encoding="utf-8")
+    from buyerintel.db.models import Proxy
+
+    from buyerintel.db.engine import get_session
+
+    s = get_session()
+    s.add(Proxy(url_hash="h1", display="http://1.2.3.4:8080",
+                kind="datacenter", status="active"))
+    s.add(Proxy(url_hash="h2", display="http://5.6.7.8:8080",
+                kind="datacenter", status="dead"))
+    s.commit()
+    s.close()
+    db_url = str(s.get_bind().url)
+    items = {i["name"]: i for i in collect_items(
+        repo_root=repo, db_url=db_url, flare_probe=_FLAKE_OK,
+        searxng_probe=lambda url: True, task_lister=lambda: _TASKS,
+        dist_version=_ALL_EXTRAS)}
+    # the webshare file (1) + 1 ACTIVE in the DB (the dead one not
+    # counted); max(1 file, 1 active) - and the version shows the DB
+    assert items["proxy pool"]["state"] == "done"
+    assert "active in the DB" in items["proxy pool"]["version"]
+
+
+def test_the_keys_read_both_name_cases(session_db, tmp_path):
+    """setup-keys writes GEMINI_API_KEY (env-style), the template the
+    snake case (webshare_api_key) - the report reads both."""
+    repo = _seed_repo(tmp_path, with_gemini=False, with_webshare=False)
+    (repo / "config" / "secrets.yaml").write_text(
+        "gemini_api_key: real-key\nwebshare_api_key: real-key\n",
+        encoding="utf-8")
+    items = {i["name"]: i for i in collect_items(
+        repo_root=repo, db_url=session_db, flare_probe=_FLAKE_OK,
+        searxng_probe=lambda url: True, task_lister=lambda: _TASKS,
+        dist_version=_ALL_EXTRAS)}
+    assert items["GEMINI_API_KEY"]["state"] == "done"
+    assert items["WEBSHARE_API_KEY"]["state"] == "done"
+
+
 # ------------------------------------------------------------ the UI tab
 
 def test_the_setup_tab_shows_the_three_states(session_db, monkeypatch,

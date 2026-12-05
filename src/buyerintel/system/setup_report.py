@@ -140,15 +140,29 @@ def collect_items(*, repo_root: Path | None = None,
         next_step="" if not missing
         else "run scripts/setup.ps1 (creates the templates)"))
 
-    # 5 the keys in secrets/.env
-    secrets = cfg / "secrets.yaml"
+    # 5 the keys - the SEEDED repo's files (both name cases: setup-keys
+    # writes the env-style name, the template the snake name); the env
+    # only counts on the real root (a test machine's env must not leak
+    # into a seeded report). The NAMES only, never the values (A3).
+    import os
+
+    secrets_path = cfg / "secrets.yaml"
     env = root / ".env"
-    gemini = False
-    for src in (secrets, env):
-        if src.is_file():
-            text = src.read_text(encoding="utf-8", errors="replace")
-            gemini = gemini or ("GEMINI_API_KEY" in text
-                                and "your-" not in text)
+
+    def _file_has(text: str, *names: str) -> bool:
+        lowered = text.lower()
+        return any(n.lower() in lowered and "your-" not in lowered
+                   for n in names)
+
+    secrets_text = (secrets_path.read_text(encoding="utf-8",
+                                           errors="replace")
+                    if secrets_path.is_file() else "")
+    env_text = (env.read_text(encoding="utf-8", errors="replace")
+                if env.is_file() else "")
+    gemini = (_file_has(secrets_text, "GEMINI_API_KEY", "gemini_api_key")
+              or _file_has(env_text, "GEMINI_API_KEY"))
+    if not gemini and root == PROJECT_ROOT:
+        gemini = bool(str(os.environ.get("GEMINI_API_KEY") or "").strip())
     items.append(_item(
         "GEMINI_API_KEY", "done" if gemini else "skipped",
         reason="" if gemini
@@ -171,11 +185,11 @@ def collect_items(*, repo_root: Path | None = None,
               if exe.is_file()
               else "scripts/setup.ps1 (downloads and installs it)")))
 
-    # 7 the Webshare key (optional)
-    webshare = False
-    if secrets.is_file():
-        text = secrets.read_text(encoding="utf-8", errors="replace")
-        webshare = "WEBSHARE_API_KEY" in text and "your-" not in text
+    # 7 the Webshare key (optional) - the same seeded-file check
+    webshare = _file_has(secrets_text, "webshare_api_key",
+                         "WEBSHARE_API_KEY")
+    if not webshare and root == PROJECT_ROOT:
+        webshare = bool(str(os.environ.get("WEBSHARE_API_KEY") or "").strip())
     items.append(_item(
         "WEBSHARE_API_KEY", "done" if webshare else "skipped",
         reason="" if webshare
@@ -183,17 +197,36 @@ def collect_items(*, repo_root: Path | None = None,
         next_step="" if webshare
         else "buyerintel setup-keys (paste the Webshare key)"))
 
-    # 8 the proxy pool file
-    proxies = cfg / "proxies.txt"
+    # 8 the proxy pool: the FILES (proxies.txt + the synced webshare
+    # file) AND the DB's active rows - the pool is all three (5.1)
     n_proxies = 0
-    if proxies.is_file():
-        n_proxies = sum(1 for ln in proxies.read_text(
-            encoding="utf-8", errors="replace").splitlines()
-            if ln.strip() and not ln.lstrip().startswith("#"))
+    pool_files = [cfg / "proxies.txt", root / "data" / "proxies.webshare.txt"]
+    for src in pool_files:
+        if src.is_file():
+            n_proxies += sum(1 for ln in src.read_text(
+                encoding="utf-8", errors="replace").splitlines()
+                if ln.strip() and not ln.lstrip().startswith("#"))
+    try:
+        from buyerintel.config import load_settings
+        from buyerintel.db.engine import get_session
+        from buyerintel.db.models import Proxy
+
+        url = db_url or load_settings().db_url
+        s = get_session(url)
+        try:
+            n_db = s.query(Proxy).filter(Proxy.status == "active").count()
+        finally:
+            s.close()
+        n_proxies = max(n_proxies, n_db)
+        pool_detail = f"{n_db} active in the DB"
+    except Exception:    # noqa: BLE001 - no DB yet: the files carry it
+        pool_detail = ""
     items.append(_item(
         "proxy pool", "done" if n_proxies else "failed",
-        version=f"{n_proxies} proxies",
-        reason="" if n_proxies else "proxies.txt has no entries",
+        version=f"{n_proxies} proxies" + (f" ({pool_detail})"
+                                          if pool_detail else ""),
+        reason="" if n_proxies else "no proxies anywhere "
+              "(config/proxies.txt, data/proxies.webshare.txt, the DB)",
         next_step="" if n_proxies
         else "buyerintel proxy-sync-webshare / proxy-refresh"))
 
