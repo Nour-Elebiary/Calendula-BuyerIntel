@@ -19,6 +19,7 @@ import pytest
 from buyerintel.shipments.sunat import parse_partida_groups, sunat_partida_query
 from buyerintel.shipments.sunat_probe import (
     FIXTURE,
+    all_partidas,
     count_rows,
     months_window,
     primary_partidas,
@@ -127,6 +128,19 @@ def test_primary_partidas_pads_to_ten_digits():
     assert all(len(c) == 10 for c in codes)
     assert "0909610000" in codes      # aniseed
     assert "0909620000" in codes      # coriander
+
+
+def test_all_partidas_is_the_full_catalog():
+    """The owner's request (M10.9.24): the FULL list - every distinct
+    code in hs_codes.yaml (primary AND secondary), padded to 10."""
+    codes = all_partidas()
+    assert len(codes) == 22           # the catalog's distinct partidas
+    assert "0904220000" in codes      # a secondary (crushed pepper)
+    assert "1302200000" in codes      # a secondary (mucilages)
+    assert "0909690000" in codes      # a secondary (other anise seeds)
+    assert all(len(c) == 10 for c in codes)
+    assert len(codes) == len(set(codes))
+    assert set(primary_partidas()) <= set(codes)
 
 
 def test_parse_partida_groups_the_live_fixture():
@@ -240,3 +254,61 @@ def test_the_probe_never_invents_a_missing_month(fake_sunat, tmp_path,
         assert month is not None
         assert month["importers"] == 0
         assert month["duas"] == 0
+
+
+def test_cli_sunat_availability_runs_the_probe(monkeypatch, tmp_path):
+    """M10.9.24: the `sunat-availability` CLI runs the probe - the
+    --all flag (every catalog code), --months (the window count),
+    the map written under tmp (the tests never write the tracked
+    data/)."""
+    from typer.testing import CliRunner
+
+    import buyerintel.shipments.sunat_probe as probe_mod
+    from buyerintel.cli import app
+
+    calls: dict = {}
+
+    def fake_probe(**kwargs):
+        calls.update(kwargs)
+        return {"generated": "2026-12-05T00:00:00", "queries": 2,
+                "states": {"results": 2}, "fixture_saved": False,
+                "partidas": {"0909620000": {
+                    "total_duas": 2, "total_fob_usd": 906.04,
+                    "months_with_rows": 2, "months": {
+                        "w1": {"importers": 1, "duas": 1,
+                               "fob_usd": 453.02},
+                        "w2": {"importers": 1, "duas": 1,
+                               "fob_usd": 453.02},
+                    }}}}
+
+    monkeypatch.setattr(probe_mod, "probe_availability", fake_probe)
+    monkeypatch.setattr(probe_mod, "DATA_DIR", tmp_path)
+    result = CliRunner().invoke(
+        app, ["sunat-availability", "--months", "2", "--all",
+              "--delay", "0"])
+    assert result.exit_code == 0, result.output
+    assert calls["months"] == 2 and calls["delay_s"] == 0.0
+    assert calls["all_codes"] is True
+    assert "0909620000" in result.output
+
+
+def test_sched_task_runs_the_full_probe(monkeypatch, tmp_path):
+    """M10.9.24: the `sunat_availability` sched task runs the FULL
+    probe (every catalog code, ~13 months) - the map to data/ (the
+    tests point DATA_DIR at tmp)."""
+    import buyerintel.shipments.sunat_probe as probe_mod
+    from buyerintel.sched import tasks as sched_tasks
+
+    calls: dict = {}
+
+    def fake_probe(**kwargs):
+        calls.update(kwargs)
+        return {"generated": "2026-12-05T00:00:00", "queries": 0,
+                "states": {}, "fixture_saved": False, "partidas": {}}
+
+    monkeypatch.setattr(probe_mod, "probe_availability", fake_probe)
+    monkeypatch.setattr(probe_mod, "DATA_DIR", tmp_path)
+    out = sched_tasks.sunat_availability(None)
+    assert calls["all_codes"] is True       # the weekly pass = the FULL list
+    assert calls["months"] == 13            # ~the last year, 30-day windows
+    assert "0 partidas" in out

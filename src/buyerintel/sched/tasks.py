@@ -443,3 +443,22 @@ def maps_autoplan(session: Session, **params) -> str:
     return (f"countries={','.join(out['countries']) or '-'} "
             f"tiles={out['tiles']} skipped={out['recent_skipped']} "
             f"enqueued={out['enqueued']} pending_geo_sync={pending}")
+
+
+@register_task("sunat_availability")
+def sunat_availability(session: Session, **params) -> str:
+    """Weekly (M10.9.24): the FULL-catalog SUNAT availability sweep -
+    every partida in hs_codes.yaml (the 42-product company profile's
+    list) x ~the last year in 30-day windows, through the tc=5
+    DEDICATED partida view (the LIVE FIND: tc=14 answers 0 rows for
+    partida searches). The map lands in data/sunat_availability
+    .json/.md. POLITE (1.2 s between consultas - ~290 consultas, a
+    few minutes); a failed consulta is recorded, never invented."""
+    from buyerintel.shipments.sunat_probe import probe_availability
+
+    report = probe_availability(
+        months=int(params.get("months", 13)),
+        all_codes=bool(params.get("all_codes", True)))
+    return (f"{report['queries']} consultas; states={report['states']}; "
+            f"{sum(1 for i in report['partidas'].values() if i['total_duas'])} "
+            f"partidas with rows")

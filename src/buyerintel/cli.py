@@ -5,6 +5,7 @@ Commands are small, testable wrappers around library functions.
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -193,6 +194,50 @@ def shipments_sunat(
     if out["state"] == "form_shell":
         typer.echo("  the rendered results capture (the browser leg) "
                    "is the next step - see the capture log")
+
+
+@app.command("sunat-availability")
+def sunat_availability(
+    months: int = typer.Option(
+        13, "--months", min=1, max=61,
+        help="How many 30-day windows to sweep (13 = ~the last year; "
+             "61 reaches back to 2022-01)."),
+    all_codes: bool = typer.Option(
+        False, "--all",
+        help="Every catalog partida (22, primary AND secondary) - the "
+             "default is the primary codes only."),
+    delay: float = typer.Option(
+        1.2, "--delay", min=0,
+        help="The polite seconds between consultas."),
+) -> None:
+    """The SUNAT availability sweep (M10.9.23/24): partida x month
+    through the tc=5 DEDICATED partida view (the LIVE FIND: tc=14
+    answers 0 rows for partida searches - the browser agrees). The
+    map: importers + DUAs + FOB per month -> data/sunat_availability
+    .json/.md. The full 5-year all-codes pass is ~1,300 consultas
+    (~an hour at the polite delay)."""
+    from buyerintel.shipments.sunat_probe import (
+        DATA_DIR,
+        probe_availability,
+        render_availability_md,
+    )
+
+    report = probe_availability(months=months, delay_s=delay,
+                                all_codes=all_codes)
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    (DATA_DIR / "sunat_availability.json").write_text(
+        json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+    (DATA_DIR / "sunat_availability.md").write_text(
+        render_availability_md(report), encoding="utf-8")
+    typer.echo(f"queries: {report['queries']}  states: {report['states']}")
+    ranked = sorted(report["partidas"].items(),
+                    key=lambda kv: -kv[1]["total_duas"])
+    for doc, info in ranked:
+        if info["total_duas"]:
+            typer.echo(f"  {doc}: {info['total_duas']} DUAs, "
+                       f"US$ {info['total_fob_usd']:,.0f}, "
+                       f"{info['months_with_rows']} months")
+    typer.echo(f"map: {DATA_DIR / 'sunat_availability.md'}")
 
 
 @app.command("shipments-scan")

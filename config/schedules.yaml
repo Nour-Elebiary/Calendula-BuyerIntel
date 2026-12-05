@@ -88,6 +88,17 @@ jobs:
     task: maps_autoplan
     enabled: true
 
+  # M10.9.24: the weekly SUNAT availability sweep - the FULL catalog
+  # (every partida in hs_codes.yaml) x ~the last year (13 x 30-day
+  # windows) through the tc=5 partida view; the map lands in
+  # data/sunat_availability.md. 30 2 * * 1 = Monday 02:30 UTC =
+  # 04:30 Cairo - outside the job cluster and distinct from the
+  # 02:15/02:45 cluster.
+  - id: sunat_availability
+    cron: "30 2 * * 1"
+    task: sunat_availability
+    enabled: true
+
   # M9.7.2: the nightly database backup (s10.4 page 9: the scheduler
   # also runs the backup nightly). 01:00 UTC = 03:00 Cairo - outside
   # the 05:00-08:00 job cluster. The task runs backup_database on the

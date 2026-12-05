@@ -85,15 +85,36 @@ def primary_partidas() -> list[str]:
     return out
 
 
+def all_partidas() -> list[str]:
+    """The FULL catalog list (the owner's request, M10.9.24): every
+    DISTINCT code in hs_codes.yaml - primary AND secondary (the 42-
+    product company profile's catalog) - zero-padded to 10."""
+    from buyerintel.config import load_yaml
+
+    codes_cfg = load_yaml("hs_codes.yaml").get("codes") or {}
+    out: list[str] = []
+    for codes in codes_cfg.values():
+        for c in codes:
+            code = c["code"].ljust(10, "0")
+            if code not in out:
+                out.append(code)
+    return out
+
+
 def probe_availability(*, documentos: list[str] | None = None,
                        months: int = 12, delay_s: float = POLITE_DELAY_S,
-                       fixture_ok=FIXTURE, when=None) -> dict:
+                       all_codes: bool = False, fixture_ok=FIXTURE,
+                       when=None) -> dict:
     """One probe pass: partida x month through the tc=5 partida view
     (grupo=1 IMPORTADOR - the actual buyers); the availability map
-    (importers + DUA count + FOB per month). The FIRST results page
-    with rows is saved as the parser fixture when missing (A4)."""
+    (importers + DUA count + FOB per month). all_codes=True sweeps
+    EVERY catalog code (the full list, M10.9.24); the default is the
+    PRIMARY codes. The FIRST results page with rows is saved as the
+    parser fixture when missing (A4)."""
     from buyerintel.timeutil import utcnow
 
+    if all_codes:
+        documentos = all_partidas()
     documentos = documentos or primary_partidas()
     when = when or utcnow()
     windows = months_window(months=months)
