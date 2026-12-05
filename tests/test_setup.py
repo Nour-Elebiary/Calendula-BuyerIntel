@@ -266,7 +266,8 @@ def test_register_tasks_dryrun_lists_every_task_and_registers_nothing():
         capture_output=True, text=True, timeout=180)
     assert "DRY RUN" in out.stdout, out.stdout + out.stderr
     for name in ("BuyerIntel-FlareSolverr", "BuyerIntel-Worker-Logon",
-                 "BuyerIntel-Worker-Nightly", "BuyerIntel-Backup",
+                 "BuyerIntel-Scheduler", "BuyerIntel-Worker-Nightly",
+                 "BuyerIntel-Backup",
                  "BuyerIntel-Selftest", "BuyerIntel-SearchHeal"):
         assert name in out.stdout, name
     # the commands carry the nightly worker's max-idle and the backup

@@ -8,6 +8,12 @@
 # The tasks (05_M10 s17.4, task line 831):
 #   BuyerIntel-FlareSolverr    at logon (hidden)   - rung 5's service
 #   BuyerIntel-Worker-Logon    at logon (hidden)   - work --max-idle 600
+#   BuyerIntel-Scheduler       at logon (hidden)   - the cron jobs (the
+#                              schedules.yaml cadence: the nightly maps
+#                              autoplan, the weekly SUNAT sweep, the
+#                              market refresh, the maintenance...) -
+#                              GUARDED against a second instance
+#                              (start_scheduler.ps1)
 #   BuyerIntel-Worker-Nightly  daily 01:00 (wake)  - work --max-idle 600
 #   BuyerIntel-Backup          daily 03:30         - the keep-14 backup
 #   BuyerIntel-Selftest        weekly Mon 04:00    - access-selftest --engines
@@ -58,6 +64,7 @@ $flare = Join-Path $repo "tools\flaresolverr\flaresolverr.exe"
 $flareCmd = "Start-Process '$flare' -WorkingDirectory " +
     "'$(Join-Path $repo 'tools\flaresolverr')' -WindowStyle Hidden"
 $workCmd = "& '$uv' run buyerintel work --max-idle 600"
+$schedCmd = "& '$(Join-Path $repo 'scripts\start_scheduler.ps1')'"
 $backupCmd = "& '$uv' run buyerintel backup"
 $selftestCmd = "& '$uv' run buyerintel access-selftest --engines"
 $healCmd = "& '$uv' run buyerintel search-selftest --heal"
@@ -65,6 +72,7 @@ $healCmd = "& '$uv' run buyerintel search-selftest --heal"
 $tasks = @(
     (New-Task "FlareSolverr" $logon $flareCmd),
     (New-Task "Worker-Logon" $logon $workCmd),
+    (New-Task "Scheduler" $logon $schedCmd),
     (New-Task "Worker-Nightly" $daily0100 $workCmd -Wake),
     (New-Task "Backup" $daily0330 $backupCmd -Wake),
     (New-Task "Selftest" $weekly $selftestCmd),
