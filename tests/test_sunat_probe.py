@@ -225,6 +225,7 @@ def test_the_probe_builds_the_availability_map(fake_sunat, tmp_path,
     assert (tmp_path / "sunat_availability.json").is_file()
     md = (tmp_path / "sunat_availability.md").read_text(encoding="utf-8")
     assert "| partida | DUAs | FOB US$ | months with rows |" in md
+    assert "LOWER BOUND" in md     # the honesty note (first-page sums)
     assert "LIMA RESTAURANT" not in md or "DUAs" in md
     # the render ranks by total DUAs: coriander first
     assert md.index("0909620000") < md.index("0904210000")

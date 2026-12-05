@@ -187,6 +187,11 @@ def render_availability_md(report: dict) -> str:
     lines = ["# SUNAT data availability", "",
              f"Generated {report['generated'][:19]} - "
              f"{report['queries']} consultas; states: {report['states']}.",
+             "",
+             "HONESTY NOTE: 'importers' is the marker total (exact); "
+             "'DUAs' and 'FOB US$' are summed over the FIRST results "
+             "page - a LOWER BOUND when a month's importers exceed "
+             "one page (the portal paginates).",
              ""]
     if report.get("fixture_saved"):
         lines += ["The parser's fixture was SAVED from the first "
