@@ -186,15 +186,33 @@ def search_rows(q: EngineQuery, *, session=None) -> list:
 
 
 def search(q: EngineQuery, *, session=None) -> list[SearchResult]:
-    """The s8.1 contract: the same results as SearchResult objects."""
+    """The s8.1 contract: the same results as SearchResult objects.
+
+    THE LIVE FIND (2026-12-06): the maps phrase ("herbs wholesaler in
+    Cairo") is no Nominatim area - the geocode retries the tail after
+    the last ' in ' (the Tile.query's shape: '<keyword> in <city>').
+    """
     key = _cache_key(q.text)
     if session is not None:
         cached = _cache_get(session, key)
         if cached is not None:
             return cached
-    area = parse_nominatim(
-        _get_json(NOMINATIM_URL, params={"q": q.text, "format": "json", "limit": 1})
-    )
+    area = None
+    try:
+        area = parse_nominatim(
+            _get_json(NOMINATIM_URL, params={"q": q.text, "format": "json", "limit": 1})
+        )
+    except EngineError:
+        # the phrase is not a place: the tail after the last ' in '
+        # (the maps job's '<keyword> in <city>' shape)
+        if " in " in q.text:
+            tail = q.text.rsplit(" in ", 1)[1].strip()
+            if tail and tail != q.text:
+                area = parse_nominatim(
+                    _get_json(NOMINATIM_URL, params={"q": tail, "format": "json", "limit": 1})
+                )
+        else:
+            raise
     time.sleep(MIN_INTERVAL_S)  # at most 1 request per second
     data = _get_json(OVERPASS_URL, data={"data": build_overpass_query(area["bbox"])})
     results = parse_overpass(data)

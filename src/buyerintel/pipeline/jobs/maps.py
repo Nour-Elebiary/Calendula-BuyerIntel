@@ -76,6 +76,10 @@ def _intake_mapper(engine: str):
             from buyerintel.search.adapters import osm as osm_mod
 
             _TO_INTAKE["osm"] = osm_mod.to_intake_rows
+        elif engine == "google_maps":
+            from buyerintel.search.adapters import google_maps as gm_mod
+
+            _TO_INTAKE["google_maps"] = gm_mod.to_intake_rows
     return _TO_INTAKE.get(engine)
 
 
@@ -100,23 +104,16 @@ def maps_search_job(session: Session, item: WorkItem) -> JobOutcome:
     from buyerintel.db.models import SearchRun
     from buyerintel.pipeline.worker import JobOutcome
 
-    # THE LIVE FIND (2026-12-05): the router's osm adapter geocodes the
-    # query text with Nominatim - a keyword phrase ("importer herbs in
-    # Istanbul") is no area, and the ISO3 CODE ("Istanbul, TUR")
-    # geocodes to a random company - only the CITY + the COUNTRY NAME
-    # resolves (Istanbul, Turkiye -> the real bbox). The canonical
-    # name comes from the resolve table; the keyword filtering stays
-    # the shop tags' job (the adapter's contract).
-    city = (payload.get("city") or "").strip()
+    # THE LIVE FINDS (2026-12-05/06): the OSM adapter geocodes the
+    # query text with Nominatim (the keyword phrase retries the tail
+    # after the last ' in ' - the '<keyword> in <city>' shape), and
+    # the google_maps engine SEARCHES the phrase directly. The tile's
+    # original query is the right thing for BOTH - it rides as-is.
     country = (payload.get("country") or "").strip()
-    from buyerintel.resolve.countries import normalize_country
-
-    canonical = normalize_country(country) or country
-    anchor = f"{city}, {canonical}" if city and canonical else (city or query)
 
     router = _router(session)
     results, stats = router.search(
-        anchor, query_type="maps",
+        query, query_type="maps",
         max_results=int(payload.get("max_results") or 100))
     engine = (stats.used or ["none"])[0]
 

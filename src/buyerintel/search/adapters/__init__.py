@@ -72,8 +72,10 @@ ADAPTER_CLASSES: dict[str, type] = {
 
 # engines whose adapters were written from live-captured fixtures
 # (osm: real Nominatim+Overpass fixtures, M9.5.5; its maps results are
-# IntakeRows via OsmAdapter.rows)
-VERIFIED = ("duckduckgo", "bing", "naver", "yahoo_japan", "osm")
+# IntakeRows via OsmAdapter.rows; google_maps: the LIVE feed + place
+# fixtures captured by the camoufox rung 2026-12-06, M10.8.5)
+VERIFIED = ("duckduckgo", "bing", "naver", "yahoo_japan", "osm",
+            "google_maps")
 
 
 def get_adapter(engine: str):

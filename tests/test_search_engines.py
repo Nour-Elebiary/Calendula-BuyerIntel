@@ -207,8 +207,11 @@ def test_enabled_flags_match_fixture_state():
     assert engines["naver"]["enabled"] is True
     assert engines["yahoo_japan"]["enabled"] is True
     assert engines["osm"]["enabled"] is True  # verified (M9.5.5)
-    for unverified in ("google", "brave", "yandex", "baidu", "sogou",
-                       "google_maps"):
+    # google_maps: verified (M10.8.5) - the LIVE feed + place fixtures
+    # captured by the camoufox rung 2026-12-06 (the parser is written
+    # against the real DOM)
+    assert engines["google_maps"]["enabled"] is True
+    for unverified in ("google", "brave", "yandex", "baidu", "sogou"):
         assert engines[unverified]["enabled"] is False, unverified
     # searxng: the owner's adoption (2026-12-04) - enabled against the
     # owner's LOCAL instance (the documented JSON schema; the first live

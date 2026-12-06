@@ -22,8 +22,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import pytest
-
 import buyerintel.search.adapters as adapters_pkg
 import buyerintel.search.adapters.osm as osm_mod
 from buyerintel.search.adapters import (
@@ -31,7 +29,7 @@ from buyerintel.search.adapters import (
     GoogleMapsAdapter,
     OsmAdapter,
 )
-from buyerintel.search.adapters.base import EngineError, EngineQuery
+from buyerintel.search.adapters.base import EngineQuery
 
 FIXTURES = Path(__file__).parent / "fixtures" / "search"
 
@@ -239,12 +237,28 @@ def test_osm_adapter_selftest(monkeypatch):
 # ---------------------------------------------------------- google_maps
 
 
-def test_google_maps_unverified_no_network(monkeypatch):
-    _no_network(monkeypatch)
-    with pytest.raises(EngineError):
-        GoogleMapsAdapter().search(EngineQuery(text="herbs in Hamburg", purpose="maps"))
+def test_google_maps_verified_fixture_no_live_capture_in_tests(monkeypatch):
+    """VERIFIED (M10.8.5): the fixtures were live-captured 2026-12-06.
+    A7: the adapter's LIVE capture seam is faked - a test that calls
+    search() WITHOUT an injected capture must never reach the camoufox
+    rung; the selftest re-parses the repo's own fixture (offline)."""
+    import buyerintel.search.adapters.google_maps as gm_mod
+
+    def _no_capture(query_text):
+        raise AssertionError("the live capture must not run in tests")
+
+    monkeypatch.setattr(gm_mod, "_capture_feed", _no_capture)
+    from buyerintel.search.adapters.base import SearchResult
+
+    results = GoogleMapsAdapter().search(
+        EngineQuery(text="herbs wholesaler in Cairo", purpose="maps"),
+        capture=lambda q: (  # the injected seam: the captured feed
+            (gm_mod.FIXTURES / "maps_feed_inner.html")
+            .read_text(encoding="utf-8", errors="replace")))
+    assert len(results) == 4
+    assert isinstance(results[0], SearchResult)
     result = GoogleMapsAdapter().selftest()
-    assert result.ok is False and "unverified" in result.detail.lower()
+    assert result.ok is True and result.status == "ok"
 
 
 # ------------------------------------------------- registry + yaml state
@@ -273,4 +287,7 @@ def test_enabled_flags_match_fixture_state_maps():
 
     engines = load_yaml("engines.yaml").get("engines") or {}
     assert engines["osm"]["enabled"] is True  # free, real fixture
-    assert engines["google_maps"]["enabled"] is False  # unverified
+    # google_maps: verified (M10.8.5) - the LIVE fixtures captured
+    # 2026-12-06 by the camoufox rung (the parser written against
+    # the real DOM; the capture log has the row)
+    assert engines["google_maps"]["enabled"] is True

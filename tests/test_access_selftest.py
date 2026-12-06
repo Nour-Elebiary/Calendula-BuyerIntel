@@ -101,7 +101,9 @@ def test_selftest_engines_rows_verified_vs_parser_pending(session_db):
     for engine in VERIFIED:
         row = by[f"engine {engine}"]
         assert row["state"] == "ok" and "verified=live" in row["detail"]
-    for engine in ("brave", "yandex", "baidu", "google_maps"):
+    # google_maps left the pending family (M10.8.5's live fixtures,
+    # 2026-12-06 - it is in VERIFIED now)
+    for engine in ("brave", "yandex", "baidu"):
         row = by[f"engine {engine}"]
         assert row["state"] == "parser_pending"
         assert row["detail"]                # a WRITTEN reason

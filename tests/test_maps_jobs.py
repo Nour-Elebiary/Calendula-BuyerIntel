@@ -97,31 +97,29 @@ def test_maps_search_zero_results_is_honest(session, monkeypatch):
     assert run.ok is False and run.error is None
 
 
-def test_maps_search_anchor_is_the_city(monkeypatch):
-    """THE LIVE FIND: the keyword phrase is no Nominatim area - the
-    CITY (+ country) is the geocode anchor sent to the router; the
-    search_run still records the tile's ORIGINAL query."""
+def test_maps_search_passes_the_tile_query(monkeypatch):
+    """The tile's ORIGINAL phrase rides as-is (the google engine
+    searches it; the osm adapter retries the tail after ' in ' for
+    its geocode - the '<keyword> in <city>' shape)."""
     from buyerintel.pipeline.jobs.maps import maps_search_job
 
     seen: dict = {}
 
     class _Router:
-        used = ["osm"]
+        used = ["google_maps"]
 
         def search(self, anchor, **kwargs):
             seen["anchor"] = anchor
-            return [], RouterStats(used=["osm"])
+            return [], RouterStats(used=["google_maps"])
 
     import buyerintel.pipeline.jobs.maps as maps_mod
 
-    item = _SimpleItem({"query": "importer herbs in Istanbul",
-                        "lat": 41.01, "lng": 28.97, "zoom": None,
-                        "country": "TUR", "city": "Istanbul",
-                        "max_results": 30, "detail": False})
     monkeypatch.setattr(maps_mod, "_router", lambda s: _Router())
-    maps_search_job(_MemSession(), item)
-    assert seen["anchor"] == "Istanbul, Turkiye"   # THE LIVE FIND: the
-    # ISO3 'TUR' geocodes to a company - the canonical NAME is the anchor
+    maps_search_job(_MemSession(), _SimpleItem({
+        "query": "importer herbs in Istanbul", "lat": 41.01,
+        "lng": 28.97, "zoom": None, "country": "TUR",
+        "city": "Istanbul", "max_results": 30, "detail": False}))
+    assert seen["anchor"] == "importer herbs in Istanbul"
 
 
 class _MemSession:
@@ -140,27 +138,6 @@ class _SimpleItem:
     def __init__(self, payload):
         self.payload = payload
         self.id = 1
-
-
-def test_maps_search_anchor_falls_back_to_the_query(monkeypatch):
-    """No city in the payload: the query itself is the anchor."""
-    from buyerintel.pipeline.jobs.maps import maps_search_job
-
-    seen: dict = {}
-
-    class _Router:
-        used = ["osm"]
-
-        def search(self, anchor, **kwargs):
-            seen["anchor"] = anchor
-            return [], RouterStats(used=["osm"])
-
-    import buyerintel.pipeline.jobs.maps as maps_mod
-
-    monkeypatch.setattr(maps_mod, "_router", lambda s: _Router())
-    maps_search_job(_MemSession(),
-                    _SimpleItem({"query": "wholesale in Cairo"}))
-    assert seen["anchor"] == "wholesale in Cairo"
 
 
 def test_maps_search_without_query_dead_letters(session):
