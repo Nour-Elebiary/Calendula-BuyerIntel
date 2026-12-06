@@ -13,56 +13,140 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: M10.8.5-completion (12.6) — the GOOGLE MAPS ADAPTER IS LIVE.
-  The owner's two Ctrl+S saves diagnosed (the capture log has the
-  row): "Webpage, HTML Only" saves the EMPTY SPA BOOTSTRAP - the
-  224/229 KB files carried ZERO rendered cards, so the saves were
-  correctly tiny-in-content, and a driven capture was built instead.
-  THE CAMOUFOX CAPTURE (2026-12-06, one script, the live-verified
-  flow: hl=en forced, the consent wall handled, the scroll loop to
-  the end-of-list marker, the ONE-TICK save - the feed's outerHTML
-  AND the full DOM in the same tick, else the serialization drifts):
-  tests/fixtures/maps/ = maps_feed_inner.html (14 KB, 4 REAL cards:
-  Khedr El Attar, Heil-Herbs for import and Export, Harraz, HekaH)
-  + maps_results_scrolled.html (422 KB) + maps_place.html +
-  maps_place2.html (757/770 KB). THE ADAPTER (tests first, A4 -
-  written against the real DOM, never from memory): the card anatomy
-  a.hfpxzc (the name aria-label, the ChIJ place_id + the CID pair +
-  the lat/lng in the href) + the four W4Efsd blocks (the rating
-  comma-safe, 'category · address', the hours + THE PHONE); the
-  place panel's data-item-id buttons; THE NEIGHBOR RULE (the DOM
-  preloads the neighbors' data - a website is taken ONLY when the
-  anchor's label names THIS place); 12.2's unwrap rule (a Google
-  host is never a website). WIRED: engines.yaml google_maps enabled
-  true (VERIFIED += google_maps), the maps purpose now routes
-  google_maps FIRST with osm as the fallback; MAPS_SEARCH passes
-  the tile's ORIGINAL phrase (the google engine searches it; the
-  osm adapter retries the tail after ' in ' for its geocode); the
-  intake mapper (place-id dedupe, phone on the row, rating/reviews
-  in extra). A7: the tests inject the capture seam - no test
-  touches the network; the selftest re-parses the repo's own
-  fixture offline.
-- Files touched: search/adapters/google_maps.py REWRITTEN (the real
-  parser + _capture_feed), search/adapters/osm.py (the tail retry),
-  search/adapters/__init__.py (VERIFIED), pipeline/jobs/maps.py
-  (the query passthrough + the google_maps intake mapper),
-  config/engines.yaml (enabled), tests/test_google_maps_adapter.py
-  NEW (the live-fixture pins + the seam tests), test_maps_jobs.py,
-  test_search_maps.py, test_routing_selftest.py,
-  test_search_engines.py (the verified-state updates),
-  test_access_selftest.py (google_maps left the parser_pending
-  family). Both tasks committed: the adapter and the UI pivot
-  (M10.9.27: pages/sunat.py NEW, ui/queries.py + ui/actions.py +
-  app.py, the Search page's maps button,
-  tests/test_ui_sunat.py NEW).
-- Next exact step: nothing pending on this batch. The UI pivot's
-  remaining sweep (the System/Mission-Control pages' residual CLI
-  mentions) is polish-on-request; A.11 (the NopeCHA extension
-  mode) stays experimental/open by choice.
+- Task: M10.9.29 — THE DEDUPE MERGE FIXES (the full suite caught
+  them: test_cli's `run dedupe_sweep` died on the dev DB — the owner's
+  SUNAT leads pull created companies with M9-era children, and the
+  merge never knew about those tables). TWO REAL LAYERS:
+  (1) THE MISSING CHILD TABLES: _CHILD_TABLES predated the M9
+  pipeline — company_stage (unique company_id+stage),
+  enrich_checkpoint (unique company_id, one per company),
+  company_persona (unique company_id+persona_id), forecast (unique
+  company_id+product_key), content_suggestion, paid_tool_call — a
+  duplicate carrying any of them crashed the sweep with 'FOREIGN KEY
+  constraint failed' on the DELETE company. They joined as
+  _SLOT_TABLES (the unique-per-slot four) + plain repoint (the two
+  append tables); when the survivor ALREADY holds the slot, the
+  duplicate's row is DROPPED (the survivor's is the canonical one),
+  else repointed.
+  (2) THE FLUSH-ORDER TRAP (isolated by debug, NOT guessed): the
+  models define NO relationship() (bare FK columns only), so
+  SQLAlchemy's unit of work has NO parent/child ordering — a child
+  delete and the parent company delete in the SAME flush can emit
+  the parent's FIRST ('DELETE FROM forecast' never emitted,
+  'DELETE FROM company' first, FK failure — proven in a minimal
+  2-row reproduction). FIX: the children's moves/deletes are flushed
+  BEFORE the parent's delete.
+  (3) THE ALIAS SIBLING: the duplicate's company_alias identical to
+  one the survivor holds (unique company_id+alias+kind) is DROPPED,
+  never repointed.
+  The suite's test_cli pin then passed again AND the LIVE dev-DB
+  sweep runs clean: `buyerintel run dedupe_sweep` -> ok (exit 0).
+- Files touched: resolve/dedupe.py (the _SLOT_TABLES +
+  _survivor_holds_slot + the child-flush-before-parent + the alias
+  conflict), tests/test_dedupe.py (+3: the M9-era children move, the
+  unique-slot conflicts drop, the identical-alias drop).
+- Next exact step: nothing pending on this batch — the owner
+  double-clicks the Desktop icon and the UI opens in the browser.
+  Backlog on request: the Maps access-layer pacing
+  (google_maps_action [5,10]), the MAPS_PLACE website-detail job, the bulk leads-pull button, the residual CLI
+  captions on System/Mission-Control, the 2 stale scheduler rows
+  (enrich_queue/expire_refresh), the Maps consent/challenge
+  fixtures; A.11 (NopeCHA) awaits the owner's go/no-go.
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.9.29** (2026-12-06) THE DEDUPE MERGE FIXES (the full
+  suite caught them: test_cli's `run dedupe_sweep` died on the dev
+  DB — the owner's SUNAT leads pull created companies carrying
+  M9-era children, and the merge never knew those tables). (1) THE
+  MISSING CHILD TABLES: _CHILD_TABLES predated the M9 pipeline —
+  company_stage (unique company_id+stage), enrich_checkpoint
+  (unique company_id), company_persona (unique
+  company_id+persona_id), forecast (unique
+  company_id+product_key), content_suggestion, paid_tool_call — a
+  duplicate carrying any crashed the sweep with 'FOREIGN KEY
+  constraint failed' on the DELETE company. They joined as
+  _SLOT_TABLES (the unique-per-slot four; when the survivor ALREADY
+  holds the slot the duplicate's row is DROPPED — the survivor's is
+  canonical — else repointed) + plain repoint (the two append
+  tables). (2) THE FLUSH-ORDER TRAP (isolated by a minimal 2-row
+  reproduction, NOT guessed): the models define NO relationship()
+  (bare FK columns only), so SQLAlchemy's unit of work has NO
+  parent/child ordering — a child delete and the parent delete in
+  the SAME flush emitted 'DELETE FROM company' FIRST (the
+  'DELETE FROM forecast' never ran) and died on the FK; the legacy
+  tables only ever passed by arbitrary sort luck. FIX: the
+  children's moves/deletes are flushed BEFORE the parent's delete.
+  (3) THE ALIAS SIBLING: the duplicate's company_alias identical to
+  one the survivor holds (unique company_id+alias+kind) is DROPPED,
+  never repointed.
+
+  ```text
+  $ uv run pytest tests/test_dedupe.py -q   (15 tests, 3 new)
+  ..............                                                     [100%]
+
+  $ uv run ruff check tests/test_dedupe.py src/buyerintel/resolve/dedupe.py
+  All checks passed!
+
+  $ uv run buyerintel run dedupe_sweep        (the LIVE dev DB)
+  dedupe_sweep: ok
+  exit=0
+  (before the fix: two crashes — the FK on company_stage rows,
+  then the company_alias unique on the re-imported alias)
+
+  $ uv run pytest   (the FULL suite, junit_m10929_dedupe_final.xml)
+  1859 passed / 0 failed / 3 skipped (the by-design skips; 6 new tests)
+  ```
+
+- [x] **M10.9.28** (2026-12-06) THE DESKTOP ICON: the tool opens like
+  a normal Windows program (the owner's "not as a CLI tool or
+  terminal tool, just as a normal UI tool"). The GUARDED LAUNCHER
+  (scripts/start_ui.ps1): the TCP probe of 127.0.0.1:8501 first — a
+  UI already listening is left alone and only the browser opens;
+  otherwise `uv run buyerintel serve` starts MINIMIZED (serve is
+  headless, it never opens a browser itself; close its console to
+  stop the tool), the port is polled 40 x 750 ms, then the browser
+  opens at http://127.0.0.1:8501. THE SHORTCUT MAKER
+  (scripts/make_desktop_shortcut.ps1): WScript.Shell creates
+  'Calendula BuyerIntel.lnk' on the Desktop → powershell.exe
+  -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File
+  scripts\start_ui.ps1, workdir = the repo, icon = scripts\
+  ui_icon.ico; -DryRun prints and creates NOTHING. THE ICON
+  (scripts/ui_icon.ico, 42,323 bytes, 16-256 px): drawn with Pillow
+  — the image API is not available on this machine
+  (OPENROUTER_API_KEY unset, the generation failed live) — the
+  layered orange/gold calendula on the deep-teal rounded square,
+  4x supersampled. TESTS FIRST (tests/test_setup.py): the A.1 parse
+  check on both scripts, the launcher's content contract, and the
+  DryRun check — WHICH WAS ITSELF FIXED MID-TASK: the first version
+  DELETED the real desktop .lnk to prove "creates nothing" (it
+  actually deleted the owner's icon during the first suite run);
+  the final version snapshots the link's state (absence, or size +
+  mtime) and asserts it unchanged — proven in BOTH states.
+
+  ```text
+  $ uv run pytest tests/test_setup.py -q   (state 1: icon absent)
+  ............                                                        [100%]
+
+  $ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\make_desktop_shortcut.ps1
+  created: C:\Users\Nour Eldin Elebiary\Desktop\Calendula BuyerIntel.lnk
+
+  $ uv run pytest tests/test_setup.py -q   (state 2: icon present)
+  ............                                                        [100%]
+
+  $ uv run ruff check tests/test_setup.py
+  All checks passed!
+
+  (the .lnk re-read through WScript.Shell:)
+  exists=True
+  target=C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe
+  args=-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "D:\Sales-Ultimate-Calendula\scripts\start_ui.ps1"
+  workdir=D:\Sales-Ultimate-Calendula
+  icon=D:\Sales-Ultimate-Calendula\scripts\ui_icon.ico,0
+  desc=Calendula BuyerIntel - the local UI
+  ```
 
 - [x] **M10.9.27** (2026-12-06) THE UI PIVOT (the owner's direction:
   "not as a CLI tool or terminal tool, just a normal UI tool"): the

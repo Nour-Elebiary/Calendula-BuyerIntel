@@ -23,9 +23,15 @@ from sqlalchemy.orm import Session
 from buyerintel.db.models import (
     Company,
     CompanyAlias,
+    CompanyPersona,
+    CompanyStage,
     ContactPoint,
+    ContentSuggestion,
+    EnrichCheckpoint,
     ExpoAppearance,
+    Forecast,
     OutreachEvent,
+    PaidToolCall,
     Person,
     ProductMatch,
     Quote,
@@ -183,7 +189,53 @@ _CHILD_TABLES = (
     Sample,
     Shipment,
     ScoreRun,
+    ContentSuggestion,
+    PaidToolCall,
 )
+
+# The unique-per-slot children (M10.9.29, the FK crash the dev DB
+# caught on 2026-12-06): a duplicate carrying company_stage /
+# enrich_checkpoint / company_persona / forecast rows crashed the
+# whole sweep with 'FOREIGN KEY constraint failed' - _CHILD_TABLES
+# predated the M9 pipeline's tables. When the survivor ALREADY holds
+# the slot (its own stage / checkpoint / persona / forecast row), the
+# duplicate's row is DROPPED - the survivor's value is the canonical
+# one; otherwise the row is repointed.
+_SLOT_TABLES = (
+    CompanyStage,      # unique (company_id, stage)
+    EnrichCheckpoint,  # unique company_id - one per company
+    CompanyPersona,    # unique (company_id, persona_id)
+    Forecast,          # unique (company_id, product_key)
+)
+
+
+def _survivor_holds_slot(session: Session, table: type, survivor_id: int,
+                         row) -> bool:
+    """Does the survivor already have this duplicate's slot?"""
+    if table is CompanyStage:
+        return session.scalar(
+            select(CompanyStage).where(
+                CompanyStage.company_id == survivor_id,
+                CompanyStage.stage == row.stage,
+            )) is not None
+    if table is EnrichCheckpoint:
+        return session.scalar(
+            select(EnrichCheckpoint).where(
+                EnrichCheckpoint.company_id == survivor_id,
+            )) is not None
+    if table is CompanyPersona:
+        return session.scalar(
+            select(CompanyPersona).where(
+                CompanyPersona.company_id == survivor_id,
+                CompanyPersona.persona_id == row.persona_id,
+            )) is not None
+    if table is Forecast:
+        return session.scalar(
+            select(Forecast).where(
+                Forecast.company_id == survivor_id,
+                Forecast.product_key == row.product_key,
+            )) is not None
+    return False
 
 
 def merge_companies(session: Session, survivor_id: int, duplicate_id: int) -> Company:
@@ -215,9 +267,22 @@ def merge_companies(session: Session, survivor_id: int, duplicate_id: int) -> Co
     for alias in session.scalars(
         select(CompanyAlias).where(CompanyAlias.company_id == duplicate_id)
     ):
+        # The alias unique is (company_id, alias, kind): when the survivor
+        # ALREADY holds the identical alias, the duplicate's row is dropped -
+        # repointing it would die on the unique constraint (the dev-DB crash).
+        conflict = session.scalar(
+            select(CompanyAlias).where(
+                CompanyAlias.company_id == survivor_id,
+                CompanyAlias.alias == alias.alias,
+                CompanyAlias.kind == alias.kind,
+            )
+        )
+        if conflict is not None:
+            session.delete(alias)
+            continue
         alias.company_id = survivor_id
 
-    for table in _CHILD_TABLES:
+    for table in _CHILD_TABLES + _SLOT_TABLES:
         if table is ContactPoint:
             rows = session.scalars(
                 select(ContactPoint).where(
@@ -242,8 +307,18 @@ def merge_companies(session: Session, survivor_id: int, duplicate_id: int) -> Co
                     continue
                 row.owner_id = survivor_id  # ContactPoint uses owner_id, not company_id
                 continue
+            if table in _SLOT_TABLES and _survivor_holds_slot(
+                    session, table, survivor_id, row):
+                session.delete(row)  # the survivor's own row keeps the slot
+                continue
             row.company_id = survivor_id
 
+    # The children's moves/deletes are flushed BEFORE the parent's delete:
+    # the models define NO relationship() (bare FK columns only), so the
+    # unit of work has no parent/child ordering - a child delete and the
+    # parent delete in the SAME flush can emit the parent's first and die
+    # on 'FOREIGN KEY constraint failed' (the 2026-12-06 dev-DB crash).
+    session.flush()
     session.delete(duplicate)
     session.flush()
     return survivor
