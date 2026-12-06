@@ -292,3 +292,76 @@ def test_register_tasks_dryrun_lists_every_task_and_registers_nothing():
         capture_output=True, text=True, timeout=180)
     assert _task_state() == before   # DryRun changed nothing
 
+
+# ------------------------------- the desktop UI launcher (M10.9.28)
+
+UI_LAUNCHER = PROJECT_ROOT / "scripts" / "start_ui.ps1"
+SHORTCUT_MAKER = PROJECT_ROOT / "scripts" / "make_desktop_shortcut.ps1"
+UI_ICON = PROJECT_ROOT / "scripts" / "ui_icon.ico"
+
+
+def test_ui_launcher_and_shortcut_scripts_parse_cleanly():
+    """The A.1 parse check, applied to the launcher pair."""
+    for script in (UI_LAUNCHER, SHORTCUT_MAKER):
+        assert script.is_file(), f"{script.name} missing"
+        ps = f"""
+$tokens = $null; $errors = $null
+[System.Management.Automation.Language.Parser]::ParseFile(
+    '{script}', [ref]$tokens, [ref]$errors) | Out-Null
+if ($errors -and $errors.Count -gt 0) {{
+    $errors | ForEach-Object {{ Write-Output ("ERR: " + $_.Message) }}
+    exit 1
+}}
+Write-Output 'PARSE-OK'
+"""
+        out = subprocess.run(["powershell", "-NoProfile", "-Command", ps],
+                             capture_output=True, text=True, timeout=120)
+        assert "PARSE-OK" in out.stdout, script.name + ": " + out.stdout + out.stderr
+
+
+def test_ui_launcher_is_the_guarded_start_with_the_browser_open():
+    """The launcher's contract: (1) GUARDED - a UI already listening
+    on 127.0.0.1:8501 is left alone (a second instance would fail to
+    bind); (2) otherwise `uv run buyerintel serve` starts MINIMIZED;
+    (3) the port is polled before the browser opens; (4) the browser
+    opens at the local URL - never a remote host."""
+    text = UI_LAUNCHER.read_text(encoding="utf-8")
+    assert "8501" in text                          # the UI's port
+    assert "buyerintel" in text and "serve" in text
+    assert "Get-Command uv" in text                # the uv resolution
+    assert "-WindowStyle Minimized" in text        # the console tucked away
+    assert "Start-Process" in text and "http://127.0.0.1" in text
+    # the guard: the TCP probe before starting
+    assert "Net.Sockets.TcpClient" in text
+
+
+def test_make_desktop_shortcut_dryrun_creates_nothing():
+    """-DryRun prints what it would create and changes NOTHING: the
+    desktop link's state (absence, or when present its size + mtime)
+    is IDENTICAL before and after (the twice-run premise, like
+    register_tasks). The check NEVER deletes the owner's icon."""
+    probe = """
+$desktop = [Environment]::GetFolderPath('Desktop')
+$target = Join-Path $desktop 'Calendula BuyerIntel.lnk'
+if (Test-Path $target) {
+    $i = Get-Item $target
+    Write-Output ("present:" + $i.Length + ":" + $i.LastWriteTimeUtc.Ticks)
+} else {
+    Write-Output "absent"
+}
+"""
+
+    def lnk_state() -> str:
+        r = subprocess.run(["powershell", "-NoProfile", "-Command", probe],
+                           capture_output=True, text=True, timeout=120)
+        return r.stdout.strip()
+
+    before = lnk_state()
+    out = subprocess.run(
+        ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+         "-File", str(SHORTCUT_MAKER), "-DryRun"],
+        capture_output=True, text=True, timeout=180)
+    assert "DRY RUN" in out.stdout, out.stdout + out.stderr
+    assert "Calendula BuyerIntel.lnk" in out.stdout
+    assert lnk_state() == before
+
