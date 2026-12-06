@@ -475,6 +475,55 @@ def run_selftest() -> int | None:
         return None
 
 
+# ------------------------------------------------- the SUNAT page (M10.9.27)
+
+def run_sunat_availability() -> int | None:
+    """'Run availability sweep': the full-catalog sweep as a subprocess
+    (the ~1,300-consulta pass is ~an hour of polite network work -
+    NEVER in the page thread). Writes data/sunat_availability.json/.md;
+    the page's map refreshes when it lands. Returns the pid, or None
+    when the spawn failed."""
+    try:
+        return _spawn(["sunat-availability", "--months", "61",
+                       "--all"]).pid
+    except Exception:
+        return None
+
+
+def pull_sunat_leads(partida: str, fec_inicio: str, fec_fin: str,
+                     grupo: str = "1") -> dict:
+    """'Pull leads': the tc=5 leads pull (M10.9.25) - ONE consulta, the
+    library call in the action (the established _run pattern; the
+    match-or-create is idempotent, a non-results state creates
+    NOTHING)."""
+    from buyerintel.shipments.sunat_leads import sunat_leads as leads
+
+    def run(session) -> dict:
+        out = leads(session, partida=partida, fec_inicio=fec_inicio,
+                    fec_fin=fec_fin, grupo=grupo)
+        session.commit()
+        return out
+
+    return _run(run)
+
+
+def enqueue_maps_autoplan() -> str | None:
+    """'Fill the Maps plan now' (the Search page, M10.9.27): the sched
+    maps_autoplan task (the nightly auto plan - the countries, the
+    tiles, the refresh-window skip, the nightly cap) run once in the
+    action's session. Returns the task's summary, or None on failure
+    (shown, not hidden)."""
+    from buyerintel.sched.tasks import maps_autoplan
+
+    def run(session) -> str:
+        return maps_autoplan(session)
+
+    try:
+        return _run(run)
+    except Exception:
+        return None
+
+
 # -------------------------------------------------- the Access tab (9.2)
 
 def _enqueue_access(job_type: str, *, payload: dict | None = None,

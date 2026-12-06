@@ -14,7 +14,9 @@ foundational set for Mission Control and System (s10.4 pages 1 and 9).
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import streamlit as st
@@ -1931,3 +1933,21 @@ def access_engine_table() -> list[dict[str, Any]]:
                             else ("failed" if name in latest else "-")),
         })
     return out
+
+
+# ====================================================== the SUNAT page (M10.9.27)
+
+SUNAT_MAP_PATH = Path("data/sunat_availability.json")
+
+
+@st.cache_data(ttl=TTL_S)
+def sunat_availability() -> dict | None:
+    """The last availability sweep's report (data/sunat_availability
+    .json, written by the sweep); None when it never ran. The page
+    renders None honestly ('no map yet')."""
+    if not SUNAT_MAP_PATH.is_file():
+        return None
+    try:
+        return json.loads(SUNAT_MAP_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None

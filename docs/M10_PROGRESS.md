@@ -13,58 +13,140 @@ Live captures (rule A4) are logged in `docs/M10_CAPTURE_LOG.md`.
 
 ## Current
 
-- Task: M10.9.24 + M10.9.25 + M10.8.5 (the owner's "do them all")
-  — committed and pushed. (24) the FULL-catalog availability sweep:
-  all_partidas() = 22 distinct partidas from the 42-product company
-  profile's catalog, the `sunat-availability` CLI (--months 1-61,
-  --all, --delay) + the WEEKLY sched job (Monday 02:30 UTC, the FULL
-  list, ~13 windows); the 5-YEAR LIVE SWEEP RAN (22 partidas x 61 x
-  30-day windows, 1,342 consultas, all answered, ZERO blocks): 1302
-  200000 pectin 367 DUAs / US$ 20.0M / 61 months, 0712200000 dried
-  onion 315 DUAs / US$ 3.5M / 60 months, 0909610000 anise 251 DUAs /
-  US$ 15.4M / 59 months, 1214100000 alfalfa 46 / US$ 482k, 09096200
-  00 coriander 24 / US$ 134k; the other 17 genuinely 0 across five
-  years (Peru grows its own). (25) the tc=5 LEADS WIRING: sunat/
-  sunat_leads.py — the grouped IMPORTER rows (name + RUC + FOB +
-  DUAs) become Company candidates + Shipment evidence through the
-  csv_import pattern (match-or-create, idempotent, the RUC into
-  registry_id, the 'sunat' tag), the `sunat-leads` CLI; a
-  non-results state creates NOTHING. (M10.8.5) THE MAPS HANDLERS:
-  pipeline/jobs/maps.py — MAPS_PLAN (payload {country, keywords?,
-  min_pop?, city?} -> the tiles via expand_plan's new keyword_list/
-  city params, the stable dedupe keys, priority 60; re-running
-  creates none — the refresh-window skip catches them) and
-  MAPS_SEARCH (ONE search through the router's maps purpose ->
-  IntakeRows -> intake door B source 'maps:<engine>', the place-id
-  dedupe, the counts in the result, a search_run recorded with the
-  work-item link). TWO LIVE FINDS wired in: the keyword phrase is
-  no Nominatim area AND 'Istanbul, TUR' (the ISO3) geocodes to a
-  random company — the anchor is 'city + canonical country name'
-  (Istanbul, Turkiye -> the real bbox, 24 OSM results in the direct
-  round-trip); Overpass 502s are transient (the handler records
-  ok=False honestly, the plan resumes by itself). The worker
-  executes the maps jobs live (claim -> run -> search_run ->
-  honest result).
-- Files touched: sunat_probe.py (all_partidas + all_codes + the
-  LOWER-BOUND honesty note), cli.py (sunat-availability +
-  sunat-leads), sched/tasks.py (the sunat_availability weekly
-  task), config/schedules.yaml (+1 job = 17), pipeline/jobs/maps.py
-  NEW (both handlers), pipeline/jobs/__init__.py, geo/plan.py
-  (expand_plan's keyword_list + city), tests/test_sunat_probe.py,
-  tests/test_sched_m9.py (total 17), tests/test_sunat_leads.py NEW,
-  tests/test_maps_jobs.py NEW.
-- Next exact step: the 12.6 Google Maps live capture (the fixtures
-  for the real card parser + the adapter's activation) is the ONE
-  remaining owner-side browser capture - the owner's steps were
-  delivered; the Scheduler at-logon task (M10.9.26) closed the
-  manual-start gap (the cadence fires by itself now).
-
-  the queue holds nightly tiles; the 12.6 Google Maps live capture
-  remains the open Maps item.
+- Task: M10.8.5-completion (12.6) — the GOOGLE MAPS ADAPTER IS LIVE.
+  The owner's two Ctrl+S saves diagnosed (the capture log has the
+  row): "Webpage, HTML Only" saves the EMPTY SPA BOOTSTRAP - the
+  224/229 KB files carried ZERO rendered cards, so the saves were
+  correctly tiny-in-content, and a driven capture was built instead.
+  THE CAMOUFOX CAPTURE (2026-12-06, one script, the live-verified
+  flow: hl=en forced, the consent wall handled, the scroll loop to
+  the end-of-list marker, the ONE-TICK save - the feed's outerHTML
+  AND the full DOM in the same tick, else the serialization drifts):
+  tests/fixtures/maps/ = maps_feed_inner.html (14 KB, 4 REAL cards:
+  Khedr El Attar, Heil-Herbs for import and Export, Harraz, HekaH)
+  + maps_results_scrolled.html (422 KB) + maps_place.html +
+  maps_place2.html (757/770 KB). THE ADAPTER (tests first, A4 -
+  written against the real DOM, never from memory): the card anatomy
+  a.hfpxzc (the name aria-label, the ChIJ place_id + the CID pair +
+  the lat/lng in the href) + the four W4Efsd blocks (the rating
+  comma-safe, 'category · address', the hours + THE PHONE); the
+  place panel's data-item-id buttons; THE NEIGHBOR RULE (the DOM
+  preloads the neighbors' data - a website is taken ONLY when the
+  anchor's label names THIS place); 12.2's unwrap rule (a Google
+  host is never a website). WIRED: engines.yaml google_maps enabled
+  true (VERIFIED += google_maps), the maps purpose now routes
+  google_maps FIRST with osm as the fallback; MAPS_SEARCH passes
+  the tile's ORIGINAL phrase (the google engine searches it; the
+  osm adapter retries the tail after ' in ' for its geocode); the
+  intake mapper (place-id dedupe, phone on the row, rating/reviews
+  in extra). A7: the tests inject the capture seam - no test
+  touches the network; the selftest re-parses the repo's own
+  fixture offline.
+- Files touched: search/adapters/google_maps.py REWRITTEN (the real
+  parser + _capture_feed), search/adapters/osm.py (the tail retry),
+  search/adapters/__init__.py (VERIFIED), pipeline/jobs/maps.py
+  (the query passthrough + the google_maps intake mapper),
+  config/engines.yaml (enabled), tests/test_google_maps_adapter.py
+  NEW (the live-fixture pins + the seam tests), test_maps_jobs.py,
+  test_search_maps.py, test_routing_selftest.py,
+  test_search_engines.py (the verified-state updates),
+  test_access_selftest.py (google_maps left the parser_pending
+  family). Both tasks committed: the adapter and the UI pivot
+  (M10.9.27: pages/sunat.py NEW, ui/queries.py + ui/actions.py +
+  app.py, the Search page's maps button,
+  tests/test_ui_sunat.py NEW).
+- Next exact step: nothing pending on this batch. The UI pivot's
+  remaining sweep (the System/Mission-Control pages' residual CLI
+  mentions) is polish-on-request; A.11 (the NopeCHA extension
+  mode) stays experimental/open by choice.
 
 ## Completed (task, date, proof)
 
 Each line: the task, what it delivered, then the acceptance command and its real output.
+
+- [x] **M10.9.27** (2026-12-06) THE UI PIVOT (the owner's direction:
+  "not as a CLI tool or terminal tool, just a normal UI tool"): the
+  SUNAT page NEW (pages/sunat.py, the nav's 10th page) — the
+  availability map view (the partidas ranked by DUA count, the bar
+  chart, the per-partida month expanders, the LOWER-BOUND honesty
+  note, the sweep summary line), the 'Run availability sweep'
+  button (the subprocess pattern — the ~1,300-consulta pass is
+  network work, never in the page thread; the pid is reported),
+  the 'Pull leads' form (the partida defaults to the map's top
+  one, the window to the last 30 days — SUNAT's contract — the
+  grouping selector Importador/Aduana/País; ONE consulta through
+  the tc=5 leads library in the action, the honest result
+  rendered, a non-results state creates NOTHING). The Search
+  page's CLI-directed caption replaced with a real button ('Fill
+  the Maps plan now' → the sched maps_autoplan task, enqueue-only
+  pattern). Tests first (tests/test_ui_sunat.py: the map renders
+  ranked, the no-map page is honest, the sweep spawns
+  `sunat-availability --months 61 --all` (seam faked, A7), the
+  leads pull calls the library once with the chosen window (faked,
+  A7), the non-results honesty, the maps-autoplan action;
+  test_ui_search.py updated to the new button order).
+
+  ```text
+  $ uv run pytest tests/test_ui_sunat.py tests/test_ui_search.py \
+      tests/test_ui_actions.py tests/test_ui_queries.py tests/test_ui_app.py -q
+  ...............                                                     [100%]
+
+  $ uv run ruff check src/buyerintel/ui/queries.py src/buyerintel/ui/actions.py \
+      src/buyerintel/ui/app.py src/buyerintel/ui/pages/sunat.py \
+      src/buyerintel/ui/pages/search.py tests/test_ui_sunat.py tests/test_ui_search.py
+  All checks passed!
+  ```
+
+- [x] **M10.8.5-completion (12.6)** (2026-12-06) the GOOGLE MAPS
+  ADAPTER LIVE: the owner's two Ctrl+S saves diagnosed (the capture
+  log has the rows) — "Webpage, HTML Only" saves the EMPTY SPA
+  BOOTSTRAP (224/229 KB, zero rendered cards; the DOM is
+  client-side), so the driven capture was built: camoufox (stealth
+  Firefox — chromium is the wrong rung), hl=en forced, the consent
+  wall handled, the scroll loop to the end-of-list marker, the
+  ONE-TICK save (the feed's outerHTML AND the full DOM in the same
+  tick — the first attempt lost the card anchors to serialization
+  drift). Fixtures: tests/fixtures/maps/ (maps_feed_inner.html
+  14 KB — 4 REAL cards; maps_results_scrolled.html 422 KB; two
+  place pages). THE ADAPTER (tests first, A4 — against the real
+  DOM): the card a.hfpxzc (the name aria-label, the ChIJ place_id
+  + the CID pair + the lat/lng in the href) + the four W4Efsd
+  blocks (the rating comma-safe or 'No reviews', 'category ·
+  address', the hours + THE PHONE); the place panel's
+  data-item-id buttons; THE NEIGHBOR RULE (the DOM preloads the
+  neighbors' data — a website is taken ONLY when the anchor's
+  label names THIS place); 12.2's unwrap rule (a Google host is
+  never a website). WIRED: engines.yaml enabled true (VERIFIED +=
+  google_maps; the maps purpose routes google_maps FIRST, osm the
+  fallback); MAPS_SEARCH passes the tile's ORIGINAL phrase (the
+  google engine searches it; the osm adapter retries the tail
+  after ' in ' for its geocode); the intake mapper (the place-id
+  dedupe, the phone on the row, rating/reviews in extra). A7: the
+  tests inject the capture seam — no test touches the network; the
+  selftest re-parses the repo's own fixture offline.
+
+  ```text
+  $ uv run buyerintel search-selftest --engine google_maps
+  google_maps: ok: the live fixture re-parsed: 4 cards
+
+  $ uv run python <temp>/m1085_live_roundtrip.py   (the LIVE proof)
+  engine order attempted: ['google_maps']
+  results: 4
+    - Khedr El Attar            pid=ChIJZ-YJN55A cat=Organic shop  phone=010 29040095 rating=4.3
+    - Heil-Herbs for import...  pid=ChIJ76eyvZ1B cat=Exporter      phone=010 94051818 rating=5.0
+    - Harraz - حَـــرّاز...      pid=ChIJxXRGhqRA cat=Herb shop     phone=010 26000009 rating=4.4
+    - HekaH                     pid=ChIJ8QqQT6U_ cat=Herb shop     phone=012 21810602 rating=None
+  intake rows: 4
+
+  $ uv run pytest  (the FULL suite, junit_m10927_ui_final.xml)
+  1853 passed / 0 failed / 3 skipped (the 3 by-design skips)
+  ```
+
+  Full-suite note: two earlier runs are stale (junit_m1085_gmaps
+  .xml stopped at -x on the then-pending test_access_selftest pin;
+  junit_m1085_gmaps_final.xml was killed mid-run when the UI pivot
+  landed on its tree); the m10927_ui_final run above is the real
+  final one.
 
 - [x] **M10.9.26** (2026-12-05) the SCHEDULER AT-LOGON TASK (the
   gap the batch's own wiring exposed: the schedules.yaml crons —

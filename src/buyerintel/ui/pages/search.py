@@ -217,8 +217,18 @@ with right:
         error_box("Could not load the Maps plan progress", exception=e)
         prog = []
     if not prog:
-        st.caption("No Maps plan yet - `buyerintel maps-plan --auto` "
-                   "(the nightly maps_autoplan task fills it).")
+        st.caption("No Maps plan yet - the nightly maps_autoplan task "
+                   "fills it (or start it now below).")
+        if st.button("Fill the Maps plan now", key="maps_autoplan_now",
+                     help="Runs the nightly auto plan once: the "
+                     "countries (tier counts, then trade value), the "
+                     "tiles, the refresh-window skip, the nightly cap "
+                     "of MAPS_SEARCH jobs."):
+            summary = actions.enqueue_maps_autoplan()
+            if summary is None:
+                st.error("Could not run the auto plan - see the logs.")
+            else:
+                st.success(f"Maps auto plan done: {summary}")
     else:
         st.dataframe(pd.DataFrame(prog), hide_index=True,
                      key="maps_progress")

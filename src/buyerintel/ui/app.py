@@ -66,6 +66,11 @@ nav = st.navigation(
                 icon="\U0001f50d",
             ),
             st.Page(
+                str(_HERE / "pages" / "sunat.py"),
+                title="SUNAT",
+                icon="\U0001f1f5\U0001f1ea",
+            ),
+            st.Page(
                 str(_HERE / "pages" / "companies.py"),
                 title="Companies",
                 icon="\U0001f3e2",

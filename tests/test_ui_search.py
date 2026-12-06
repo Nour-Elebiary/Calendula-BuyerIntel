@@ -113,7 +113,8 @@ def test_smoke(session_db, clear_cache, seeded_catalog):
     assert "Search" in _text(at)  # the subheader
     assert len(at.radio) == 1  # the mode radio
     assert at.radio[0].value == "Free query"  # the default mode
-    assert len(at.button) == 2  # Run + Self-test
+    assert len(at.button) == 3  # Run + Self-test (+ the Maps auto-plan
+    # button when no plan exists yet - M10.9.27 replaced the CLI caption)
     assert "Engine health" in _text(at)  # the health panel
     assert "Recent runs" in _text(at)  # the runs panel
 
@@ -226,7 +227,9 @@ def test_selftest_button_spawns_the_command(session_db, clear_cache, seeded_cata
 
     monkeypatch.setattr(actions, "_spawn", lambda args: calls.append(args) or _FakeProc())
     at = _run_app()
-    at.button[1].set_value(True).run()  # 'Self-test'
+    # button order: [0] Run, [1] the Maps auto-plan (no plan yet in a
+    # fresh DB - M10.9.27), [2] Self-test
+    at.button[2].set_value(True).run()  # 'Self-test'
     assert len(at.exception) == 0, [str(e.value) for e in at.exception]
     assert calls == [["search-selftest"]]
 
